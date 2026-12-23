@@ -275,7 +275,7 @@ export function advanceLifeSimulation(manager, hours, registry = createDefaultAc
       causeType: 'SIMULATION',
       payload: {
         minutes, fromTime: from, toTime: to, simulatedHours: hours, npcOutcomes: hourlyOutcomes,
-        lifeStatesAfter: canonicalClone(prepared.lifeStates ?? []),
+        ...(Array.isArray(prepared.lifeStates) ? { lifeStatesAfter: canonicalClone(prepared.lifeStates) } : {}),
         characterAgeUpdates: prepared.characters.map(x => ({
           characterId: x.identity.id, ageTicks: x.biological.ageTicks,
           lastUpdatedTick: x.lifecycle.lastUpdatedTick,
