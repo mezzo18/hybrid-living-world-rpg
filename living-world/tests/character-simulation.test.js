@@ -191,6 +191,7 @@ export function getCharacterSimulationTests() {
         assertEqual(report.tick, 720 * 60);
         assertEqual(report.characterCount, 10);
         assertEqual(report.activeCount, 10);
+        assert(state.characters.every(x => x.biological.ageTicks >= 18 * 360 * 1440 + 30 * 1440));
         assert(state.lifeStates.every(x => x.needs.hunger >= 0 && x.needs.hunger <= 100));
         assert(state.lifeStates.every(x => x.needs.thirst >= 0 && x.needs.thirst <= 100));
         assert(state.lifeStates.every(x => x.needs.fatigue >= 0 && x.needs.fatigue <= 100));
