@@ -203,7 +203,7 @@ export function tickCharacterScheduler(manager, registry = createDefaultActionRe
   const now = manager.currentTime;
   const result = manager.dispatchNew(
     { type: 'NPC_SCHEDULE_TICK', timestamp: now, payload: { tick: now.tick, outcomes: [] } },
-    draft => {
+    (draft, event) => {
       if (!Array.isArray(draft.lifeStates)) return;
       const outcomes = [];
       for (const life of draft.lifeStates) {
@@ -211,23 +211,20 @@ export function tickCharacterScheduler(manager, registry = createDefaultActionRe
         life.needs.hunger = clamp(life.needs.hunger + 2);
         life.needs.thirst = clamp(life.needs.thirst + 3);
         life.needs.fatigue = clamp(life.needs.fatigue + 4);
+        if (life.needs.hunger >= 95 || life.needs.thirst >= 95) life.health = clamp(life.health - 1);
         const actionId = selectAction(life, now.hour);
         const outcome = registry.execute(actionId, draft, life, now.tick);
         if (outcome.ok) {
           if (life.activity.id !== actionId) life.activity = { id: actionId, startedTick: now.tick, lastTick: now.tick };
           else life.activity.lastTick = now.tick;
         } else {
-          if (life.needs.hunger >= 95 || life.needs.thirst >= 95) life.health = clamp(life.health - 1);
           life.activity.lastTick = now.tick;
         }
         if (life.health <= 0) life.status = 'deceased';
         life.lastUpdatedTick = now.tick;
         outcomes.push({ characterId: life.characterId, ...outcome });
       }
-      draft.eventLog; // keep all simulation writes inside this transaction
-      // The event is included in the transaction result; its payload records actual outcomes.
-      // Mutating the event object is intentionally avoided; outcomes are mirrored in activeEvents.
-      draft.activeEvents = draft.activeEvents;
+      event.payload.outcomes = outcomes;
     },
   );
   return result;
