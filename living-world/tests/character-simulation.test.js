@@ -8,6 +8,7 @@ import {
   tickCharacterScheduler,
 } from '../character/character-simulation.js';
 import { validateWorldState } from '../core/state-validator.js';
+import { replayEvents } from '../core/event-replay.js';
 import { assert, assertDeepEqual, assertEqual, assertThrows } from './assert.js';
 
 function manager(seed = 12345, startTime) {
@@ -210,6 +211,22 @@ export function getCharacterSimulationTests() {
         assertEqual(a.report.worldHash, b.report.worldHash);
         assertDeepEqual(a.state.eventLog, b.state.eventLog);
         assert(a.state.characters[0].identity.name !== otherSeed.getState().characters[0].identity.name || a.state.characters[0].biological.ageTicks !== otherSeed.getState().characters[0].biological.ageTicks, 'seed berbeda seharusnya mengubah karakter hasil generator');
+      },
+    },
+    {
+      name: 'M1 §event TIME_ADVANCED mereplay perubahan kebutuhan, aktivitas, lokasi, dan usia NPC secara identik',
+      run() {
+        const w = manager(2468);
+        assert(generatePopulation(w, 10).ok);
+        const start = w.snapshot();
+        const startLogLength = start.state.eventLog.length;
+        advanceLifeSimulation(w, 24);
+        const finalState = w.getState();
+        const events = finalState.eventLog.slice(startLogLength);
+        assertEqual(events.length, 1);
+        const replay = replayEvents(start, events, { expectedState: finalState });
+        assert(replay.ok, JSON.stringify(replay.firstFailure ?? replay.firstDifference));
+        assertEqual(replay.finalHash, w.hash());
       },
     },
     {
