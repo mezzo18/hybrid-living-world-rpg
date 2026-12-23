@@ -71,6 +71,7 @@ export function buildGeneratedNpc(manager, sequence, options = {}) {
   const first = rng.pick(FIRST_NAMES);
   const last = rng.pick(LAST_NAMES);
   const ageYears = rng.nextInt(18, 56);
+  const ageTicks = ageYears * manager.clock.daysPerYear * manager.clock.minutesPerDay;
   const heightMeters = sex === 'female'
     ? Number((1.48 + rng.nextFloat() * 0.27).toFixed(2))
     : Number((1.58 + rng.nextFloat() * 0.32).toFixed(2));
@@ -78,13 +79,12 @@ export function buildGeneratedNpc(manager, sequence, options = {}) {
   const id = 'npc_' + String(sequence).padStart(6, '0');
   const input = {
     identity: {
-      id, name: first + ' ' + last, birthTick: Math.max(0, state.currentTime.tick - ageYears * 365 * 1440),
+      id, name: first + ' ' + last, birthTick: Math.max(0, state.currentTime.tick - ageTicks),
       origin: { locationId: options.originLocationId ?? 'village-home', region: options.region ?? 'village' },
     },
     biological: {
       speciesId: options.speciesId ?? 'human', sex,
-      ageTicks: ageYears * 365 * 1440, heightMeters, massKg,
-      health: { current: 100, maximum: 100 },
+      ageTicks, heightMeters, massKg,
     },
   };
   const character = createCharacter(input, {
@@ -201,8 +201,14 @@ function selectAction(life, hourOfDay) {
 function applySchedulerState(state, now, registry) {
   if (!Array.isArray(state.lifeStates)) return [];
   const outcomes = [];
+  const characterById = new Map(state.characters.map(character => [character.identity.id, character]));
   for (const life of state.lifeStates) {
     if (life.status !== 'active') continue;
+    const character = characterById.get(life.characterId);
+    if (character) {
+      character.biological.ageTicks += 60;
+      character.lifecycle.lastUpdatedTick = now.tick;
+    }
     life.needs.hunger = clamp(life.needs.hunger + 2);
     life.needs.thirst = clamp(life.needs.thirst + 3);
     life.needs.fatigue = clamp(life.needs.fatigue + 4);
