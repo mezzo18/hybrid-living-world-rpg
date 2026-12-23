@@ -45,6 +45,53 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+
+  build-current-source-bundle:
+    name: Build and verify M1.1 source bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bundle current source modules
+        run: npx --yes esbuild@0.25.12 living-world/index.js --bundle --format=esm --outfile=ai/m1-test-bundle.js
+      - name: Test generated source bundle twice
+        run: node ai/run-tests.mjs ./ai/m1-test-bundle.js --twice > generated-bundle-report.json
+      - name: Print generated bundle report
+        if: always()
+        run: |
+          if [ -f generated-bundle-report.json ]; then
+            cat generated-bundle-report.json
+          else
+            echo "Generated bundle report is missing"
+          fi
+      - name: Upload generated bundle and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-current-bundle-and-report
+          path: |
+            ai/m1-test-bundle.js
+            generated-bundle-report.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Commit refreshed bundle
+        if: github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ai/m1-test-bundle.js
+          if ! git diff --cached --quiet; then
+            git commit -m "build: refresh M1.1 source bundle [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
   bundled-engine-tests:
     name: Published bundle regression tests (twice)
     runs-on: ubuntu-latest
