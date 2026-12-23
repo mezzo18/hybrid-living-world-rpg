@@ -66,6 +66,29 @@ export function timeAdvancedReducer(draft, event, ctx) {
     }
   }
   draft.currentTime = clock.fromTick(targetTick);
+
+  // M1.1: accelerated life-simulation events carry committed NPC outcomes.
+  // These optional patches make a TIME_ADVANCED event replayable from a
+  // snapshot taken after the population was created. Older M0 events are unchanged.
+  if (payload.lifeStatesAfter !== undefined) {
+    if (!Array.isArray(payload.lifeStatesAfter)) throw new Error('TIME_ADVANCED: lifeStatesAfter harus array');
+    draft.lifeStates = canonicalClone(payload.lifeStatesAfter);
+  }
+  if (payload.characterAgeUpdates !== undefined) {
+    if (!Array.isArray(payload.characterAgeUpdates)) throw new Error('TIME_ADVANCED: characterAgeUpdates harus array');
+    const byId = new Map(draft.characters.map(character => [character.identity && character.identity.id, character]));
+    for (const update of payload.characterAgeUpdates) {
+      if (!isObject(update) || typeof update.characterId !== 'string'
+        || !Number.isInteger(update.ageTicks) || update.ageTicks < 0
+        || !Number.isInteger(update.lastUpdatedTick) || update.lastUpdatedTick < 0) {
+        throw new Error('TIME_ADVANCED: characterAgeUpdates berisi record tidak valid');
+      }
+      const character = byId.get(update.characterId);
+      if (!character) throw new Error('TIME_ADVANCED: karakter tidak ditemukan untuk update usia: ' + update.characterId);
+      character.biological.ageTicks = update.ageTicks;
+      character.lifecycle.lastUpdatedTick = update.lastUpdatedTick;
+    }
+  }
 }
 
 export const DEFAULT_REPLAY_REDUCERS = Object.freeze({ TIME_ADVANCED: timeAdvancedReducer });
