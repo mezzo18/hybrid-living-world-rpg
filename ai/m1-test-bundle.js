@@ -925,10 +925,127 @@ function migrateCharacter(character) {
   return clone;
 }
 
+// living-world/character/personality.js
+var PERSONALITY_TRAIT_IDS = Object.freeze([
+  "sociability",
+  "curiosity",
+  "caution",
+  "persistence",
+  "cooperativeness"
+]);
+var PERSONALITY_DEFAULT_VALUE = 50;
+var PERSONALITY_GENERATION_MIN = 20;
+var PERSONALITY_GENERATION_MAX = 80;
+function isPlainObject2(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+function createDefaultPersonalityTraits() {
+  const traits = {};
+  for (const id of PERSONALITY_TRAIT_IDS) traits[id] = PERSONALITY_DEFAULT_VALUE;
+  return traits;
+}
+function validatePersonalityTraits(traits, path = "personality") {
+  const errors = [];
+  const err = (code, p, expected, actual) => errors.push(characterError(code, p, expected, actual));
+  if (!isPlainObject2(traits)) {
+    err("CHARACTER_FIELD_TYPE_INVALID", path, "object personality traits", traits);
+    return { valid: false, errors };
+  }
+  for (const key of Object.keys(traits)) {
+    if (!PERSONALITY_TRAIT_IDS.includes(key)) {
+      err(
+        "CHARACTER_UNKNOWN_FIELD",
+        path + "." + key,
+        "trait dikenal: " + PERSONALITY_TRAIT_IDS.join(", "),
+        key
+      );
+    }
+  }
+  for (const id of PERSONALITY_TRAIT_IDS) {
+    const p = path + "." + id;
+    if (!Object.prototype.hasOwnProperty.call(traits, id)) {
+      err("CHARACTER_FIELD_MISSING", p, "field wajib tersedia", void 0);
+      continue;
+    }
+    const v = traits[id];
+    if (typeof v !== "number" || !Number.isInteger(v)) {
+      err("CHARACTER_FIELD_TYPE_INVALID", p, "integer", v);
+      continue;
+    }
+    if (v < 0 || v > 100) {
+      err("CHARACTER_VALUE_OUT_OF_RANGE", p, "integer 0..100", v);
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+function validatePersonalityEntry(entry, path = "personality") {
+  const errors = [];
+  const err = (code, p, expected, actual) => errors.push(characterError(code, p, expected, actual));
+  if (!isPlainObject2(entry)) {
+    err("CHARACTER_FIELD_TYPE_INVALID", path, "object entri personality {characterId, traits}", entry);
+    return { valid: false, errors };
+  }
+  for (const key of Object.keys(entry)) {
+    if (key !== "characterId" && key !== "traits") {
+      err("CHARACTER_UNKNOWN_FIELD", path + "." + key, "field diizinkan: characterId, traits", key);
+    }
+  }
+  if (!Object.prototype.hasOwnProperty.call(entry, "characterId")) {
+    err("CHARACTER_FIELD_MISSING", path + ".characterId", "field wajib tersedia", void 0);
+  } else if (typeof entry.characterId !== "string" || entry.characterId.trim().length === 0) {
+    err("CHARACTER_FIELD_TYPE_INVALID", path + ".characterId", "string tidak kosong", entry.characterId);
+  }
+  if (!Object.prototype.hasOwnProperty.call(entry, "traits")) {
+    err("CHARACTER_FIELD_MISSING", path + ".traits", "field wajib tersedia", void 0);
+  } else {
+    errors.push(...validatePersonalityTraits(entry.traits, path + ".traits").errors);
+  }
+  return { valid: errors.length === 0, errors };
+}
+function generatePersonalityTraits(worldSeed, characterId) {
+  if (typeof characterId !== "string" || characterId.trim().length === 0) {
+    throw new TypeError("generatePersonalityTraits: characterId wajib string tidak kosong");
+  }
+  const rng = new SeededRNG(String(worldSeed)).fork("personality:" + characterId);
+  const traits = {};
+  for (const id of PERSONALITY_TRAIT_IDS) {
+    traits[id] = rng.nextInt(PERSONALITY_GENERATION_MIN, PERSONALITY_GENERATION_MAX + 1);
+  }
+  return traits;
+}
+function createPersonalityEntry(characterId, traits) {
+  return { characterId, traits: canonicalClone(traits) };
+}
+function applyPersonalityMigration(state) {
+  const migrated = canonicalClone(state);
+  const characters = Array.isArray(migrated.characters) ? migrated.characters : [];
+  if (characters.length === 0) return migrated;
+  if (!Array.isArray(migrated.personalities)) migrated.personalities = [];
+  const known = new Set(migrated.personalities.map((x) => x && x.characterId).filter((x) => typeof x === "string"));
+  for (const character of characters) {
+    const id = character && character.identity && character.identity.id;
+    if (typeof id === "string" && id.length > 0 && !known.has(id)) {
+      migrated.personalities.push(createPersonalityEntry(id, createDefaultPersonalityTraits()));
+      known.add(id);
+    }
+  }
+  return migrated;
+}
+function isPrePersonalitySnapshot(engineVersion) {
+  if (engineVersion === void 0 || engineVersion === null) return true;
+  return /^m[01]\./.test(String(engineVersion));
+}
+function prepareStateForRestore(snapshot) {
+  if (snapshot && isPrePersonalitySnapshot(snapshot.engineVersion)) {
+    return applyPersonalityMigration(snapshot.state);
+  }
+  return canonicalClone(snapshot.state);
+}
+
 // living-world/core/state-validator.js
 var SNAPSHOT_KIND = "living-world-snapshot";
 var SNAPSHOT_VERSION = 1;
-function isPlainObject2(v) {
+function isPlainObject3(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function clockFromCalendar(calendar, errors) {
@@ -965,7 +1082,7 @@ function walkValue(value, path, ancestors, errors) {
 function checkIdList(entries, field, errors) {
   const seen = /* @__PURE__ */ new Set();
   entries.forEach((entry, i) => {
-    if (!isPlainObject2(entry)) {
+    if (!isPlainObject3(entry)) {
       errors.push("state." + field + "[" + i + "] harus berupa objek");
       return;
     }
@@ -981,7 +1098,7 @@ function checkIdList(entries, field, errors) {
 function checkCharacters(entries, errors, state, characterRules) {
   const seen = /* @__PURE__ */ new Set();
   entries.forEach((entry, i) => {
-    if (!isPlainObject2(entry)) {
+    if (!isPlainObject3(entry)) {
       errors.push("state.characters[" + i + "] harus berupa objek");
       return;
     }
@@ -991,7 +1108,7 @@ function checkCharacters(entries, errors, state, characterRules) {
     for (const e of res.errors) {
       errors.push("state.characters[" + i + "]: " + e.code + " @ " + e.path + " (" + e.expected + ")");
     }
-    const nestedId = isPlainObject2(entry.identity) ? entry.identity.id : void 0;
+    const nestedId = isPlainObject3(entry.identity) ? entry.identity.id : void 0;
     const id = typeof nestedId === "string" && nestedId.length > 0 ? nestedId : entry.id;
     if (typeof id === "string" && id.length > 0 && seen.has(id)) {
       errors.push("state.characters memiliki id duplikat: " + id);
@@ -1011,7 +1128,7 @@ function checkLifeStates(entries, state, errors) {
   const needIds = ["hunger", "thirst", "fatigue"];
   entries.forEach((life, i) => {
     const p = "state.lifeStates[" + i + "]";
-    if (!isPlainObject2(life)) {
+    if (!isPlainObject3(life)) {
       errors.push(p + " harus berupa objek");
       return;
     }
@@ -1020,12 +1137,12 @@ function checkLifeStates(entries, state, errors) {
     } else if (seen.has(life.characterId)) {
       errors.push(p + ".characterId duplikat: " + life.characterId);
     } else seen.add(life.characterId);
-    if (!isPlainObject2(life.needs)) errors.push(p + ".needs harus berupa objek");
+    if (!isPlainObject3(life.needs)) errors.push(p + ".needs harus berupa objek");
     else for (const id of needIds) {
       const value = life.needs[id];
       if (!Number.isFinite(value) || value < 0 || value > 100) errors.push(p + ".needs." + id + " harus finite dalam rentang 0..100");
     }
-    if (!isPlainObject2(life.inventory)) errors.push(p + ".inventory harus berupa objek");
+    if (!isPlainObject3(life.inventory)) errors.push(p + ".inventory harus berupa objek");
     else for (const key of ["foodUnits", "waterUnits"]) {
       if (!Number.isInteger(life.inventory[key]) || life.inventory[key] < 0) errors.push(p + ".inventory." + key + " harus integer >= 0");
     }
@@ -1035,16 +1152,38 @@ function checkLifeStates(entries, state, errors) {
       if (typeof life[key] !== "string" || !locationIds.has(life[key])) errors.push(p + "." + key + " harus merujuk lokasi yang tersedia");
     }
     if (typeof life.jobId !== "string" || !life.jobId) errors.push(p + ".jobId harus string tidak kosong");
-    if (!isPlainObject2(life.activity) || !["IDLE", "EAT", "DRINK", "SLEEP", "WORK", "REST"].includes(life.activity.id) || !Number.isInteger(life.activity.startedTick) || life.activity.startedTick < 0 || !Number.isInteger(life.activity.lastTick) || life.activity.lastTick < life.activity.startedTick) {
+    if (!isPlainObject3(life.activity) || !["IDLE", "EAT", "DRINK", "SLEEP", "WORK", "REST"].includes(life.activity.id) || !Number.isInteger(life.activity.startedTick) || life.activity.startedTick < 0 || !Number.isInteger(life.activity.lastTick) || life.activity.lastTick < life.activity.startedTick) {
       errors.push(p + ".activity tidak valid");
     }
     if (!Number.isInteger(life.workHours) || life.workHours < 0) errors.push(p + ".workHours harus integer >= 0");
     if (!Number.isInteger(life.lastUpdatedTick) || life.lastUpdatedTick < 0) errors.push(p + ".lastUpdatedTick harus integer >= 0");
   });
 }
+function checkPersonalities(entries, state, errors) {
+  if (!Array.isArray(entries)) {
+    errors.push("state.personalities harus berupa array bila tersedia");
+    return;
+  }
+  const characterIds = new Set((Array.isArray(state.characters) ? state.characters : []).map((x) => x && x.identity && x.identity.id).filter((x) => typeof x === "string"));
+  const seen = /* @__PURE__ */ new Set();
+  entries.forEach((entry, i) => {
+    const p = "state.personalities[" + i + "]";
+    const res = validatePersonalityEntry(entry, p);
+    for (const e of res.errors) {
+      errors.push(p + ": " + e.code + " @ " + e.path + " (" + e.expected + ")");
+    }
+    if (isPlainObject3(entry)) {
+      if (typeof entry.characterId !== "string" || !characterIds.has(entry.characterId)) {
+        errors.push(p + ".characterId harus merujuk karakter yang terdaftar");
+      } else if (seen.has(entry.characterId)) {
+        errors.push(p + ".characterId duplikat: " + entry.characterId);
+      } else seen.add(entry.characterId);
+    }
+  });
+}
 function validateWorldState(state, clock = null, options = {}) {
   const errors = [];
-  if (!isPlainObject2(state)) return ["state harus berupa objek"];
+  if (!isPlainObject3(state)) return ["state harus berupa objek"];
   const required = ["worldId", "rulesetVersion", "currentTime", "calendar", "locations", "characters", "resources", "factions", "activeEvents", "eventLog", "revision", "nextEventSeq", "seed"];
   for (const field of required) {
     if (state[field] === void 0) errors.push("state." + field + " wajib tersedia");
@@ -1066,7 +1205,7 @@ function validateWorldState(state, clock = null, options = {}) {
   }
   const effectiveClock = clock || (state.calendar !== void 0 ? clockFromCalendar(state.calendar, errors) : null);
   if (state.currentTime !== void 0) {
-    if (!isPlainObject2(state.currentTime)) {
+    if (!isPlainObject3(state.currentTime)) {
       errors.push("state.currentTime harus berupa objek WorldTime");
     } else if (effectiveClock) {
       if (!effectiveClock.isValidTime(state.currentTime)) {
@@ -1088,17 +1227,18 @@ function validateWorldState(state, clock = null, options = {}) {
   if (Array.isArray(state.locations)) checkIdList(state.locations, "locations", errors);
   if (Array.isArray(state.characters)) checkCharacters(state.characters, errors, state, options.characterRules);
   if (state.lifeStates !== void 0) checkLifeStates(state.lifeStates, state, errors);
+  if (state.personalities !== void 0) checkPersonalities(state.personalities, state, errors);
   for (const field of ["resources", "factions", "activeEvents"]) {
     if (Array.isArray(state[field])) {
       state[field].forEach((entry, i) => {
-        if (!isPlainObject2(entry)) errors.push("state." + field + "[" + i + "] harus berupa objek");
+        if (!isPlainObject3(entry)) errors.push("state." + field + "[" + i + "] harus berupa objek");
       });
     }
   }
   if (Array.isArray(state.eventLog)) {
     checkIdList(state.eventLog, "eventLog", errors);
     state.eventLog.forEach((entry, i) => {
-      if (!isPlainObject2(entry)) return;
+      if (!isPlainObject3(entry)) return;
       if (typeof entry.type !== "string" || entry.type.length === 0) {
         errors.push("state.eventLog[" + i + "].type wajib berupa string tidak kosong");
       }
@@ -1114,7 +1254,7 @@ function validateWorldState(state, clock = null, options = {}) {
   return errors;
 }
 function validateRngState(rngState, errors) {
-  if (!isPlainObject2(rngState)) {
+  if (!isPlainObject3(rngState)) {
     errors.push("snapshot.rngState harus berupa objek");
     return;
   }
@@ -1129,7 +1269,7 @@ function validateRngState(rngState, errors) {
 }
 function validateSnapshot(snapshot, options = {}) {
   const errors = [];
-  if (!isPlainObject2(snapshot)) return ["snapshot harus berupa objek"];
+  if (!isPlainObject3(snapshot)) return ["snapshot harus berupa objek"];
   if (snapshot.kind !== SNAPSHOT_KIND) {
     errors.push("snapshot.kind tidak dikenal: " + String(snapshot.kind));
   }
@@ -1143,8 +1283,8 @@ function validateSnapshot(snapshot, options = {}) {
     errors.push("snapshot.version dan snapshot.schemaVersion tidak konsisten");
   }
   if (snapshot.engineVersion !== void 0) {
-    if (typeof snapshot.engineVersion !== "string" || !/^m[01]\./.test(snapshot.engineVersion)) {
-      errors.push("snapshot.engineVersion tidak kompatibel: " + String(snapshot.engineVersion) + " (kebijakan: hanya lini m0.* dan m1.* yang didukung)");
+    if (typeof snapshot.engineVersion !== "string" || !/^m[012]\./.test(snapshot.engineVersion)) {
+      errors.push("snapshot.engineVersion tidak kompatibel: " + String(snapshot.engineVersion) + " (kebijakan: hanya lini m0.*, m1.*, dan m2.* yang didukung)");
     }
   }
   if (typeof snapshot.worldId !== "string" || snapshot.worldId.length === 0) {
@@ -1153,7 +1293,7 @@ function validateSnapshot(snapshot, options = {}) {
   if (snapshot.savedAtTick !== void 0 && (!Number.isInteger(snapshot.savedAtTick) || snapshot.savedAtTick < 0)) {
     errors.push("snapshot.savedAtTick harus integer >= 0");
   }
-  if (!isPlainObject2(snapshot.state)) {
+  if (!isPlainObject3(snapshot.state)) {
     errors.push("snapshot.state harus berupa objek WorldState");
     return errors;
   }
@@ -1184,11 +1324,11 @@ function validateSnapshot(snapshot, options = {}) {
 }
 
 // living-world/core/transaction-manager.js
-function isPlainObject3(v) {
+function isPlainObject4(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isPlainJsonObject(v) {
-  if (!isPlainObject3(v)) return false;
+  if (!isPlainObject4(v)) return false;
   const proto = Object.getPrototypeOf(v);
   return proto === Object.prototype || proto === null;
 }
@@ -1221,15 +1361,15 @@ var TransactionManager = class {
    */
   normalize(event) {
     const draft = canonicalClone(event);
-    if (!isPlainObject3(draft)) return draft;
+    if (!isPlainObject4(draft)) return draft;
     if (draft.effects === void 0) draft.effects = [];
-    if (isPlainObject3(draft.cause) && draft.cause.eventIds === void 0) draft.cause.eventIds = [];
+    if (isPlainObject4(draft.cause) && draft.cause.eventIds === void 0) draft.cause.eventIds = [];
     return draft;
   }
   /** @returns {string[]} daftar pelanggaran kontrak event (kosong = valid) */
   validate(event, state) {
     const errors = [];
-    if (!isPlainObject3(event)) return ["event harus berupa objek"];
+    if (!isPlainObject4(event)) return ["event harus berupa objek"];
     if (!state || typeof state !== "object") return ["state tidak valid"];
     if (typeof event.id !== "string" || event.id.length === 0) {
       errors.push("event.id wajib berupa string tidak kosong");
@@ -1244,13 +1384,13 @@ var TransactionManager = class {
     }
     if (this.clock) {
       if (!this.clock.isValidTime(event.timestamp)) errors.push("event.timestamp tidak valid menurut kalender ruleset");
-    } else if (!isPlainObject3(event.timestamp)) {
+    } else if (!isPlainObject4(event.timestamp)) {
       errors.push("event.timestamp wajib berupa objek WorldTime");
     }
-    if (!isPlainObject3(event.cause) || typeof event.cause.type !== "string" || event.cause.type.length === 0) {
+    if (!isPlainObject4(event.cause) || typeof event.cause.type !== "string" || event.cause.type.length === 0) {
       errors.push("event.cause.type wajib berupa string tidak kosong");
     }
-    if (isPlainObject3(event.cause)) {
+    if (isPlainObject4(event.cause)) {
       const refs = event.cause.eventIds;
       if (!Array.isArray(refs) || !refs.every((x) => typeof x === "string")) {
         errors.push("event.cause.eventIds harus array berisi string");
@@ -1308,7 +1448,7 @@ var TransactionManager = class {
       return failure(
         "NESTED_TRANSACTION",
         "Transaksi bersarang (nested transaction) ditolak: execute() dipanggil dari dalam mutator transaksi lain",
-        isPlainObject3(event) ? event : null,
+        isPlainObject4(event) ? event : null,
         state
       );
     }
@@ -1320,7 +1460,7 @@ var TransactionManager = class {
       } catch (err) {
         return failure("EVENT_INVALID", "event tidak dapat diserialisasi kanonik: " + String((err && err.message) ?? err), null, state);
       }
-      if (!isPlainObject3(normalized)) {
+      if (!isPlainObject4(normalized)) {
         return failure("EVENT_INVALID", "event harus berupa objek", null, state);
       }
       const eventErrors = this.validate(normalized, state);
@@ -1361,7 +1501,7 @@ var TransactionManager = class {
 };
 
 // living-world/core/world-manager.js
-var ENGINE_VERSION = "m1.1.0";
+var ENGINE_VERSION = "m2.1.0";
 function assertPositiveInt(value, label) {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + " harus integer positif");
 }
@@ -1444,6 +1584,25 @@ var WorldManager = class _WorldManager {
   }
   computeHash() {
     return computeHash(this._state);
+  }
+  /**
+   * M2.1 API baca personality (read-only): mengembalikan CLONE traits tercatat
+   * untuk characterId, atau traits netral default bila karakter terdaftar
+   * tetapi belum memiliki entri. Karakter tak dikenal → null. Tidak mengubah
+   * state, tidak mengonsumsi RNG, tidak mengembalikan referensi internal.
+   */
+  getPersonality(characterId) {
+    if (typeof characterId !== "string" || characterId.trim().length === 0) {
+      throw new TypeError("WorldManager.getPersonality: characterId wajib string tidak kosong");
+    }
+    const known = this._state.characters.some((c) => c && c.identity && c.identity.id === characterId);
+    if (!known) return null;
+    const entry = (this._state.personalities ?? []).find((x) => x && x.characterId === characterId);
+    return entry ? canonicalClone(entry.traits) : createDefaultPersonalityTraits();
+  }
+  /** M2.1 API baca: clone seluruh entri personality tercatat (default semantik tidak disuntikkan). */
+  getPersonalities() {
+    return canonicalClone(this._state.personalities ?? []);
   }
   _nextEventId() {
     return "evt_" + String(this._state.nextEventSeq).padStart(6, "0");
@@ -1582,9 +1741,9 @@ var WorldManager = class _WorldManager {
     if (errors.length > 0) {
       throw new Error("WorldManager.restore: snapshot tidak valid \u2014 " + errors.join("; "));
     }
-    const state = snapshot.state;
+    const state = prepareStateForRestore(snapshot);
     const clock = new WorldClock(state.calendar);
-    const manager2 = new _WorldManager({
+    const manager3 = new _WorldManager({
       worldId: state.worldId,
       seed: state.seed ?? 1,
       rulesetVersion: state.rulesetVersion ?? 1,
@@ -1593,9 +1752,9 @@ var WorldManager = class _WorldManager {
       transactionManager,
       characterRules: effectiveRules
     });
-    manager2._state = canonicalClone(state);
-    if (snapshot.rngState) manager2.rng = SeededRNG.fromState(snapshot.rngState);
-    return manager2;
+    manager3._state = canonicalClone(state);
+    if (snapshot.rngState) manager3.rng = SeededRNG.fromState(snapshot.rngState);
+    return manager3;
   }
   /**
    * Restore-and-continue (M0.1.2): nama eksplisit untuk restore(snapshot) —
@@ -1694,7 +1853,65 @@ function timeAdvancedReducer(draft, event, ctx) {
     }
   }
 }
-var DEFAULT_REPLAY_REDUCERS = Object.freeze({ TIME_ADVANCED: timeAdvancedReducer });
+var DEFAULT_REPLAY_REDUCERS = Object.freeze({
+  TIME_ADVANCED: timeAdvancedReducer,
+  LOCATIONS_CREATED: locationsCreatedReducer,
+  NPC_POPULATION_CREATED: npcPopulationCreatedReducer
+});
+function locationsCreatedReducer(draft, event) {
+  const payload = event.payload;
+  if (!isObject2(payload) || !Array.isArray(payload.locations) || payload.locations.length === 0) {
+    throw new Error("LOCATIONS_CREATED: payload.locations (objek lokasi lengkap) wajib array tidak kosong untuk replay");
+  }
+  const known = new Set(draft.locations.map((x) => x && x.id));
+  for (const location of payload.locations) {
+    if (!isObject2(location) || typeof location.id !== "string" || !location.id) {
+      throw new Error("LOCATIONS_CREATED: lokasi dalam payload tidak valid");
+    }
+    if (known.has(location.id)) throw new Error("LOCATIONS_CREATED: lokasi duplikat saat replay: " + location.id);
+    known.add(location.id);
+    draft.locations.push(canonicalClone(location));
+  }
+}
+function npcPopulationCreatedReducer(draft, event) {
+  const payload = event.payload;
+  if (!isObject2(payload) || !Array.isArray(payload.characters) || payload.characters.length === 0 || !Array.isArray(payload.lifeStates)) {
+    throw new Error("NPC_POPULATION_CREATED: payload.characters dan payload.lifeStates wajib tersedia untuk replay");
+  }
+  if (payload.personalities !== void 0 && !Array.isArray(payload.personalities)) {
+    throw new Error("NPC_POPULATION_CREATED: payload.personalities harus array bila tersedia");
+  }
+  if (!Array.isArray(draft.lifeStates)) draft.lifeStates = [];
+  const knownChars = new Set(draft.characters.map((x) => x && x.identity && x.identity.id));
+  const knownLife = new Set(draft.lifeStates.map((x) => x && x.characterId));
+  for (const character of payload.characters) {
+    const id = character && character.identity && character.identity.id;
+    if (typeof id !== "string" || !id) throw new Error("NPC_POPULATION_CREATED: karakter dalam payload tidak valid");
+    if (knownChars.has(id)) throw new Error("NPC_POPULATION_CREATED: karakter duplikat saat replay: " + id);
+    knownChars.add(id);
+    draft.characters.push(canonicalClone(character));
+  }
+  for (const life of payload.lifeStates) {
+    if (!isObject2(life) || typeof life.characterId !== "string" || !life.characterId) {
+      throw new Error("NPC_POPULATION_CREATED: life state dalam payload tidak valid");
+    }
+    if (knownLife.has(life.characterId)) throw new Error("NPC_POPULATION_CREATED: life state duplikat saat replay: " + life.characterId);
+    knownLife.add(life.characterId);
+    draft.lifeStates.push(canonicalClone(life));
+  }
+  if (Array.isArray(payload.personalities)) {
+    if (!Array.isArray(draft.personalities)) draft.personalities = [];
+    const knownPers = new Set(draft.personalities.map((x) => x && x.characterId));
+    for (const entry of payload.personalities) {
+      if (!isObject2(entry) || typeof entry.characterId !== "string" || !entry.characterId) {
+        throw new Error("NPC_POPULATION_CREATED: entri personality dalam payload tidak valid");
+      }
+      if (knownPers.has(entry.characterId)) throw new Error("NPC_POPULATION_CREATED: personality duplikat saat replay: " + entry.characterId);
+      knownPers.add(entry.characterId);
+      draft.personalities.push(canonicalClone(entry));
+    }
+  }
+}
 var STATE_KEY_ORDER = ["worldId", "rulesetVersion", "currentTime", "calendar", "locations", "characters", "resources", "factions", "activeEvents", "eventLog", "revision", "nextEventSeq", "seed"];
 function firstStateDifference(actual, expected) {
   if (!isObject2(expected)) return { component: "state", expected: expected ?? null, actual: canonicalClone(actual) };
@@ -1972,11 +2189,11 @@ function rulesEqual(a, b) {
     return false;
   }
 }
-function registerCharacter(manager2, character, worldRules = null) {
-  if (!manager2 || typeof manager2.dispatchNew !== "function" || typeof manager2.getState !== "function") {
+function registerCharacter(manager3, character, worldRules = null) {
+  if (!manager3 || typeof manager3.dispatchNew !== "function" || typeof manager3.getState !== "function") {
     throw new TypeError("registerCharacter: manager wajib WorldManager (dengan dispatchNew/getState)");
   }
-  const managerRules = manager2.characterRules ?? null;
+  const managerRules = manager3.characterRules ?? null;
   if (worldRules !== null && worldRules !== void 0 && managerRules !== null && !rulesEqual(worldRules, managerRules)) {
     throw new CharacterValidationError([
       characterError("CHARACTER_INVALID", "worldRules", "sama persis dengan characterRules milik WorldManager (satu sumber aturan per manager)", worldRules)
@@ -1986,10 +2203,10 @@ function registerCharacter(manager2, character, worldRules = null) {
   if (managerRules === null && effectiveRules !== null) {
     const norm = normalizeWorldRules(effectiveRules);
     if (norm.errors.length > 0) throw new CharacterValidationError(norm.errors);
-    const existing = manager2.getState().characters;
+    const existing = manager3.getState().characters;
     const adoptionErrors = [];
     existing.forEach((entry, i) => {
-      const res = validateCharacter(entry, effectiveRules, { expectedWorldId: manager2.worldId });
+      const res = validateCharacter(entry, effectiveRules, { expectedWorldId: manager3.worldId });
       if (res.valid) return;
       const cid = entry && entry.identity && typeof entry.identity.id === "string" ? entry.identity.id : entry && typeof entry.id === "string" ? entry.id : null;
       for (const e of res.errors) {
@@ -2003,18 +2220,18 @@ function registerCharacter(manager2, character, worldRules = null) {
     });
     if (adoptionErrors.length > 0) throw new CharacterValidationError(adoptionErrors);
   }
-  const result = validateCharacter(character, effectiveRules, { expectedWorldId: manager2.worldId });
+  const result = validateCharacter(character, effectiveRules, { expectedWorldId: manager3.worldId });
   if (!result.valid) throw new CharacterValidationError(result.errors);
   const stored = canonicalClone(character);
   const id = stored.identity.id;
   const resolveId = (entry) => entry && entry.identity && typeof entry.identity.id === "string" ? entry.identity.id : entry && entry.id;
-  const currentIds = manager2.getState().characters.map(resolveId);
+  const currentIds = manager3.getState().characters.map(resolveId);
   if (currentIds.includes(id)) {
     throw new CharacterValidationError([
       characterError("CHARACTER_ID_INVALID", "identity.id", "id unik dalam world (sudah terdaftar)", id)
     ]);
   }
-  const dispatchResult = manager2.dispatchNew(
+  const dispatchResult = manager3.dispatchNew(
     { type: "CHARACTER_CREATED", targetIds: [id], payload: { characterId: id } },
     (draft) => {
       if (draft.characters.some((c) => resolveId(c) === id)) throw new Error("CHARACTER_ID_INVALID: id sudah terdaftar di draft: " + id);
@@ -2024,8 +2241,8 @@ function registerCharacter(manager2, character, worldRules = null) {
     }
   );
   if (dispatchResult.ok && managerRules === null && effectiveRules !== null) {
-    manager2.characterRules = effectiveRules;
-    if (manager2.transactions) manager2.transactions.characterRules = effectiveRules;
+    manager3.characterRules = effectiveRules;
+    if (manager3.transactions) manager3.transactions.characterRules = effectiveRules;
   }
   return dispatchResult;
 }
@@ -2123,9 +2340,9 @@ var WorldRepository = class {
     return keys.filter((k) => typeof k === "string" && k.startsWith(SNAPSHOT_KEY_PREFIX)).map((k) => k.slice(SNAPSHOT_KEY_PREFIX.length)).sort();
   }
   /** Simpan manager apa adanya (snapshot saat ini). */
-  async saveWorld(manager2) {
-    if (!manager2 || typeof manager2.snapshot !== "function") throw new TypeError("WorldRepository.saveWorld: butuh WorldManager");
-    return this.saveSnapshot(manager2.worldId, manager2.snapshot());
+  async saveWorld(manager3) {
+    if (!manager3 || typeof manager3.snapshot !== "function") throw new TypeError("WorldRepository.saveWorld: butuh WorldManager");
+    return this.saveSnapshot(manager3.worldId, manager3.snapshot());
   }
   /** @returns {Promise<WorldManager|null>} manager hasil restore, atau null bila tidak ada simpanan */
   async loadWorld(worldId, options) {
@@ -2363,11 +2580,11 @@ function getClockTests() {
 }
 
 // living-world/tests/world.test.js
-function manualEvent(manager2, overrides = {}) {
-  const now = manager2.getState().currentTime;
+function manualEvent(manager3, overrides = {}) {
+  const now = manager3.getState().currentTime;
   return {
     id: overrides.id ?? "evt_manual_001",
-    worldId: overrides.worldId ?? manager2.worldId,
+    worldId: overrides.worldId ?? manager3.worldId,
     type: overrides.type ?? "TEST_EVENT",
     timestamp: overrides.timestamp ?? now,
     targetIds: [],
@@ -2693,12 +2910,12 @@ function getDeterminismTests() {
 }
 
 // living-world/tests/transaction-integrity.test.js
-function manualEvent2(manager2, overrides = {}) {
+function manualEvent2(manager3, overrides = {}) {
   return {
     id: overrides.id ?? "evt_manual_tx",
-    worldId: overrides.worldId ?? manager2.worldId,
+    worldId: overrides.worldId ?? manager3.worldId,
     type: overrides.type ?? "TEST_EVENT",
-    timestamp: overrides.timestamp ?? manager2.getState().currentTime,
+    timestamp: overrides.timestamp ?? manager3.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: overrides.payload ?? {},
@@ -3179,33 +3396,33 @@ function getPersistenceTests() {
 }
 
 // living-world/tests/integration-scenario.js
-function rngDraw(manager2, drawId) {
-  return manager2.dispatchNew(
+function rngDraw(manager3, drawId) {
+  return manager3.dispatchNew(
     { type: "RNG_DRAW", payload: { draw: drawId } },
     (draft) => {
-      const value = manager2.rng.nextFloat();
+      const value = manager3.rng.nextFloat();
       draft.activeEvents.push({ id: drawId, value });
     }
   );
 }
-function injectFailures(manager2) {
-  manager2.dispatch({
+function injectFailures(manager3) {
+  manager3.dispatch({
     id: "evt_inject_wrong_world",
     worldId: "dunia-lain",
     type: "INJECTED",
-    timestamp: manager2.getState().currentTime,
+    timestamp: manager3.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: {},
     effects: []
   });
-  manager2.dispatchNew({ type: "INJECTED_FAIL" }, () => {
-    manager2.rng.nextFloat();
-    manager2.rng.nextFloat();
+  manager3.dispatchNew({ type: "INJECTED_FAIL" }, () => {
+    manager3.rng.nextFloat();
+    manager3.rng.nextFloat();
     throw new Error("injected failure");
   });
 }
-function runExtras(manager2) {
+function runExtras(manager3) {
   const records = [];
   const record = (step, amount, result) => records.push({
     step,
@@ -3214,26 +3431,26 @@ function runExtras(manager2) {
     eventId: result.event ? result.event.id : null,
     revision: result.state.revision
   });
-  record("advanceDays", 3, manager2.advanceDays(3));
-  record("RNG_DRAW", "second", rngDraw(manager2, "rng-draw-2"));
-  record("advanceMinutes", 90, manager2.advanceMinutes(90));
+  record("advanceDays", 3, manager3.advanceDays(3));
+  record("RNG_DRAW", "second", rngDraw(manager3, "rng-draw-2"));
+  record("advanceMinutes", 90, manager3.advanceMinutes(90));
   return records;
 }
-function capture(manager2, transactionResults) {
-  const state = manager2.getState();
+function capture(manager3, transactionResults) {
+  const state = manager3.getState();
   return {
     state,
-    finalHash: manager2.hash(),
+    finalHash: manager3.hash(),
     finalTime: state.currentTime,
     finalTick: state.currentTime.tick,
     revision: state.revision,
-    rngState: manager2.rng.getState(),
+    rngState: manager3.rng.getState(),
     eventIds: state.eventLog.map((e) => e.id),
     eventTypes: state.eventLog.map((e) => e.type),
     eventSequence: state.eventLog.map((e) => e.id + ":" + e.type),
     activeEvents: state.activeEvents,
     transactionResults,
-    finalChecksum: manager2.snapshot().stateHash
+    finalChecksum: manager3.snapshot().stateHash
   };
 }
 function summarize(c) {
@@ -3359,12 +3576,12 @@ function getIntegrationTests() {
 }
 
 // living-world/tests/event-contract.test.js
-function baseEvent(manager2, overrides = {}) {
+function baseEvent(manager3, overrides = {}) {
   return {
     id: "evt_contract_001",
-    worldId: manager2.worldId,
+    worldId: manager3.worldId,
     type: "TEST_EVENT",
-    timestamp: manager2.getState().currentTime,
+    timestamp: manager3.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: {},
@@ -3372,15 +3589,15 @@ function baseEvent(manager2, overrides = {}) {
     ...overrides
   };
 }
-function rejected(manager2, event, messagePart) {
-  const before = manager2.hash();
-  const res = manager2.dispatch(event);
+function rejected(manager3, event, messagePart) {
+  const before = manager3.hash();
+  const res = manager3.dispatch(event);
   assert(!res.ok, "event harus ditolak");
   if (messagePart) {
     assert(res.errors.join(" ").includes(messagePart), 'error harus menyebut "' + messagePart + '": ' + res.errors.join("; "));
   }
-  assertEqual(manager2.hash(), before, "state tidak boleh berubah setelah penolakan");
-  assertEqual(manager2.getState().eventLog.length, 0);
+  assertEqual(manager3.hash(), before, "state tidak boleh berubah setelah penolakan");
+  assertEqual(manager3.getState().eventLog.length, 0);
   return res;
 }
 function getEventContractTests() {
@@ -5226,15 +5443,17 @@ function createInitialLifeState(characterId, tick, homeLocationId = "village-hom
     lastUpdatedTick: tick
   };
 }
-function createDefaultLocations(manager2, locations = DEFAULT_VILLAGE_LOCATIONS) {
-  if (!manager2 || typeof manager2.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
+function createDefaultLocations(manager3, locations = DEFAULT_VILLAGE_LOCATIONS) {
+  if (!manager3 || typeof manager3.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
   if (!Array.isArray(locations) || locations.length === 0) throw new TypeError("locations harus array tidak kosong");
-  const current = manager2.getState().locations;
+  const current = manager3.getState().locations;
   const ids = new Set(current.map((x) => x.id));
   const additions = locations.map((x) => canonicalClone(x)).filter((x) => !ids.has(x.id));
-  if (additions.length === 0) return { ok: true, event: null, state: manager2.getState() };
-  const result = manager2.dispatchNew(
-    { type: "LOCATIONS_CREATED", payload: { locationIds: additions.map((x) => x.id) } },
+  if (additions.length === 0) return { ok: true, event: null, state: manager3.getState() };
+  const result = manager3.dispatchNew(
+    // Payload membawa objek lokasi lengkap (aditif terhadap locationIds lama)
+    // agar event ini dapat direplay persis — mutator closure tidak persisten.
+    { type: "LOCATIONS_CREATED", payload: { locationIds: additions.map((x) => x.id), locations: canonicalClone(additions) } },
     (draft) => {
       const known = new Set(draft.locations.map((x) => x.id));
       for (const location of additions) {
@@ -5249,16 +5468,16 @@ function createDefaultLocations(manager2, locations = DEFAULT_VILLAGE_LOCATIONS)
   );
   return result;
 }
-function buildGeneratedNpc(manager2, sequence, options = {}) {
-  if (!manager2 || typeof manager2.getState !== "function") throw new TypeError("manager wajib WorldManager");
+function buildGeneratedNpc(manager3, sequence, options = {}) {
+  if (!manager3 || typeof manager3.getState !== "function") throw new TypeError("manager wajib WorldManager");
   if (!Number.isInteger(sequence) || sequence < 1) throw new RangeError("sequence harus integer >= 1");
-  const state = manager2.getState();
-  const rng = manager2.rng.fork("m1-npc-" + sequence);
+  const state = manager3.getState();
+  const rng = manager3.rng.fork("m1-npc-" + sequence);
   const sex = rng.pick(["female", "male"]);
   const first = rng.pick(FIRST_NAMES);
   const last = rng.pick(LAST_NAMES);
   const ageYears = rng.nextInt(18, 56);
-  const ageTicks = ageYears * manager2.clock.daysPerYear * manager2.clock.minutesPerDay;
+  const ageTicks = ageYears * manager3.clock.daysPerYear * manager3.clock.minutesPerDay;
   const heightMeters = sex === "female" ? Number((1.48 + rng.nextFloat() * 0.27).toFixed(2)) : Number((1.58 + rng.nextFloat() * 0.32).toFixed(2));
   const massKg = Number((heightMeters * heightMeters * (19 + rng.nextFloat() * 9)).toFixed(1));
   const id = "npc_" + String(sequence).padStart(6, "0");
@@ -5278,14 +5497,19 @@ function buildGeneratedNpc(manager2, sequence, options = {}) {
     }
   };
   const character = createCharacter(input, {
-    worldId: manager2.worldId,
+    worldId: manager3.worldId,
     tick: state.currentTime.tick,
     createdBy: "seeded-npc-generator",
     source: "seeded-generation"
-  }, manager2.characterRules ?? null);
-  return { character, lifeState: createInitialLifeState(id, state.currentTime.tick, options.homeLocationId, options.workLocationId) };
+  }, manager3.characterRules ?? null);
+  const personality = createPersonalityEntry(id, generatePersonalityTraits(state.seed, id));
+  return {
+    character,
+    lifeState: createInitialLifeState(id, state.currentTime.tick, options.homeLocationId, options.workLocationId),
+    personality
+  };
 }
-function generatePopulation(manager2, count, options = {}) {
+function generatePopulation(manager3, count, options = {}) {
   if (!Number.isInteger(count) || count < 1 || count > 100) throw new RangeError("count harus integer 1..100 (kapasitas lokasi awal)");
   const locations = options.locations ?? DEFAULT_VILLAGE_LOCATIONS;
   const homeLocationId = options.homeLocationId ?? "village-home";
@@ -5293,37 +5517,50 @@ function generatePopulation(manager2, count, options = {}) {
   if (!locations.some((x) => x.id === homeLocationId) || !locations.some((x) => x.id === workLocationId)) {
     throw new Error("LOCATION_CONFIGURATION_INVALID: home/work location harus tersedia dalam locations");
   }
-  const locationResult = createDefaultLocations(manager2, locations);
+  const locationResult = createDefaultLocations(manager3, locations);
   if (!locationResult.ok) return locationResult;
-  const state = manager2.getState();
+  const state = manager3.getState();
   const existing = new Set(state.characters.map(characterIdOf));
   const generated = [];
   for (let i = 0; i < count; i++) {
     const sequence = (options.startSequence ?? 1) + i;
-    const item = buildGeneratedNpc(manager2, sequence, { ...options, homeLocationId, workLocationId });
+    const item = buildGeneratedNpc(manager3, sequence, { ...options, homeLocationId, workLocationId });
     if (existing.has(characterIdOf(item.character))) throw new Error("NPC_DUPLICATE: " + characterIdOf(item.character));
     existing.add(characterIdOf(item.character));
     generated.push(item);
   }
-  const result = manager2.dispatchNew(
+  const result = manager3.dispatchNew(
     {
       type: "NPC_POPULATION_CREATED",
       targetIds: generated.map((x) => characterIdOf(x.character)),
-      payload: { count: generated.length, characterIds: generated.map((x) => characterIdOf(x.character)) }
+      // Payload persisten lengkap (aditif; count/characterIds lama tetap ada):
+      // karakter, life state, dan personality hasil generasi tercatat di event
+      // sehingga replay merekonstruksi nilai yang sama — bukan undian baru.
+      payload: {
+        count: generated.length,
+        characterIds: generated.map((x) => characterIdOf(x.character)),
+        characters: generated.map((x) => canonicalClone(x.character)),
+        lifeStates: generated.map((x) => canonicalClone(x.lifeState)),
+        personalities: generated.map((x) => canonicalClone(x.personality))
+      }
     },
     (draft) => {
       if (!Array.isArray(draft.lifeStates)) draft.lifeStates = [];
+      if (!Array.isArray(draft.personalities)) draft.personalities = [];
       const known = new Set(draft.characters.map(characterIdOf));
       const knownLife = new Set(draft.lifeStates.map((x) => x.characterId));
+      const knownPersonality = new Set(draft.personalities.map((x) => x.characterId));
       for (const item of generated) {
         const id = characterIdOf(item.character);
-        if (known.has(id) || knownLife.has(id)) throw new Error("NPC_DUPLICATE: " + id);
-        const validation = validateCharacter(item.character, manager2.characterRules ?? null, { expectedWorldId: draft.worldId });
+        if (known.has(id) || knownLife.has(id) || knownPersonality.has(id)) throw new Error("NPC_DUPLICATE: " + id);
+        const validation = validateCharacter(item.character, manager3.characterRules ?? null, { expectedWorldId: draft.worldId });
         if (!validation.valid) throw new Error("NPC_INVALID: " + JSON.stringify(validation.errors));
         known.add(id);
         knownLife.add(id);
+        knownPersonality.add(id);
         draft.characters.push(canonicalClone(item.character));
         draft.lifeStates.push(canonicalClone(item.lifeState));
+        draft.personalities.push(canonicalClone(item.personality));
       }
     }
   );
@@ -5417,12 +5654,12 @@ function applySchedulerState(state, now, registry, elapsedMinutes = 60) {
   }
   return outcomes;
 }
-function tickCharacterScheduler(manager2, registry = createDefaultActionRegistry()) {
-  if (!manager2 || typeof manager2.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
-  const now = manager2.currentTime;
-  const prepared = manager2.getState();
-  const outcomes = applySchedulerState(prepared, now, registry, manager2.clock.calendar.minutesPerHour);
-  return manager2.dispatchNew(
+function tickCharacterScheduler(manager3, registry = createDefaultActionRegistry()) {
+  if (!manager3 || typeof manager3.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
+  const now = manager3.currentTime;
+  const prepared = manager3.getState();
+  const outcomes = applySchedulerState(prepared, now, registry, manager3.clock.calendar.minutesPerHour);
+  return manager3.dispatchNew(
     { type: "NPC_SCHEDULE_TICK", timestamp: now, payload: { tick: now.tick, outcomes } },
     (draft) => {
       if (Array.isArray(prepared.lifeStates)) draft.lifeStates = canonicalClone(prepared.lifeStates);
@@ -5430,30 +5667,30 @@ function tickCharacterScheduler(manager2, registry = createDefaultActionRegistry
     }
   );
 }
-function advanceLifeSimulation(manager2, hours, registry = createDefaultActionRegistry()) {
+function advanceLifeSimulation(manager3, hours, registry = createDefaultActionRegistry()) {
   if (!Number.isInteger(hours) || hours < 0) throw new RangeError("hours harus integer >= 0");
   if (hours === 0) {
-    const state2 = manager2.getState();
+    const state2 = manager3.getState();
     return {
       hours: 0,
       tick: state2.currentTime.tick,
-      worldHash: manager2.hash(),
+      worldHash: manager3.hash(),
       characterCount: state2.characters.length,
       activeCount: (state2.lifeStates ?? []).filter((x) => x.status === "active").length,
       eventCount: state2.eventLog.length
     };
   }
-  const from = manager2.currentTime;
-  const minutes = hours * manager2.clock.calendar.minutesPerHour;
+  const from = manager3.currentTime;
+  const minutes = hours * manager3.clock.calendar.minutesPerHour;
   if (!Number.isSafeInteger(minutes)) throw new RangeError("durasi simulasi melampaui batas integer aman");
-  const to = manager2.clock.advance(from, minutes);
-  const prepared = manager2.getState();
+  const to = manager3.clock.advance(from, minutes);
+  const prepared = manager3.getState();
   const hourlyOutcomes = [];
   for (let i = 1; i <= hours; i++) {
-    const hourTime = manager2.clock.advance(from, i * manager2.clock.calendar.minutesPerHour);
-    hourlyOutcomes.push(...applySchedulerState(prepared, hourTime, registry, manager2.clock.calendar.minutesPerHour));
+    const hourTime = manager3.clock.advance(from, i * manager3.clock.calendar.minutesPerHour);
+    hourlyOutcomes.push(...applySchedulerState(prepared, hourTime, registry, manager3.clock.calendar.minutesPerHour));
   }
-  const result = manager2.dispatchNew(
+  const result = manager3.dispatchNew(
     {
       type: "TIME_ADVANCED",
       timestamp: to,
@@ -5483,11 +5720,11 @@ function advanceLifeSimulation(manager2, hours, registry = createDefaultActionRe
     }
   );
   if (!result.ok) throw new Error("LIFE_SIMULATION_FAILED: " + result.errors.join("; "));
-  const state = manager2.getState();
+  const state = manager3.getState();
   return {
     hours,
     tick: state.currentTime.tick,
-    worldHash: manager2.hash(),
+    worldHash: manager3.hash(),
     characterCount: state.characters.length,
     activeCount: (state.lifeStates ?? []).filter((x) => x.status === "active").length,
     eventCount: state.eventLog.length,
@@ -5725,8 +5962,319 @@ function getCharacterSimulationTests() {
   ];
 }
 
+// living-world/tests/personality.test.js
+var DEFAULTS = { sociability: 50, curiosity: 50, caution: 50, persistence: 50, cooperativeness: 50 };
+function manager2(seed = 12345) {
+  return new WorldManager({ worldId: "m21-village", seed });
+}
+function traitsOf(state, characterId) {
+  return (state.personalities ?? []).find((x) => x.characterId === characterId)?.traits;
+}
+function allTraits(state) {
+  return (state.personalities ?? []).map((x) => x.traits);
+}
+function getPersonalityTests() {
+  return [
+    {
+      name: "M2.1 \xA7schema: default netral 50\xD75 valid dan lima trait wajib",
+      run() {
+        assertDeepEqual(createDefaultPersonalityTraits(), DEFAULTS);
+        assertEqual(PERSONALITY_TRAIT_IDS.length, 5);
+        const res = validatePersonalityTraits(createDefaultPersonalityTraits());
+        assert(res.valid, JSON.stringify(res.errors));
+        const entry = validatePersonalityEntry({ characterId: "npc_000001", traits: createDefaultPersonalityTraits() });
+        assert(entry.valid, JSON.stringify(entry.errors));
+      }
+    },
+    {
+      name: "M2.1 \xA7schema: nilai batas 0 dan 100 valid",
+      run() {
+        const traits = { sociability: 0, curiosity: 100, caution: 0, persistence: 100, cooperativeness: 50 };
+        assert(validatePersonalityTraits(traits).valid);
+      }
+    },
+    {
+      name: "M2.1 \xA7schema: trait hilang ditolak dengan path field yang benar",
+      run() {
+        const traits = createDefaultPersonalityTraits();
+        delete traits.caution;
+        const res = validatePersonalityTraits(traits);
+        assert(!res.valid);
+        assert(res.errors.some((e) => e.path === "personality.caution"), JSON.stringify(res.errors));
+      }
+    },
+    {
+      name: "M2.1 \xA7schema: nilai negatif dan >100 ditolak (range)",
+      run() {
+        for (const bad of [-1, 101]) {
+          const traits = createDefaultPersonalityTraits();
+          traits.curiosity = bad;
+          const res = validatePersonalityTraits(traits);
+          assert(
+            !res.valid && res.errors.some((e) => e.path === "personality.curiosity" && e.code === "CHARACTER_VALUE_OUT_OF_RANGE"),
+            "nilai " + bad + ": " + JSON.stringify(res.errors)
+          );
+        }
+      }
+    },
+    {
+      name: "M2.1 \xA7schema: nilai desimal ditolak (integer wajib)",
+      run() {
+        const traits = createDefaultPersonalityTraits();
+        traits.persistence = 50.5;
+        const res = validatePersonalityTraits(traits);
+        assert(!res.valid && res.errors.some((e) => e.path === "personality.persistence"), JSON.stringify(res.errors));
+      }
+    },
+    {
+      name: "M2.1 \xA7schema: string, null, dan trait tak dikenal ditolak",
+      run() {
+        const asString = createDefaultPersonalityTraits();
+        asString.sociability = "tinggi";
+        assert(!validatePersonalityTraits(asString).valid);
+        const asNull = createDefaultPersonalityTraits();
+        asNull.caution = null;
+        assert(!validatePersonalityTraits(asNull).valid);
+        assert(!validatePersonalityTraits(null).valid);
+        const extra = createDefaultPersonalityTraits();
+        extra.ambition = 10;
+        const resExtra = validatePersonalityTraits(extra);
+        assert(!resExtra.valid && resExtra.errors.some((e) => e.path === "personality.ambition"), JSON.stringify(resExtra.errors));
+        const badEntry = validatePersonalityEntry({ traits: createDefaultPersonalityTraits() });
+        assert(!badEntry.valid && badEntry.errors.some((e) => e.path.includes("characterId")), JSON.stringify(badEntry.errors));
+        assert(!validatePersonalityEntry("bukan-objek").valid);
+      }
+    },
+    {
+      name: "M2.1 \xA7schema: NaN dan Infinity ditolak dengan path yang benar",
+      run() {
+        for (const bad of [NaN, Infinity, -Infinity]) {
+          const traits = createDefaultPersonalityTraits();
+          traits.cooperativeness = bad;
+          const res = validatePersonalityTraits(traits);
+          assert(
+            !res.valid && res.errors.some((e) => e.path === "personality.cooperativeness"),
+            String(bad) + ": " + JSON.stringify(res.errors)
+          );
+        }
+      }
+    },
+    {
+      name: "M2.1 \xA7state validator: entri merujuk karakter tak ada / duplikat / trait invalid ditolak",
+      run() {
+        const w = manager2();
+        assert(generatePopulation(w, 2).ok);
+        const dangling = w.getState();
+        dangling.personalities.push({ characterId: "npc_hantu", traits: createDefaultPersonalityTraits() });
+        assert(validateWorldState(dangling).some((x) => x.includes("personalities") && x.includes("characterId")));
+        const duplicated = w.getState();
+        duplicated.personalities.push(canonicalClone(duplicated.personalities[0]));
+        assert(validateWorldState(duplicated).some((x) => x.includes("duplikat")));
+        const invalid = w.getState();
+        invalid.personalities[1].traits.sociability = 101;
+        assert(validateWorldState(invalid).some((x) => x.includes("personalities[1]") && x.includes("sociability")));
+      }
+    },
+    {
+      name: "M2.1 \xA7generasi: fungsi murni deterministik per (seed, npcId), rentang 20..80",
+      run() {
+        const a = generatePersonalityTraits(12345, "npc_000001");
+        const b = generatePersonalityTraits(12345, "npc_000001");
+        assertDeepEqual(a, b);
+        for (const id of PERSONALITY_TRAIT_IDS) {
+          assert(Number.isInteger(a[id]) && a[id] >= 20 && a[id] <= 80, id + "=" + a[id]);
+        }
+        assertThrows(() => generatePersonalityTraits(1, ""));
+      }
+    },
+    {
+      name: "M2.1 \xA7determinisme: dua dunia seed sama menghasilkan personality 10 NPC identik",
+      run() {
+        const a = manager2(12345);
+        const b = manager2(12345);
+        assert(generatePopulation(a, 10).ok);
+        assert(generatePopulation(b, 10).ok);
+        assertDeepEqual(allTraits(a.getState()), allTraits(b.getState()));
+        assertEqual(a.getState().personalities.length, 10);
+      }
+    },
+    {
+      name: "M2.1 \xA7determinisme: seed berbeda menghasilkan variasi populasi yang terbukti",
+      run() {
+        const a = manager2(12345);
+        const b = manager2(54321);
+        assert(generatePopulation(a, 10).ok);
+        assert(generatePopulation(b, 10).ok);
+        assertNotDeepEqual(
+          allTraits(a.getState()),
+          allTraits(b.getState()),
+          "populasi seed berbeda tidak boleh identik seluruhnya"
+        );
+      }
+    },
+    {
+      name: "M2.1 \xA7isolasi RNG: generasi populasi tidak menggeser stream RNG manager",
+      run() {
+        const w = manager2(99);
+        const before = w.rng.getState();
+        assert(generatePopulation(w, 10).ok);
+        assertDeepEqual(w.rng.getState(), before, "stream induk utuh sesudah generasi");
+      }
+    },
+    {
+      name: "M2.1 \xA7isolasi: NPC lama tidak berubah ketika populasi baru ditambahkan",
+      run() {
+        const w = manager2(12345);
+        assert(generatePopulation(w, 2).ok);
+        const beforeTraits = canonicalClone(allTraits(w.getState()));
+        const beforeChars = canonicalClone(w.getState().characters);
+        assert(generatePopulation(w, 3, { startSequence: 3 }).ok);
+        const s = w.getState();
+        assertEqual(s.personalities.length, 5);
+        assertDeepEqual(allTraits(s).slice(0, 2), beforeTraits);
+        assertDeepEqual(s.characters.slice(0, 2), beforeChars);
+      }
+    },
+    {
+      name: "M2.1 \xA7isolasi: hasil generasi karakter & life state M1.1 tidak berubah oleh personality",
+      run() {
+        const w = manager2(12345);
+        assert(generatePopulation(w, 1).ok);
+        const s = w.getState();
+        assertEqual(s.characters[0].identity.id, "npc_000001");
+        assertEqual(s.lifeStates[0].inventory.foodUnits, 40);
+        assertEqual(s.lifeStates[0].inventory.waterUnits, 45);
+        assertDeepEqual(s.lifeStates[0].needs, { hunger: 20, thirst: 20, fatigue: 15 });
+        assertDeepEqual(traitsOf(s, "npc_000001"), generatePersonalityTraits(12345, "npc_000001"));
+      }
+    },
+    {
+      name: "M2.1 \xA7regresi: Golden M0 skenario standar tetap 32c31f71fe07a438 (tick 43650)",
+      run() {
+        const scenario = runDeterministicScenario(12345);
+        assertEqual(scenario.finalHash, "32c31f71fe07a438");
+        assertEqual(scenario.finalTick, 43650);
+      }
+    },
+    {
+      name: "M2.1 \xA7persistence: snapshot m2 tersimpan dimuat kembali dengan trait & hash identik",
+      run() {
+        const w = manager2(12345);
+        assert(generatePopulation(w, 10).ok);
+        advanceLifeSimulation(w, 24);
+        const snap = w.snapshot();
+        const restored = WorldManager.restore(JSON.parse(JSON.stringify(snap)));
+        assertDeepEqual(allTraits(restored.getState()), allTraits(w.getState()));
+        assertEqual(restored.hash(), snap.stateHash);
+        assertEqual(restored.hash(), w.hash());
+      }
+    },
+    {
+      name: "M2.1 \xA7migrasi: snapshot M1.1 tanpa personalities dimuat, default 50\xD75 diterapkan, ID & lifeStates utuh",
+      run() {
+        const w = manager2(12345);
+        assert(generatePopulation(w, 10).ok);
+        advanceLifeSimulation(w, 24);
+        const before = w.getState();
+        const legacy = JSON.parse(JSON.stringify(w.snapshot()));
+        delete legacy.state.personalities;
+        legacy.engineVersion = "m1.1.0";
+        legacy.stateHash = computeHash(legacy.state);
+        const restored = WorldManager.restore(legacy);
+        const s = restored.getState();
+        assertEqual(s.characters.length, 10);
+        assertDeepEqual(s.characters.map((x) => x.identity.id), before.characters.map((x) => x.identity.id));
+        assertEqual(s.seed, before.seed);
+        assertDeepEqual(s.lifeStates, before.lifeStates);
+        assertEqual(s.personalities.length, 10);
+        for (const traits of allTraits(s)) assertDeepEqual(traits, DEFAULTS);
+        const snap2 = restored.snapshot();
+        const again = WorldManager.restore(JSON.parse(JSON.stringify(snap2)));
+        assertDeepEqual(allTraits(again.getState()), allTraits(s));
+        assertEqual(again.hash(), snap2.stateHash);
+      }
+    },
+    {
+      name: "M2.1 \xA7migrasi: karakter hasil registerCharacter (non-populasi) pada snapshot lama memperoleh default",
+      run() {
+        const host = new WorldManager({ worldId: "living-village-01", seed: 5 });
+        registerCharacter(host, createCharacter(minimalInput(), { worldId: "living-village-01", tick: 1440 }, TEST_WORLD_RULES), TEST_WORLD_RULES);
+        const legacy = JSON.parse(JSON.stringify(host.snapshot()));
+        legacy.engineVersion = "m1.0.0";
+        legacy.stateHash = computeHash(legacy.state);
+        const restored = WorldManager.restore(legacy);
+        assertDeepEqual(restored.getPersonality("char_000777"), DEFAULTS);
+        assertEqual(restored.getState().characters.length, 1);
+      }
+    },
+    {
+      name: "M2.1 \xA7replay: generasi populasi direkonstruksi dari event log secara identik (tanpa undian baru)",
+      run() {
+        const w = manager2(2468);
+        const startSnap = w.snapshot();
+        assert(generatePopulation(w, 10).ok);
+        const finalState = w.getState();
+        const events = finalState.eventLog.slice(startSnap.state.eventLog.length);
+        assertEqual(events.map((e) => e.type).join(","), "LOCATIONS_CREATED,NPC_POPULATION_CREATED");
+        const replay = replayEvents(startSnap, events, { expectedState: finalState });
+        assert(replay.ok, JSON.stringify(replay.firstFailure ?? replay.firstDifference));
+        assertEqual(replay.finalHash, w.hash());
+        assertDeepEqual(allTraits(replay.state), allTraits(finalState));
+      }
+    },
+    {
+      name: "M2.1 \xA7replay: populasi + simulasi kehidupan 24 jam replay identik dari snapshot kosong",
+      run() {
+        const w = manager2(1357);
+        const startSnap = w.snapshot();
+        assert(generatePopulation(w, 3).ok);
+        advanceLifeSimulation(w, 24);
+        const finalState = w.getState();
+        const events = finalState.eventLog.slice(startSnap.state.eventLog.length);
+        const replay = replayEvents(startSnap, events, { expectedState: finalState });
+        assert(replay.ok, JSON.stringify(replay.firstFailure ?? replay.firstDifference));
+        assertEqual(replay.finalHash, w.hash());
+        assertDeepEqual(allTraits(replay.state), allTraits(finalState));
+      }
+    },
+    {
+      name: "M2.1 \xA7API baca: getPersonality read-only mengembalikan clone; tak dikenal null; default untuk entri absen",
+      run() {
+        const w = manager2(12345);
+        assert(generatePopulation(w, 2).ok);
+        const rngBefore = w.rng.getState();
+        const traits = w.getPersonality("npc_000001");
+        assertDeepEqual(traits, traitsOf(w.getState(), "npc_000001"));
+        traits.sociability = 999;
+        assert(w.getPersonality("npc_000001").sociability <= 100);
+        assertEqual(w.getPersonality("npc_tidak_ada"), null);
+        assertDeepEqual(w.rng.getState(), rngBefore, "pembacaan tidak mengonsumsi RNG");
+        const host = new WorldManager({ worldId: "living-village-01", seed: 5 });
+        registerCharacter(host, createCharacter(minimalInput(), { worldId: "living-village-01", tick: 1440 }, TEST_WORLD_RULES), TEST_WORLD_RULES);
+        assertDeepEqual(host.getPersonality("char_000777"), DEFAULTS);
+        assertDeepEqual(host.getPersonalities(), []);
+      }
+    },
+    {
+      name: "M2.1 \xA7batas scope: personality tidak memengaruhi scheduler M1.1 (hasil 30 hari tetap)",
+      run() {
+        const w = manager2(12345);
+        assert(generatePopulation(w, 10).ok);
+        const report = advanceLifeSimulation(w, 30 * 24);
+        assertEqual(report.actionCount, 7200);
+        assertEqual(report.tick, 720 * 60);
+        const s = w.getState();
+        assert(s.lifeStates.every((x) => x.workHours > 0));
+        assert(s.lifeStates.every((x) => ["EAT", "DRINK", "SLEEP", "WORK", "REST"].includes(x.activity.id)));
+        assertDeepEqual(traitsOf(s, "npc_000001"), generatePersonalityTraits(12345, "npc_000001"));
+        return "worldHash=" + report.worldHash;
+      }
+    }
+  ];
+}
+
 // living-world/tests/run-tests.js
-var TEST_SUITE_VERSION = "M1.1.0";
+var TEST_SUITE_VERSION = "M2.1.0";
 var SUITES = [
   ["clock", getClockTests],
   ["world", getWorldTests],
@@ -5744,7 +6292,8 @@ var SUITES = [
   ["character-integration", getCharacterIntegrationTests],
   ["character-rules", getCharacterRulesTests],
   ["character-rules-hardening", getCharacterRulesHardeningTests],
-  ["character-simulation", getCharacterSimulationTests]
+  ["character-simulation", getCharacterSimulationTests],
+  ["personality", getPersonalityTests]
 ];
 async function runM0Tests() {
   const results = [];
@@ -5782,9 +6331,9 @@ function runDeterministicScenario(seed = 12345) {
     ["advanceMinutes", 90],
     ["advanceDays", 27]
   ];
-  const manager2 = new WorldManager({ worldId: "living-village-01", seed });
-  for (const [method, amount] of steps) manager2[method](amount);
-  const state = manager2.getState();
+  const manager3 = new WorldManager({ worldId: "living-village-01", seed });
+  for (const [method, amount] of steps) manager3[method](amount);
+  const state = manager3.getState();
   return {
     kind: "living-world-m0-scenario",
     engineVersion: ENGINE_VERSION,
@@ -5797,7 +6346,7 @@ function runDeterministicScenario(seed = 12345) {
     revision: state.revision,
     eventIds: state.eventLog.map((e) => e.id),
     eventTypes: state.eventLog.map((e) => e.type),
-    finalHash: manager2.hash()
+    finalHash: manager3.hash()
   };
 }
 export {
@@ -5820,6 +6369,10 @@ export {
   KvWorldRepository,
   LIFE_ACTION_IDS,
   LIFE_NEED_IDS,
+  PERSONALITY_DEFAULT_VALUE,
+  PERSONALITY_GENERATION_MAX,
+  PERSONALITY_GENERATION_MIN,
+  PERSONALITY_TRAIT_IDS,
   SNAPSHOT_KIND,
   SNAPSHOT_VERSION,
   SUPPORTED_CHARACTER_SCHEMA_VERSIONS,
@@ -5832,6 +6385,7 @@ export {
   WorldManager,
   WorldRepository,
   advanceLifeSimulation,
+  applyPersonalityMigration,
   buildGeneratedNpc,
   canSystemMutate,
   canonicalClone,
@@ -5839,15 +6393,20 @@ export {
   createCharacter,
   createDefaultActionRegistry,
   createDefaultLocations,
+  createDefaultPersonalityTraits,
   createInitialLifeState,
   createKvDatabase,
   createMemoryDatabase,
+  createPersonalityEntry,
   generateCharacterId,
+  generatePersonalityTraits,
   generatePopulation,
   hashSeed,
   hashString53,
+  locationsCreatedReducer,
   migrateCharacter,
   normalizeWorldRules,
+  npcPopulationCreatedReducer,
   ownerOf,
   registerCharacter,
   replayEvents,
@@ -5858,6 +6417,8 @@ export {
   tickCharacterScheduler,
   timeAdvancedReducer,
   validateCharacter,
+  validatePersonalityEntry,
+  validatePersonalityTraits,
   validateSnapshot,
   validateWorldState
 };
