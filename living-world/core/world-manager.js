@@ -13,7 +13,7 @@ import { computeHash } from '../shared/utilities/hash.js';
 import { validateSnapshot, SNAPSHOT_KIND, SNAPSHOT_VERSION } from './state-validator.js';
 
 export { SNAPSHOT_KIND, SNAPSHOT_VERSION };
-export const ENGINE_VERSION = 'm1.0.0';
+export const ENGINE_VERSION = 'm1.1.0';
 
 function assertPositiveInt(value, label) {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + ' harus integer positif');
