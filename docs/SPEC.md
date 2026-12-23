@@ -372,6 +372,68 @@ snapshot & API baca). Generation/SeededRNG/scheduler/format snapshot tidak
 berubah. Engine m2.1.1, suite M2.1.1.
 
 
+## M2.2.1 — Emotion Data Foundation
+
+Fondasi data emosi NPC saja — tanpa stimulus engine, decay, interpretasi AI,
+atau pengaruh emosi terhadap scheduler/action selection (dilarang pada tahap ini).
+
+- **Schema:** modul terpisah `living-world/character/emotion.js` (pola personality.js).
+  Satu entri per NPC: `{characterId, valence, arousal, lastUpdatedTick, lastStimulusType}`.
+  `characterId` string wajib tidak kosong; `valence`/`arousal` integer 0..100
+  (valence 0 sangat negatif, 50 netral, 100 sangat positif; arousal 0 sangat rendah,
+  20 baseline awal, 100 sangat tinggi — konvensi simulasi internal, bukan klaim
+  bahwa emosi manusia memiliki skala universal tersebut); `lastUpdatedTick`
+  integer >= 0; `lastStimulusType` string|null (default null). Baseline:
+  valence 50, arousal 20, lastUpdatedTick 0 atau tick inisialisasi eksplisit
+  pemanggil, lastStimulusType null.
+- **Kepemilikan:** `WorldState.emotions` (field opsional, pola personalities/lifeStates)
+  adalah satu-satunya sumber kebenaran data emosi aktif. Character Schema v1 tidak
+  diubah dan emosi TIDAK pernah ditulis ke legacy `character.psychology`;
+  personality tetap dimiliki psychology-engine di `WorldState.personalities` dan
+  tidak berubah oleh integrasi ini. Initial WorldState tidak berubah (tanpa kunci
+  emotions) sehingga Golden M0 tetap `32c31f71fe07a438` dan integrasi
+  `35ed6058a4c17d20`.
+- **Fungsi modul:** `createDefaultEmotion(characterId, options?)` (options.tick /
+  options.lastUpdatedTick eksplisit, stimulus string|null), `validateEmotionEntry(entry)`
+  (kontrak tertutup: menolak decimal, NaN, Infinity, string angka, tipe salah, di luar
+  rentang, field hilang, properti asing — dengan path field), `validateEmotionCollection(emotions, characters)`
+  (lengkap: tanpa duplikat/yatim/karakter hilang), `createDefaultEmotions(characters, options?)`
+  (deterministik mengikuti urutan karakter). Semua tanpa RNG. Tidak ada fungsi stimulus/decay.
+- **WorldState & validator:** state-validator memeriksa `emotions` bila hadir
+  (delegasi validateEmotionEntry + referensi karakter + tanpa duplikat). Entri hilang
+  untuk suatu karakter bukan error level-state (semantik default lewat migrasi & API
+  baca, seperti personalities); kelengkapan ditegakkan validateEmotionCollection dan
+  jalur generasi. World tanpa NPC tetap valid tanpa entri emosi.
+- **Populasi:** NPC baru memperoleh baseline dalam transaksi `NPC_POPULATION_CREATED`
+  yang sama (`lastUpdatedTick` = tick pembuatan), tanpa RNG dan tanpa menggeser
+  manager RNG stream; jumlah karakter/lifeStates/personalities/emotions konsisten,
+  tanpa duplikat. Payload event membawa `emotions` secara aditif.
+- **Kompatibilitas replay (penting):** reducer `NPC_POPULATION_CREATED` menerapkan
+  `emotions` HANYA bila payload membawanya, dan saat itu divalidasi penuh
+  (jumlah sama, entri valid, bijeksi, tanpa duplikat/bentrok state, atomik sebelum
+  draft disentuh; kode: EMOTION_COUNT_MISMATCH / EMOTION_ENTRY_INVALID /
+  EMOTION_CHARACTER_MISMATCH / EMOTION_DUPLICATE). Event historis pra-M2.2.0 tanpa
+  `emotions` direplay persis sesuai kebijakan M2.1.1 — reducer tidak mengarang
+  emosi saat replay. Kebijakan kompatibilitas replay penuh ditangani pada M2.2.3;
+  migrasi snapshot dan replay event adalah mekanisme berbeda.
+- **Read API:** `WorldManager.getEmotion(characterId)` mengembalikan clone entri,
+  atau baseline default bila karakter terdaftar tanpa entri, atau null bila karakter
+  tak dikenal (id tidak valid → TypeError, konsisten getPersonality);
+  `getEmotions()` mengembalikan clone collection dalam urutan tersimpan deterministik.
+  Tidak ada API mutasi emosi publik pada tahap ini.
+- **Migrasi snapshot:** ENGINE_VERSION m2.1.1 → m2.2.0; TEST_SUITE_VERSION M2.1.1 → M2.2.0.
+  Restore memverifikasi checksum snapshot asli dulu (validateSnapshot), lalu migrasi
+  personality (pra-M2.1) dan migrasi emosi (pra-m2.2.0: engineVersion absen/m0/m1/m2.0/m2.1)
+  diterapkan pada clone: karakter tanpa entri emosi memperoleh baseline tick 0; snapshot
+  yang sudah memiliki emotions divalidasi validator dan dipertahankan apa adanya.
+  Deterministik & idempotent; personalities/lifeStates/karakter tidak diubah; kegagalan
+  apa pun terjadi sebelum manager dibuat (tanpa mutasi parsial). Snapshot dengan
+  engineVersion tak dikenal tetap ditolak (kebijakan m0/m1/m2). World kosong: tanpa
+  kunci emotions baru (hash historis utuh).
+- **Scheduler tidak berubah:** emosi tidak dibaca selectAction/aksi/rate M1.1; hasil
+  10 NPC × 30 hari tetap 7200 tindakan, tick 43200, outcome identik baseline M2.1.1,
+  dan entri emosi tetap baseline sesudah simulasi.
+
 ## Milestone berikutnya (urutan blueprint §20)
 
 - M1 Character Foundation: skema+generator NPC berbasis seed, biology, needs dasar,

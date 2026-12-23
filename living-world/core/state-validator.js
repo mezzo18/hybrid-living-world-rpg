@@ -13,6 +13,7 @@ import { WorldClock } from './world-clock.js';
 import { computeHash } from '../shared/utilities/hash.js';
 import { validateCharacter } from '../character/character-validator.js';
 import { validatePersonalityEntry } from '../character/personality.js';
+import { validateEmotionEntry } from '../character/emotion.js';
 
 export const SNAPSHOT_KIND = 'living-world-snapshot';
 export const SNAPSHOT_VERSION = 1;
@@ -186,6 +187,41 @@ function checkPersonalities(entries, state, errors) {
 }
 
 /**
+ * M2.2.1 Emotion Foundation: data emosi adalah field opsional terpisah
+ * (pola personalities) — absen pada snapshot lama diterima; bila hadir
+ * divalidasi ketat lewat satu sumber aturan di character/emotion.js:
+ * valence/arousal integer 0..100, lastUpdatedTick integer >= 0,
+ * lastStimulusType string|null, characterId merujuk karakter terdaftar,
+ * tanpa duplikat. Entri yang hilang untuk suatu karakter BUKAN error state
+ * (semantik default ditangani migrasi restore & API baca WorldManager;
+ * kelengkapan collection penuh ditegakkan validateEmotionCollection dan
+ * jalur generasi).
+ */
+function checkEmotions(entries, state, errors) {
+  if (!Array.isArray(entries)) {
+    errors.push('state.emotions harus berupa array bila tersedia');
+    return;
+  }
+  const characterIds = new Set((Array.isArray(state.characters) ? state.characters : [])
+    .map(x => x && x.identity && x.identity.id).filter(x => typeof x === 'string'));
+  const seen = new Set();
+  entries.forEach((entry, i) => {
+    const p = 'state.emotions[' + i + ']';
+    const res = validateEmotionEntry(entry, p);
+    for (const e of res.errors) {
+      errors.push(p + ': ' + e.code + ' @ ' + e.path + ' (' + e.expected + ')');
+    }
+    if (isPlainObject(entry)) {
+      if (typeof entry.characterId !== 'string' || !characterIds.has(entry.characterId)) {
+        errors.push(p + '.characterId harus merujuk karakter yang terdaftar');
+      } else if (seen.has(entry.characterId)) {
+        errors.push(p + '.characterId duplikat: ' + entry.characterId);
+      } else seen.add(entry.characterId);
+    }
+  });
+}
+
+/**
  * Validasi invariant WorldState secara utuh (§2.2).
  * Field tambahan di luar daftar wajib diizinkan (kompatibilitas ke depan),
  * tetapi seluruh nilai tetap harus finite, JSON-safe, dan tidak melingkar.
@@ -246,6 +282,7 @@ export function validateWorldState(state, clock = null, options = {}) {
   if (Array.isArray(state.characters)) checkCharacters(state.characters, errors, state, options.characterRules);
   if (state.lifeStates !== undefined) checkLifeStates(state.lifeStates, state, errors);
   if (state.personalities !== undefined) checkPersonalities(state.personalities, state, errors);
+  if (state.emotions !== undefined) checkEmotions(state.emotions, state, errors);
   for (const field of ['resources', 'factions', 'activeEvents']) {
     if (Array.isArray(state[field])) {
       state[field].forEach((entry, i) => {

@@ -37,6 +37,18 @@ export {
   createPersonalityEntry,
   applyPersonalityMigration,
 } from './character/personality.js';
+export {
+  EMOTION_DEFAULT_VALENCE,
+  EMOTION_DEFAULT_AROUSAL,
+  EMOTION_DEFAULT_TICK,
+  EMOTION_ENTRY_FIELDS,
+  createDefaultEmotion,
+  validateEmotionEntry,
+  validateEmotionCollection,
+  createDefaultEmotions,
+  applyEmotionMigration,
+  isPreEmotionSnapshot,
+} from './character/emotion.js';
 export { CharacterRepository } from './character/character-repository.js';
 export { registerCharacter } from './character/register-character.js';
 export { createMemoryDatabase, createKvDatabase } from './persistence/database.js';

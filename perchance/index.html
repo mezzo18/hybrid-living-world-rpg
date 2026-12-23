@@ -37,10 +37,11 @@
 <div class="wrap">
   <h1>Hybrid Living World RPG</h1>
   <p class="sub">
-    M2.1 &mdash; Personality Foundation (di atas M1.1 Character Foundation). Dunia deterministik dengan World Core, World Clock,
+    M2.2 &mdash; Emotion Foundation (di atas M2.1 Personality Foundation). Dunia deterministik dengan World Core, World Clock,
     Seeded RNG, Event Bus, dan Transaction Manager — persis blueprint Tahap 0.
     M1.1 menambahkan NPC deterministik, kebutuhan dasar, aktivitas, dan simulasi kehidupan 30 hari (lihat SPEC);
-    M2.1 menambahkan personality lima trait per NPC sebagai fondasi data (belum memengaruhi keputusan NPC).
+    M2.1 menambahkan personality lima trait per NPC sebagai fondasi data (belum memengaruhi keputusan NPC);
+    M2.2 menambahkan emosi valence/arousal per NPC sebagai fondasi data (belum memengaruhi keputusan NPC).
   </p>
 
   <section class="panel">
@@ -55,7 +56,7 @@
       <div><dt>Hash Snapshot</dt><dd><code class="hash" id="hashStatEl">&mdash;</code></dd></div>
       <div><dt>Penyimpanan</dt><dd id="storageStatEl">&mdash;</dd></div>
     </dl>
-    <p class="status" id="statusEl" role="status">Memuat engine M2.1&hellip;</p>
+    <p class="status" id="statusEl" role="status">Memuat engine M2.2&hellip;</p>
   </section>
 
   <section class="panel">
@@ -83,7 +84,7 @@
   </section>
 
   <section class="panel">
-    <h2>Simulasi Kehidupan NPC (M1.1 + Personality M2.1)</h2>
+    <h2>Simulasi Kehidupan NPC (M1.1 + Personality M2.1 + Emotion M2.2)</h2>
     <p class="note">Buat populasi NPC deterministik, lalu jalankan 30 hari dunia. Kebutuhan makan, minum, istirahat, lokasi, aktivitas, dan penuaan diproses engine — bukan narasi AI.</p>
     <div class="controls">
       <label class="field">Jumlah NPC
@@ -123,7 +124,7 @@
   </section>
 
   <section class="panel">
-    <h2>Tes Otomatis Engine (M0 + M2.1)</h2>
+    <h2>Tes Otomatis Engine (M0 + M2.2)</h2>
     <p class="note">Clock, world, karakter, simulasi NPC 30 hari, dan determinism test (replay: seed + urutan operasi
       yang sama wajib menghasilkan hash yang sama persis).</p>
     <button type="button" id="runTestsBtn">Jalankan Tes Engine</button>
@@ -143,10 +144,10 @@
       <button type="button" id="copyScenarioBtn">Salin JSON Skenario</button>
     </div>
     <p class="note">Untuk pembaca web / AI teks yang tidak bisa menjalankan JavaScript di iframe:
-      laporan publik <a href="https://user.uploads.dev/file/1630e9a19ab0960f8117b87f96f21fbb.json" target="_blank" rel="noopener">m0-test-report.json</a>,
-      bundle sandbox <a href="https://user.uploads.dev/file/c1e23bd87d9aff95cc9a44b0205bd31d.js" target="_blank" rel="noopener">m0-test-bundle.js</a>,
-      atau salinan teksnya <a href="https://user.uploads.dev/file/84d0ba656e949c5695973aca9d062da6.txt" target="_blank" rel="noopener">m0-test-bundle.txt</a>
-      — semuanya bisa diambil langsung dari URL tersebut (M2.1).</p>
+      laporan publik <a href="https://user.uploads.dev/file/6dc6e89f26bf4352f7388abe79a079c8.json" target="_blank" rel="noopener">m0-test-report.json</a>,
+      bundle sandbox <a href="https://user.uploads.dev/file/eb223469eb1613cc47dac577ba098533.js" target="_blank" rel="noopener">m0-test-bundle.js</a>,
+      atau salinan teksnya <a href="https://user.uploads.dev/file/7e0887ac87d4ad1b49d167e58caa9da4.txt" target="_blank" rel="noopener">m0-test-bundle.txt</a>
+      — semuanya bisa diambil langsung dari URL tersebut (M2.1; M2.2.1).</p>
     <pre class="json" id="m0TestJsonEl">&mdash;</pre>
   </section>
 
@@ -237,6 +238,7 @@ function render() {
         ageTicks: characters.get(x.characterId)?.biological.ageTicks ?? null,
         needs: x.needs,
         personality: manager.getPersonality(x.characterId),
+        emotion: manager.getEmotion(x.characterId),
         inventory: x.inventory,
         health: x.health,
         locationId: x.locationId,
@@ -291,7 +293,7 @@ async function init() {
     setStatus('Simpanan dunia dimuat dari ' + storageKind + '. Hash: ' + manager.hash());
   } else {
     createWorldFromInputs(false);
-    setStatus('Engine M2.1 siap. Dunia awal living-village-01 (seed 12345) dibuat di memori — majukan waktu, simpan, lalu muat ulang halaman untuk membuktikan persistence.');
+    setStatus('Engine M2.2 siap. Dunia awal living-village-01 (seed 12345) dibuat di memori — majukan waktu, simpan, lalu muat ulang halaman untuk membuktikan persistence. Snapshot lama pra-M2.2 termigrasi otomatis memperoleh emosi baseline; personality tidak berubah.');
   }
 }
 
@@ -376,7 +378,7 @@ $('importBtn').addEventListener('click', () => {
 
 els.runTestsBtn.addEventListener('click', async () => {
   els.runTestsBtn.disabled = true;
-  els.testSummary.textContent = 'Menjalankan tes M0 + M2.1…';
+  els.testSummary.textContent = 'Menjalankan tes M0 + M2.2…';
   els.testResults.replaceChildren();
   try {
     const res = await runM0Tests();
@@ -477,6 +479,8 @@ window.LivingWorldM0 = {
   get manager() { return manager; },
   get repo() { return repo; },
   getPersonality(characterId) { return manager ? manager.getPersonality(characterId) : null; },
+  getEmotion(characterId) { return manager ? manager.getEmotion(characterId) : null; },
+  getEmotions() { return manager ? manager.getEmotions() : []; },
   advanceMinutes(minutes) { const r = manager.advanceMinutes(minutes); render(); return r; },
   hash() { return manager ? manager.hash() : null; },
 };

@@ -15,9 +15,14 @@ import {
   createDefaultPersonalityTraits,
   prepareStateForRestore,
 } from '../character/personality.js';
+import {
+  createDefaultEmotion,
+  applyEmotionMigration,
+  isPreEmotionSnapshot,
+} from '../character/emotion.js';
 
 export { SNAPSHOT_KIND, SNAPSHOT_VERSION };
-export const ENGINE_VERSION = 'm2.1.1';
+export const ENGINE_VERSION = 'm2.2.0';
 
 function assertPositiveInt(value, label) {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + ' harus integer positif');
@@ -119,6 +124,28 @@ export class WorldManager {
   /** M2.1 API baca: clone seluruh entri personality tercatat (default semantik tidak disuntikkan). */
   getPersonalities() {
     return canonicalClone(this._state.personalities ?? []);
+  }
+
+  /**
+   * M2.2.1 API baca emosi (read-only): mengembalikan CLONE entri emosi
+   * tercatat untuk characterId, atau entri baseline default bila karakter
+   * terdaftar tetapi belum memiliki entri. Karakter tak dikenal → null.
+   * Tidak mengubah state, tidak mengonsumsi RNG, tidak mengembalikan
+   * referensi internal. Belum ada API mutasi emosi publik pada tahap ini.
+   */
+  getEmotion(characterId) {
+    if (typeof characterId !== 'string' || characterId.trim().length === 0) {
+      throw new TypeError('WorldManager.getEmotion: characterId wajib string tidak kosong');
+    }
+    const known = this._state.characters.some(c => c && c.identity && c.identity.id === characterId);
+    if (!known) return null;
+    const entry = (this._state.emotions ?? []).find(x => x && x.characterId === characterId);
+    return entry ? canonicalClone(entry) : createDefaultEmotion(characterId);
+  }
+
+  /** M2.2.1 API baca: clone seluruh entri emosi tercatat dalam urutan tersimpan deterministik (urutan karakter). */
+  getEmotions() {
+    return canonicalClone(this._state.emotions ?? []);
   }
 
   _nextEventId() {
@@ -266,7 +293,15 @@ export class WorldManager {
     // M2.1: migrasi personality HANYA untuk snapshot pra-M2.1 (checksum sudah
     // diverifikasi terhadap state asli di atas). Snapshot m2.* diterima apa
     // adanya sehingga hash hasil restore tetap identik dengan stateHash.
-    const state = prepareStateForRestore(snapshot);
+    // M2.2.1: migrasi emosi kemudian diterapkan HANYA untuk snapshot
+    // pra-m2.2.0; snapshot yang sudah memiliki emotions divalidasi validator
+    // di atas dan dipertahankan apa adanya (tidak ditimpa). Kedua migrasi
+    // bekerja pada clone — kegagalan mana pun terjadi sebelum manager dibuat,
+    // sehingga tidak ada mutasi parsial pada pemanggil.
+    let state = prepareStateForRestore(snapshot);
+    if (isPreEmotionSnapshot(snapshot.engineVersion)) {
+      state = applyEmotionMigration(state);
+    }
     const clock = new WorldClock(state.calendar);
 
     const manager = new WorldManager({

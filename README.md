@@ -4,9 +4,9 @@ Engine-first RPG dunia hidup deterministik, dibangun mengikuti **BLUEPRINT.md**
 (Blueprint Teknis Lengkap Hybrid Living World RPG v1.0). Keputusan platform dan
 scope per milestone ada di **SPEC.md** — baca SPEC dulu sebelum mengubah arsitektur.
 
-## Status: M2.1.0 — Personality Foundation ✅ (234/234 browser, bundle & Worker; golden tidak berubah)
+## Status: M2.2.1 — Emotion Data Foundation ✅ (272/272 browser x2, bundle Worker x2, runner publik --twice; golden tidak berubah)
 
-M1.1.1 maintenance: teks status Buat Dunia Baru diperbaiki (sebelumnya menampilkan fragmen kode mentah) dan label Advance Time diperjelas hanya memajukan waktu dunia. M2.1: personality lima trait per NPC sebagai fondasi data (detail di SPEC.md §M2.1.0 dan `living-world/character/personality.js`).
+M2.2.1: emosi per NPC sebagai fondasi data terpisah (detail di SPEC.md §M2.2.1 dan `living-world/character/emotion.js`). M2.1: personality lima trait per NPC (SPEC.md §M2.1.0, `living-world/character/personality.js`). M1.1.1 maintenance: teks status Buat Dunia Baru diperbaiki dan label Advance Time diperjelas.
 
 ## Status sebelumnya: M1.1.0 — Character Foundation / Basic Life Simulation ✅ terintegrasi ke Perchance (195/195 browser & Worker; panel preview NPC terverifikasi)
 
@@ -25,7 +25,7 @@ Sudah terimplementasi di `living-world/`:
 - `character/` — Character Schema M1.0: `character-schema.js` (kontrak + WorldRules), `character-validator.js` (satu sumber kebenaran validasi), `character-factory.js`, `character-repository.js` (adapter di atas persistence existing), `register-character.js` (integrasi transaksi). Typedef lama di `shared/types/character.js` kini arsip legacy Blueprint, bukan kontrak runtime.
 - `core/world-manager.js` — buat dunia, majukan waktu, dispatch event, snapshot/restore.
 - `persistence/` — repository snapshot di atas memori (tes, tidak durable) dan kv/IndexedDB (UI, durable dalam profil browser).
-- `tests/` — suites M0.1.2 (111 tes) + character-schema/factory/integration (41 tes) + character-rules M1.0.1 (10 tes) + character-rules-hardening M1.0.2 (17 tes) + character-simulation M1.1 (16 tes) + personality M2.1/M2.1.1 (39 tes) = 234 tes;
+- `tests/` — suites M0.1.2 (111 tes) + character-schema/factory/integration (41 tes) + character-rules M1.0.1 (10 tes) + character-rules-hardening M1.0.2 (17 tes) + character-simulation M1.1 (16 tes) + personality M2.1/M2.1.1 (39 tes) + emotion M2.2.1 (38 tes) = 272 tes;
   jalankan dari UI ("Jalankan Tes M0") atau `await LivingWorldM0.runM0Tests()` di console preview.
 
 UI di `index.html`: buat dunia (seed + worldId), maju 60 menit / 1 jam / 24 jam /
@@ -61,10 +61,20 @@ asumsi simulasi ada di SPEC.md.
 - Personality BELUM memengaruhi scheduler/keputusan NPC (batasan M2.1);
   UI menampilkan trait pada detail NPC (hanya membaca state).
 
+
+### M2.2.1 — Emotion Data Foundation
+
+- Emosi fondasi data per NPC: `{characterId, valence (int 0..100, default 50 netral), arousal (int 0..100, default 20), lastUpdatedTick (int>=0), lastStimulusType (string|null, default null)}` tersimpan di `WorldState.emotions` — satu sumber definisi/validasi di `character/emotion.js`. Valence/arousal adalah konvensi simulasi internal, bukan klaim ilmiah tentang emosi manusia. Character Schema v1 & legacy `character.psychology` tidak diubah; emosi tidak ditulis ke psychology.
+- Baseline deterministik TANPA RNG (tidak menggeser stream mana pun): NPC populasi baru memperoleh entri dengan `lastUpdatedTick` = tick pembuatan eksplisit, dalam transaksi `NPC_POPULATION_CREATED` yang sama (payload `emotions` aditif).
+- Validasi ketat: decimal/NaN/Infinity/string angka/tipe salah/di luar rentang/field hilang/properti asing ditolak; collection menolak duplikat, entri yatim, dan karakter tanpa entri. State validator memeriksa `emotions` bila hadir (pola personalities).
+- Migrasi snapshot pra-m2.2.0 saat restore (version-gated, sesudah checksum asli terverifikasi): karakter tanpa entri memperoleh baseline tick 0; entri yang ada divalidasi dan dipertahankan. Deterministik & idempotent; personality/lifeStates/karakter tidak diubah; kegagalan tanpa mutasi parsial. World kosong tetap valid tanpa entri emosi.
+- Replay aditif: reducer menerapkan `emotions` hanya bila payload membawanya (divalidasi penuh & atomik); event historis tanpa `emotions` direplay persis seperti M2.1.1 — emosi tidak dikarang saat replay (kompatibilitas replay penuh ditangani M2.2.3).
+- API baca: `WorldManager.getEmotion(characterId)` / `getEmotions()` (clone read-only). Emosi BELUM memengaruhi scheduler/keputusan NPC (batasan M2.2.1; tanpa stimulus/decay); UI menampilkan emosi pada detail NPC (hanya membaca state).
+
 Pengujian source langsung:
 `node ai/run-source-tests.mjs`
 
-Bundle M2.1 terbaru (`ai/m0-test-bundle.js`, 234 tes) dibangun dari source
+Bundle M2.2.1 terbaru (`ai/m0-test-bundle.js`, 272 tes) dibangun dari source
 Perchance dengan esbuild dan terverifikasi di Worker dua run identik;
 salinan source untuk review ChatGPT dipublikasikan ke GitHub sebagai salinan
 pemeriksaan (bukan sumber runtime).
@@ -92,11 +102,11 @@ hash dunia sama seperti sebelum simpan.
 Protokol lengkap ada di `AI-TEST.md`. Singkatnya: AI browser membuka
 `?m0test=1` dan membaca panel JSON; AI sandbox menjalankan satu file
 `ai/m0-test-bundle.js`; AI teks memverifikasi tempelan JSON terhadap
-`ai/m0-golden.json` (m2.1.1: 234/234 tes, skenario finalHash `32c31f71fe07a438`, tick 43650, integrasi A/B `35ed6058a4c17d20`).
+`ai/m0-golden.json` (m2.2.0: 272/272 tes, skenario finalHash `32c31f71fe07a438`, tick 43650, integrasi A/B `35ed6058a4c17d20`).
 
 Untuk pembaca web yang tidak bisa menjalankan JavaScript di iframe (parameter
 top-level `?m0test=1` terbukti tidak diteruskan ke iframe), ada jalur publik
-tanpa JS: laporan `https://user.uploads.dev/file/1630e9a19ab0960f8117b87f96f21fbb.json`,
-bundle `https://user.uploads.dev/file/c1e23bd87d9aff95cc9a44b0205bd31d.js`, dan salinan teksnya
-`https://user.uploads.dev/file/84d0ba656e949c5695973aca9d062da6.txt`
+tanpa JS: laporan `https://user.uploads.dev/file/6dc6e89f26bf4352f7388abe79a079c8.json`,
+bundle `https://user.uploads.dev/file/eb223469eb1613cc47dac577ba098533.js`, dan salinan teksnya
+`https://user.uploads.dev/file/7e0887ac87d4ad1b49d167e58caa9da4.txt`
 — semuanya terverifikasi bisa di-fetch langsung (HTTP 200).

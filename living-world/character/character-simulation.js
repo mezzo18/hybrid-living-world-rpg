@@ -3,6 +3,7 @@
 import { createCharacter } from './character-factory.js';
 import { validateCharacter } from './character-validator.js';
 import { createPersonalityEntry, generatePersonalityTraits } from './personality.js';
+import { createDefaultEmotion } from './emotion.js';
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
 
 export const LIFE_NEED_IDS = Object.freeze(['hunger', 'thirst', 'fatigue']);
@@ -100,10 +101,14 @@ export function buildGeneratedNpc(manager, sequence, options = {}) {
   // M2.1: personality deterministik per (seed dunia, npcId) dari stream fork
   // terpisah — hasil generasi karakter & life state di atas tidak berubah.
   const personality = createPersonalityEntry(id, generatePersonalityTraits(state.seed, id));
+  // M2.2.1: emosi baseline tanpa RNG (tidak menggeser stream mana pun),
+  // lastUpdatedTick = tick pembuatan eksplisit (sama seperti life state).
+  const emotion = createDefaultEmotion(id, { tick: state.currentTime.tick });
   return {
     character,
     lifeState: createInitialLifeState(id, state.currentTime.tick, options.homeLocationId, options.workLocationId),
     personality,
+    emotion,
   };
 }
 
@@ -133,33 +138,40 @@ export function generatePopulation(manager, count, options = {}) {
       type: 'NPC_POPULATION_CREATED',
       targetIds: generated.map(x => characterIdOf(x.character)),
       // Payload persisten lengkap (aditif; count/characterIds lama tetap ada):
-      // karakter, life state, dan personality hasil generasi tercatat di event
-      // sehingga replay merekonstruksi nilai yang sama — bukan undian baru.
+      // karakter, life state, personality, dan emosi hasil generasi tercatat
+      // di event sehingga replay merekonstruksi nilai yang sama — bukan
+      // undian baru. Field emotions bersifat aditif: event historis tanpa
+      // field ini tetap direplay sesuai kebijakan M2.1.1 (lihat reducer).
       payload: {
         count: generated.length,
         characterIds: generated.map(x => characterIdOf(x.character)),
         characters: generated.map(x => canonicalClone(x.character)),
         lifeStates: generated.map(x => canonicalClone(x.lifeState)),
         personalities: generated.map(x => canonicalClone(x.personality)),
+        emotions: generated.map(x => canonicalClone(x.emotion)),
       },
     },
     draft => {
       if (!Array.isArray(draft.lifeStates)) draft.lifeStates = [];
       if (!Array.isArray(draft.personalities)) draft.personalities = [];
+      if (!Array.isArray(draft.emotions)) draft.emotions = [];
       const known = new Set(draft.characters.map(characterIdOf));
       const knownLife = new Set(draft.lifeStates.map(x => x.characterId));
       const knownPersonality = new Set(draft.personalities.map(x => x.characterId));
+      const knownEmotion = new Set(draft.emotions.map(x => x.characterId));
       for (const item of generated) {
         const id = characterIdOf(item.character);
-        if (known.has(id) || knownLife.has(id) || knownPersonality.has(id)) throw new Error('NPC_DUPLICATE: ' + id);
+        if (known.has(id) || knownLife.has(id) || knownPersonality.has(id) || knownEmotion.has(id)) throw new Error('NPC_DUPLICATE: ' + id);
         const validation = validateCharacter(item.character, manager.characterRules ?? null, { expectedWorldId: draft.worldId });
         if (!validation.valid) throw new Error('NPC_INVALID: ' + JSON.stringify(validation.errors));
         known.add(id);
         knownLife.add(id);
         knownPersonality.add(id);
+        knownEmotion.add(id);
         draft.characters.push(canonicalClone(item.character));
         draft.lifeStates.push(canonicalClone(item.lifeState));
         draft.personalities.push(canonicalClone(item.personality));
+        draft.emotions.push(canonicalClone(item.emotion));
       }
     },
   );

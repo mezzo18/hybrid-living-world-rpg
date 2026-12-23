@@ -23,6 +23,7 @@ import { WorldClock } from './world-clock.js';
 import { TransactionManager } from './transaction-manager.js';
 import { validateSnapshot, validateWorldState } from './state-validator.js';
 import { validatePersonalityEntry } from '../character/personality.js';
+import { validateEmotionEntry } from '../character/emotion.js';
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { computeHash } from '../shared/utilities/hash.js';
 
@@ -140,6 +141,14 @@ export function locationsCreatedReducer(draft, event) {
  *   (lima trait integer 0..100, field bermasalah ditunjuk di pesan error).
  * - ATOMIK: seluruh payload divalidasi SEBELUM draft diubah. Satu kesalahan
  *   → throw dengan kode jelas dan draft tidak disentuh sama sekali.
+ * - M2.2.1 (aditif, kompatibel): payload.emotions HANYA diterapkan bila ada.
+ *   Event historis pra-M2.2.0 tanpa field emotions direplay persis seperti
+ *   kebijakan M2.1.1 — reducer TIDAK mengarang emosi saat replay dan TIDAK
+ *   mengasumsikan seluruh event lama membawa emosi (kebijakan kompatibilitas
+ *   replay penuh ditangani pada M2.2.3). Bila emotions hadir, ia divalidasi
+ *   penuh: jumlah sama dengan characters, entri valid via
+ *   validateEmotionEntry, bijeksi ke karakter payload, tanpa duplikat, dan
+ *   tidak bentrok dengan emosi yang sudah ada di state.
  */
 export function npcPopulationCreatedReducer(draft, event) {
   const payload = event.payload;
@@ -167,6 +176,12 @@ export function npcPopulationCreatedReducer(draft, event) {
   if (personalities.length !== characters.length) {
     fail('PERSONALITY_COUNT_MISMATCH', 'jumlah personalities (' + personalities.length + ') != jumlah characters (' + characters.length + ')');
   }
+  // M2.2.1: emotions opsional-aditif — bila field ada, jumlah wajib cocok.
+  const hasEmotions = payload.emotions !== undefined;
+  const emotions = hasEmotions ? payload.emotions : null;
+  if (hasEmotions && (!Array.isArray(emotions) || emotions.length !== characters.length)) {
+    fail('EMOTION_COUNT_MISMATCH', 'jumlah emotions (' + (Array.isArray(emotions) ? emotions.length : 'bukan array') + ') != jumlah characters (' + characters.length + ')');
+  }
   if (payload.count !== undefined && payload.count !== characters.length) {
     fail('NPC_POPULATION_COUNT_MISMATCH', 'payload.count (' + String(payload.count) + ') != jumlah characters (' + characters.length + ')');
   }
@@ -174,6 +189,7 @@ export function npcPopulationCreatedReducer(draft, event) {
   const existingCharIds = new Set(draft.characters.map(x => x && x.identity && x.identity.id).filter(x => typeof x === 'string'));
   const existingLifeIds = new Set((Array.isArray(draft.lifeStates) ? draft.lifeStates : []).map(x => x && x.characterId).filter(x => typeof x === 'string'));
   const existingPersIds = new Set((Array.isArray(draft.personalities) ? draft.personalities : []).map(x => x && x.characterId).filter(x => typeof x === 'string'));
+  const existingEmotionIds = new Set((Array.isArray(draft.emotions) ? draft.emotions : []).map(x => x && x.characterId).filter(x => typeof x === 'string'));
 
   const ids = [];
   const charSet = new Set();
@@ -183,7 +199,7 @@ export function npcPopulationCreatedReducer(draft, event) {
       fail('NPC_CHARACTER_ID_INVALID', 'payload.characters[' + i + '].identity.id tidak valid (string tidak kosong tanpa spasi tepi)');
     }
     if (charSet.has(id)) fail('NPC_DUPLICATE', 'id karakter duplikat dalam payload: ' + id);
-    if (existingCharIds.has(id) || existingLifeIds.has(id) || existingPersIds.has(id)) {
+    if (existingCharIds.has(id) || existingLifeIds.has(id) || existingPersIds.has(id) || existingEmotionIds.has(id)) {
       fail('NPC_DUPLICATE', 'id karakter sudah ada di state sebelum event: ' + id);
     }
     charSet.add(id);
@@ -237,12 +253,36 @@ export function npcPopulationCreatedReducer(draft, event) {
     if (!persSet.has(id)) fail('PERSONALITY_CHARACTER_MISMATCH', 'karakter tanpa personality dalam payload: ' + id);
   }
 
+  // M2.2.1 validasi emosi (hanya bila payload membawanya — fase validasi).
+  if (hasEmotions) {
+    const emotionSet = new Set();
+    emotions.forEach((entry, i) => {
+      const res = validateEmotionEntry(entry, 'payload.emotions[' + i + ']');
+      if (!res.valid) {
+        const first = res.errors[0];
+        fail('EMOTION_ENTRY_INVALID', 'emosi tidak valid pada ' + first.path + ' (' + first.code + ', diharapkan ' + first.expected + ', diterima ' + JSON.stringify(first.actual) + ')');
+      }
+      const cid = entry.characterId;
+      if (!charSet.has(cid)) {
+        fail('EMOTION_CHARACTER_MISMATCH', 'payload.emotions[' + i + '].characterId tidak merujuk karakter dalam payload: ' + cid);
+      }
+      if (emotionSet.has(cid)) fail('EMOTION_DUPLICATE', 'emosi duplikat dalam payload untuk karakter: ' + cid);
+      if (existingEmotionIds.has(cid)) fail('EMOTION_DUPLICATE', 'emosi untuk karakter sudah ada di state sebelum event: ' + cid);
+      emotionSet.add(cid);
+    });
+    for (const id of ids) {
+      if (!emotionSet.has(id)) fail('EMOTION_CHARACTER_MISMATCH', 'karakter tanpa emosi dalam payload: ' + id);
+    }
+  }
+
   // --- FASE TERAPKAN (seluruh validasi lulus; payload diterapkan apa adanya) ---
   if (!Array.isArray(draft.lifeStates)) draft.lifeStates = [];
   if (!Array.isArray(draft.personalities)) draft.personalities = [];
+  if (hasEmotions && !Array.isArray(draft.emotions)) draft.emotions = [];
   for (const character of characters) draft.characters.push(canonicalClone(character));
   for (const life of lifeStates) draft.lifeStates.push(canonicalClone(life));
   for (const entry of personalities) draft.personalities.push(canonicalClone(entry));
+  if (hasEmotions) for (const entry of emotions) draft.emotions.push(canonicalClone(entry));
 }
 
 const STATE_KEY_ORDER = ['worldId', 'rulesetVersion', 'currentTime', 'calendar', 'locations', 'characters', 'resources', 'factions', 'activeEvents', 'eventLog', 'revision', 'nextEventSeq', 'seed'];

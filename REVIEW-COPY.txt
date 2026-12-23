@@ -1,10 +1,30 @@
-HYBRID LIVING WORLD RPG — REVIEW COPY M2.1.1 FINAL (Replay Integrity Hardening + 3 tes cakupan tambahan)
-Tanggal: 2026-12-23
-Sumber: proyek aktif Perchance (generator 2o1d4c4uaf), BUKAN sumber runtime.
-Engine yang diuji: m2.1.1 (TEST_SUITE_VERSION M2.1.1), 234/234 PASS di browser preview (termasuk tombol UI, 2 run identik), bundle Worker 2 run identik, runner publik --twice goldenMatch.
-Golden M0: 32c31f71fe07a438 (tick 43650); integrasi A/B: 35ed6058a4c17d20 — tidak berubah.
-M2.1.1: reducer replay NPC_POPULATION_CREATED diperketat (payload lengkap wajib, bijeksi karakter/lifeState/personality, validasi trait, konsistensi count/characterIds/targetIds, atomik tanpa fallback). Tes tambahan penutup: karakter duplikat dalam payload, life state duplikat, ID bentrok state sebelumnya (karakter/lifeState/personality).
-Generation/RNG/scheduler/format snapshot/TIDAK berubah dari M2.1.
-Isi zip = byte-per-byte file proyek Perchance yang diuji. Identitas lokal: m2111-final-review-2026-12-23. Commit GitHub sebelumnya: 1b9c435 (M2.1).
-Artefak publik: bundle https://user.uploads.dev/file/c1e23bd87d9aff95cc9a44b0205bd31d.js ; report https://user.uploads.dev/file/1630e9a19ab0960f8117b87f96f21fbb.json ; runner https://user.uploads.dev/file/03ec4e8b3ddc0aa253df82f9a38fab1d.js
-Push: git pull --rebase origin main dulu, unzip timpa repo, git add -A, commit "fix: M2.1.1 replay integrity hardening", git push. Bila konflik: checkout --theirs file konflik lalu rebase --continue.
+HYBRID LIVING WORLD RPG — REVIEW COPY (bukan sumber runtime)
+Engine m2.2.0 / Test suite M2.2.0 (M2.2.1 Emotion Data Foundation, di atas M2.1.1 Replay Integrity Hardening).
+
+PERHATIAN: GitHub remote saat zip ini dibuat masih pada commit 1b9c435 (M2.1).
+Zip ini KUMULATIF: berisi M2.1.1 (replay hardening, 234 tes) + M2.2.1 (emosi, +38 tes) = 272 tes.
+Push sekaligus: commit yang disarankan "feat: M2.2.1 Emotion Data Foundation".
+
+Isi:
+- living-world/ : seluruh source engine (termasuk character/emotion.js dan tests/emotion.test.js).
+- ai/m0-test-bundle.js : bundle esbuild satu file M2.2.1 (272 tes).
+- ai/m0-golden.json : golden + ringkasan personalityM210, replayHardeningM2111, emotionM221.
+- ai/run-tests.mjs : runner independen (default URL bundle M2.2.1).
+- perchance/index.html + main.pjs : UI generator.
+- docs/ + README.md/SPEC.md/AI-TEST.md di root : dokumentasi (SPEC.md §M2.2.1).
+
+Verifikasi M2.2.1 (dijalankan, bukan klaim):
+- Browser preview: 272/272 x2 run identik (results hash 5f147433) + tombol UI 272/272.
+- Worker (bundle): 272/272 x2 identik; smoke emosi/migrasi/replay semua true.
+- Runner publik --twice: ok, 272/272, goldenMatch=true, secondRun identical=true.
+- Golden M0 standar 32c31f71fe07a438 (tick 43650) TIDAK berubah; integrasi A/B 35ed6058a4c17d20 allEqual TIDAK berubah.
+- Scheduler M1.1: 10 NPC x 30 hari = 7200 aksi, tick 43200 (identik baseline M2.1.1); emosi tetap baseline sesudah simulasi.
+- Snapshot kv lama (M2.1, tanpa emotions) termigrasi di UI: 10 emosi baseline tick 0, personality npc_000001 tetap 77/39/73/26/27, hash persisten stabil lintas refresh 99f42130875cc5d6.
+
+Artefak publik M2.2.1:
+- bundle : https://user.uploads.dev/file/eb223469eb1613cc47dac577ba098533.js
+- txt    : https://user.uploads.dev/file/7e0887ac87d4ad1b49d167e58caa9da4.txt
+- report : https://user.uploads.dev/file/6dc6e89f26bf4352f7388abe79a079c8.json
+- runner : https://user.uploads.dev/file/ec111c4ffec33e8708714025d5c4c50c.js
+
+Batas M2.2.1: tanpa stimulus/decay/interpretasi AI; emosi belum memengaruhi scheduler. Berhenti di sini menunggu review ChatGPT sebelum M2.2.2.
