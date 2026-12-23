@@ -2,7 +2,7 @@
 // Adapter memori dipakai di sini; ia TIDAK durable (hanya kontrak & perilaku yang diuji).
 // Durable yang sesungguhnya adalah adapter kv/IndexedDB — dibuktikan terpisah lewat
 // restart halaman di browser (lihat laporan M0.1.1 bagian F).
-import { WorldManager } from '../core/world-manager.js';
+import { WorldManager, ENGINE_VERSION } from '../core/world-manager.js';
 import { createMemoryDatabase } from '../persistence/database.js';
 import { WorldRepository } from '../persistence/world-repository.js';
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
@@ -90,7 +90,7 @@ export function getPersistenceTests() {
         assertEqual(meta.worldId, 'w-persist');
         assertEqual(meta.exists, true);
         assertEqual(meta.schemaVersion, 1);
-        assertEqual(meta.engineVersion, 'm1.0.0');
+        assertEqual(meta.engineVersion, ENGINE_VERSION);
         assertEqual(meta.rulesetVersion, 1);
         assertEqual(meta.savedAtTick, 120);
         assertEqual(meta.revision, 1);
