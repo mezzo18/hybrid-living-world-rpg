@@ -269,9 +269,11 @@ Keputusan implementasi:
 - Persediaan makanan dan air terbatas. EAT/DRINK hanya memulihkan kebutuhan bila
   unit persediaan tersedia. SLEEP dan REST memulihkan fatigue; WORK memerlukan
   job dan lokasi kerja valid.
-- Scheduler berjalan per jam dunia. Setiap jam menghasilkan TIME_ADVANCED dan
-  NPC_SCHEDULE_TICK; perubahan semua NPC pada tick scheduler dikomit sebagai
-  satu transaksi. Event scheduler menyimpan outcome tindakan aktual.
+- Scheduler menghitung perubahan per jam dunia. Untuk simulasi batch, satu event
+  TIME_ADVANCED mencakup rentang waktu, seluruh outcome tindakan per NPC/per jam,
+  life state akhir, dan pembaruan usia karakter; waktu + seluruh perubahan hidup
+  dikomit atomik. API tick scheduler tunggal tetap tersedia sebagai
+  NPC_SCHEDULE_TICK. Reducer TIME_ADVANCED mendukung replay data life-state M1.1.
 - Action Registry hanya menjalankan handler mutasi draft; WorldManager tetap
   menjadi pemilik commit, validasi, dan event publication. Tidak ada AI atau
   Math.random() dalam simulasi.
