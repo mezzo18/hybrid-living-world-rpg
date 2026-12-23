@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: engine-tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   source-engine-tests:
     name: Source engine tests (twice)
