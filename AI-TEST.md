@@ -8,11 +8,11 @@ Fakta kunci: engine di `living-world/` adalah ES modules murni tanpa dependensi
 Perchance/DOM/browser. Satu-satunya kode yang menyentuh Perchance adalah UI
 (`index.html`, kv-plugin) — tes dan skenario tidak membutuhkannya.
 
-## Status source saat ini — M2.1.0
+## Status source saat ini — M2.1.1
 
-Engine source terbaru (proyek aktif Perchance) adalah `m2.1.0`, test suite
-`M2.1.0`, dan saat ini mencakup 217 tes (195 regresi M0/M1.0/M1.1 + 22 tes
-Personality Foundation M2.1). Verifikasi dilakukan pada source Perchance
+Engine source terbaru (proyek aktif Perchance) adalah `m2.1.1`, test suite
+`M2.1.1`, dan saat ini mencakup 231 tes (195 regresi M0/M1.0/M1.1 + 36 tes
+Personality Foundation M2.1/M2.1.1). Verifikasi dilakukan pada source Perchance
 langsung (browser preview) dan pada bundle publik di bawah. Salinan source
 untuk review ChatGPT dipublikasikan ke GitHub hanya sebagai salinan
 pemeriksaan — GitHub bukan sumber runtime.
@@ -26,17 +26,17 @@ Dua file ini ter-host di URL publik yang bisa di-fetch langsung oleh pembaca
 web mana pun (tanpa browser, tanpa iframe, tanpa eksekusi JS):
 
 - Laporan hasil tes (JSON, stempel engineVersion + golden):
-  https://user.uploads.dev/file/3a4fcac15f850c1161176b1c5b01d1e5.json
+  https://user.uploads.dev/file/46c6d66de44b1bf2c5ca74f1d5bae670.json
 - Bundle engine satu file (untuk AI sandbox yang bisa menjalankan JS):
-  https://user.uploads.dev/file/7155d43a58717035db576f86dccd2d7e.js
+  https://user.uploads.dev/file/33ea2afe042682b46d64f7c4b4cf2ba9.js
 - Salinan teks persis dari bundle yang sama (`.txt`, isi identik byte-per-byte —
   simpan sebagai `.js` untuk menjalankannya; untuk pembaca yang hanya menerima teks polos):
-  https://user.uploads.dev/file/3a2b69b782c742063b6dfe20323b747c.txt
+  https://user.uploads.dev/file/9eee9ae419ad312c960d9b034ff7bd39.txt
 - Runner independen (Node ≥ 20 / Worker / browser, tanpa dependensi):
-  https://user.uploads.dev/file/1b77660eeaac7476f3a7b1fe4bd1dcab.js
+  https://user.uploads.dev/file/2e01f90db01400b037079ed5d700ad89.js
   (sumber repo: `ai/run-tests.mjs` — simpan sebagai `run-tests.mjs`)
 
-Cara verifikasi dari laporan publik: `ok === true`, `passed === total === 217`,
+Cara verifikasi dari laporan publik: `ok === true`, `passed === total === 231`,
 `scenario.finalHash === golden.finalHash` (`32c31f71fe07a438`),
 `scenario.finalTick === 43650`, dan `integrated.allEqual === true`.
 Sudah dibuktikan dengan fetch polos: ketiga URL membalas HTTP 200 dan isi JSON/JS/txt terbaca utuh.
@@ -64,14 +64,14 @@ tests[], scenario{...}}`). Atau, bila punya akses eval di halaman:
 await window.LivingWorldM0.ready;
 const r = await window.LivingWorldM0.runM0Tests();
 const s = window.LivingWorldM0.runDeterministicScenario(12345);
-// lolos bila: r.ok === true && r.passed === 217 && s.finalHash === "32c31f71fe07a438" && s.finalTick === 43650
+// lolos bila: r.ok === true && r.passed === 231 && s.finalHash === "32c31f71fe07a438" && s.finalTick === 43650
 // API karakter M1.0 juga tersedia: LivingWorldM0.createCharacter / validateCharacter / registerCharacter
 ```
 
 ## Jalur B — AI dengan sandbox JS (Node / Deno / Bun / Worker / runtime lain)
 
 Ambil satu file `ai/m0-test-bundle.js` dari repo ini — atau dari URL publik
-https://user.uploads.dev/file/7155d43a58717035db576f86dccd2d7e.js
+https://user.uploads.dev/file/33ea2afe042682b46d64f7c4b4cf2ba9.js
 — (233 KB, hasil bundle esbuild dari `living-world/`), lalu:
 
 ```js
@@ -79,7 +79,7 @@ import { runM0Tests, runDeterministicScenario, runIntegratedScenario, replayEven
 const tests = await runM0Tests();
 const s = runDeterministicScenario(12345);
 const i = await runIntegratedScenario(12345);
-console.log(tests.ok, tests.passed, "/", tests.total); // harus: true 217 / 217
+console.log(tests.ok, tests.passed, "/", tests.total); // harus: true 231 / 231
 console.log(s.finalHash, s.finalTick);                 // harus: 32c31f71fe07a438 43650
 console.log(i.allEqual, i.restoreOk, i.a.finalHash);   // harus: true true 35ed6058a4c17d20 (i.replayOk = alias lama restoreOk)
 // Karakter M1.0 (schemaVersion 1):
@@ -110,7 +110,7 @@ browser) dengan hasil identik dengan browser. Tidak perlu npm install apa pun.
 Minta pengguna menekan **"Salin JSON Hasil Tes"** di halaman generator lalu
 menempelkannya ke chat. Verifikasi dari teks saja:
 
-- `engineVersion` = `"m2.1.0"`, `ok` = `true`, `passed` = `total` = `217`
+- `engineVersion` = `"m2.1.1"`, `ok` = `true`, `passed` = `total` = `231`
 - `scenario.finalHash` = `"32c31f71fe07a438"`, `scenario.finalTick` = `43650`
 - `scenario.eventIds` = `evt_000001` … `evt_000005`, `revision` = `5`
 - `integrated.allEqual` = `true`, `integrated.a.finalHash` = `integrated.b.finalHash` = `"35ed6058a4c17d20"`
@@ -135,13 +135,13 @@ atau waktu sistem di jalur engine).
 
 ```bash
 # 1) Ambil runner (sekali saja), simpan sebagai run-tests.mjs:
-#    https://user.uploads.dev/file/1b77660eeaac7476f3a7b1fe4bd1dcab.js
+#    https://user.uploads.dev/file/2e01f90db01400b037079ed5d700ad89.js
 
 # 2) Jalankan terhadap bundle terpublikasi (default bila argumen kosong):
 node run-tests.mjs
 
 # 3) Bundle eksplisit (URL publik atau path lokal):
-node run-tests.mjs https://user.uploads.dev/file/7155d43a58717035db576f86dccd2d7e.js
+node run-tests.mjs https://user.uploads.dev/file/33ea2afe042682b46d64f7c4b4cf2ba9.js
 node run-tests.mjs ./m0-test-bundle.js
 
 # 4) Jalankan seluruh suite DUA kali dengan seed identik dan bandingkan:
@@ -157,10 +157,10 @@ Exit code Node: `0` bila `ok`, `1` bila ada tes gagal atau bundle tidak termuat.
 
 | Field | Isi |
 |---|---|
-| `engineVersion` | export `ENGINE_VERSION` bundle — saat ini `"m2.1.0"` |
-| `testSuiteVersion` | export `TEST_SUITE_VERSION` bundle — saat ini `"M2.1.0"` |
+| `engineVersion` | export `ENGINE_VERSION` bundle — saat ini `"m2.1.1"` |
+| `testSuiteVersion` | export `TEST_SUITE_VERSION` bundle — saat ini `"M2.1.1"` |
 | `runtime` | `"node/<versi>"` di Node, `"browser"`/`"worker"` di runtime web |
-| `total` / `passed` / `failed` | dari `runM0Tests()` bundle (saat ini 217/217/0) |
+| `total` / `passed` / `failed` | dari `runM0Tests()` bundle (saat ini 231/231/0) |
 | `skipped` | selalu `0` — harness tidak mengenal konsep skip; semua tes terdaftar selalu dijalankan |
 | `goldenHash` | finalHash skenario emas seed 12345, dihitung ulang dari bundle saat itu juga |
 | `finalHash` | finalHash skenario pada seed yang diminta (`--seed`, default 12345) |
@@ -173,7 +173,7 @@ dan `secondRun: {total, passed, failed, ok, identical}` bila `--twice`.
 Contoh pemakaian programatik di Worker (tanpa Node):
 
 ```js
-const runner = await import("https://user.uploads.dev/file/1b77660eeaac7476f3a7b1fe4bd1dcab.js");
+const runner = await import("https://user.uploads.dev/file/2e01f90db01400b037079ed5d700ad89.js");
 const out = await runner.main(["--twice"]); // bundle publik sebagai default
 console.log(out.ok, out.passed, "/", out.total, out.goldenHash, out.finalHash);
 ```
@@ -182,8 +182,8 @@ console.log(out.ok, out.passed, "/", out.total, out.goldenHash, out.finalHash);
 
 - Terverifikasi di sesi pembuatan: logika inti runner (impor bundle dari URL
   publik, dua run identik, cabang error bundle 404) dijalankan di Worker
-  sandbox — output sesuai skema, `217/217`, `goldenHash === finalHash ===
-  "32c31f71fe07a438"`, `goldenMatch === true`. Suite juga 217/217 di browser
+  sandbox — output sesuai skema, `231/231`, `goldenHash === finalHash ===
+  "32c31f71fe07a438"`, `goldenMatch === true`. Suite juga 231/231 di browser
   preview (termasuk lewat tombol UI). (Status ini diperbarui saat M2.1;
   runner memakai bundle terbaru sebagai default-nya.)
 - Eksekusi di bawah **Node.js asli: NOT RUN** di lingkungan pembuatan ini
@@ -195,8 +195,8 @@ console.log(out.ok, out.passed, "/", out.total, out.goldenHash, out.finalHash);
 
 | Field | Nilai |
 |---|---|
-| engineVersion | m2.1.0 |
-| tests | 217/217 lulus (195 regresi M0/M1.0/M1.1 + 22 personality M2.1) |
+| engineVersion | m2.1.1 |
+| tests | 231/231 lulus (195 regresi M0/M1.0/M1.1 + 36 personality M2.1/M2.1.1) |
 | seed skenario | 12345, worldId living-village-01 |
 | langkah | advanceMinutes 60 → advanceHours 5 → advanceDays 3 → advanceMinutes 90 → advanceDays 27 |
 | finalTick | 43650 (Tahun 1, Bulan 1, Hari 31, 07:30) |

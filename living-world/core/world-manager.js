@@ -17,7 +17,7 @@ import {
 } from '../character/personality.js';
 
 export { SNAPSHOT_KIND, SNAPSHOT_VERSION };
-export const ENGINE_VERSION = 'm2.1.0';
+export const ENGINE_VERSION = 'm2.1.1';
 
 function assertPositiveInt(value, label) {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + ' harus integer positif');

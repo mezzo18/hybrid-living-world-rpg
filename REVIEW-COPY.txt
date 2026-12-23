@@ -1,9 +1,10 @@
-HYBRID LIVING WORLD RPG — REVIEW COPY M2.1.0
+HYBRID LIVING WORLD RPG — REVIEW COPY M2.1.1 (Replay Integrity Hardening)
 Tanggal: 2026-12-23
 Sumber: proyek aktif Perchance (generator 2o1d4c4uaf), BUKAN sumber runtime.
-Engine yang diuji: m2.1.0 (TEST_SUITE_VERSION M2.1.0), 217/217 PASS di browser preview, bundle Worker (2 run identik), dan runner publik --twice.
-Golden M0: 32c31f71fe07a438 (tick 43650); integrasi A/B: 35ed6058a4c17d20 — keduanya tidak berubah dari M1.1.
+Engine yang diuji: m2.1.1 (TEST_SUITE_VERSION M2.1.1), 231/231 PASS di browser preview (termasuk tombol UI), bundle Worker 2 run identik, runner publik --twice goldenMatch.
+Golden M0: 32c31f71fe07a438 (tick 43650); integrasi A/B: 35ed6058a4c17d20 — tidak berubah.
+Perubahan M2.1.1: reducer replay NPC_POPULATION_CREATED diperketat (payload lengkap wajib, bijeksi karakter/lifeState/personality, validasi trait, konsistensi count/characterIds/targetIds, atomik tanpa fallback personality). Generation/RNG/scheduler/format snapshot TIDAK berubah.
 Isi zip ini disalin byte-per-byte dari file proyek Perchance yang diuji (living-world/, ai/, perchance/index.html+main.pjs, docs/).
-Identitas versi lokal: m211-review-copy-2026-12-23 (belum ada commit Git sampai pemilik push dari Termux).
-Artefak publik M2.1: bundle https://user.uploads.dev/file/7155d43a58717035db576f86dccd2d7e.js ; report https://user.uploads.dev/file/3a4fcac15f850c1161176b1c5b01d1e5.json ; runner https://user.uploads.dev/file/1b77660eeaac7476f3a7b1fe4bd1dcab.js
-Push yang disarankan: unzip, timpa isi repo, git add -A, commit "feat: M2.1 Personality Foundation (+ M1.1.1 maintenance)", git push.
+Identitas versi lokal: m2111-review-copy-2026-12-23. Commit GitHub sebelumnya: 1b9c435 (M2.1).
+Artefak publik M2.1.1: bundle https://user.uploads.dev/file/33ea2afe042682b46d64f7c4b4cf2ba9.js ; report https://user.uploads.dev/file/46c6d66de44b1bf2c5ca74f1d5bae670.json ; runner https://user.uploads.dev/file/2e01f90db01400b037079ed5d700ad89.js
+Push yang disarankan: tarik dulu (git pull --rebase origin main), unzip timpa repo, git add -A, commit "fix: M2.1.1 replay integrity hardening", git push.

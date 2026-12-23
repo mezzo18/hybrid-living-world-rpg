@@ -29,7 +29,7 @@ export { runIntegratedScenario } from './integration-scenario.js';
  * bukan dari konstanta yang disalin. Stage engine adalah ENGINE_VERSION dari
  * world-manager.js (m2.1.0 sejak M2.1; hash skenario standar tidak berubah).
  */
-export const TEST_SUITE_VERSION = 'M2.1.0';
+export const TEST_SUITE_VERSION = 'M2.1.1';
 
 const SUITES = [
   ['clock', getClockTests],

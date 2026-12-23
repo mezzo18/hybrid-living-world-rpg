@@ -34,6 +34,34 @@ function allTraits(state) {
   return (state.personalities ?? []).map(x => x.traits);
 }
 
+// --- M2.1.1 replay-hardening fixture: snapshot kosong + event generasi penuh ---
+function replayFixture() {
+  const w = manager(2468);
+  const startSnap = w.snapshot();
+  assert(generatePopulation(w, 10).ok);
+  const finalState = w.getState();
+  const events = finalState.eventLog.slice(startSnap.state.eventLog.length);
+  assertEqual(events.map(e => e.type).join(','), 'LOCATIONS_CREATED,NPC_POPULATION_CREATED');
+  return { w, startSnap, events, finalState, finalHash: w.hash() };
+}
+
+function tamperedReplay(mutator) {
+  const f = replayFixture();
+  const evs = JSON.parse(JSON.stringify(f.events));
+  mutator(evs[1]);
+  const res = replayEvents(f.startSnap, evs, { expectedState: f.finalState });
+  return { ...f, res };
+}
+
+function assertReplayRejected(res, finalHash) {
+  assert(!res.ok, 'replay payload rusak harus gagal (bukan sukses semu)');
+  assertEqual(res.firstFailure.code, 'REPLAY_REDUCER_FAILED');
+  assertEqual(res.applied, 1, 'hanya LOCATIONS_CREATED yang teraplikasi; event populasi gagal utuh');
+  assertEqual(res.state.characters.length, 0, 'tidak boleh ada karakter parsial dari payload rusak');
+  assertEqual((res.state.personalities ?? []).length, 0, 'tidak boleh ada personality parsial');
+  assert(res.finalHash !== finalHash, 'hash state parsial tidak boleh dianggap sukses');
+}
+
 export function getPersonalityTests() {
   return [
     {
@@ -324,6 +352,128 @@ export function getPersonalityTests() {
         // Personality tidak berubah oleh simulasi kehidupan.
         assertDeepEqual(traitsOf(s, 'npc_000001'), generatePersonalityTraits(12345, 'npc_000001'));
         return 'worldHash=' + report.worldHash;
+      },
+    },
+    {
+      name: 'M2.1.1 §replay valid: payload populasi lengkap direplay identik (hash & personality sama)',
+      run() {
+        const f = replayFixture();
+        const res = replayEvents(f.startSnap, f.events, { expectedState: f.finalState });
+        assert(res.ok, JSON.stringify(res.firstFailure ?? res.firstDifference));
+        assertEqual(res.applied, 2);
+        assertEqual(res.finalHash, f.finalHash);
+        assertDeepEqual(allTraits(res.state), allTraits(f.finalState));
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: payload tanpa personalities ditolak (PERSONALITY_PAYLOAD_MISSING), tanpa state parsial',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => { delete ev.payload.personalities; });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('PERSONALITY_PAYLOAD_MISSING'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: personalities kosong ditolak',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => { ev.payload.personalities = []; });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('PERSONALITY_PAYLOAD_MISSING'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: personalities kurang dari karakter ditolak (PERSONALITY_COUNT_MISMATCH)',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => { ev.payload.personalities.pop(); });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('PERSONALITY_COUNT_MISMATCH'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: personalities lebih dari karakter ditolak (PERSONALITY_COUNT_MISMATCH)',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => {
+          ev.payload.personalities.push({ characterId: 'npc_999999', traits: createDefaultPersonalityTraits() });
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('PERSONALITY_COUNT_MISMATCH'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: personality characterId asing ditolak (PERSONALITY_CHARACTER_MISMATCH)',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => { ev.payload.personalities[3].characterId = 'npc_999999'; });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('PERSONALITY_CHARACTER_MISMATCH'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: personality duplikat ditolak (PERSONALITY_DUPLICATE)',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => {
+          ev.payload.personalities[1] = canonicalClone(ev.payload.personalities[0]);
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('PERSONALITY_DUPLICATE'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: trait tidak valid ditolak dengan path field (PERSONALITY_TRAIT_INVALID)',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => { ev.payload.personalities[2].traits.sociability = 101; });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('PERSONALITY_TRAIT_INVALID'), res.firstFailure.message);
+        assert(res.firstFailure.message.includes('sociability'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: lifeStates tidak cocok jumlah ditolak (LIFE_STATE_COUNT_MISMATCH)',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => { ev.payload.lifeStates.pop(); });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('LIFE_STATE_COUNT_MISMATCH'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: lifeState characterId asing ditolak (LIFE_STATE_CHARACTER_MISMATCH)',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => { ev.payload.lifeStates[4].characterId = 'npc_999999'; });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('LIFE_STATE_CHARACTER_MISMATCH'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: payload.count tidak cocok ditolak (NPC_POPULATION_COUNT_MISMATCH)',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => { ev.payload.count = 999; });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('NPC_POPULATION_COUNT_MISMATCH'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: payload.characterIds tidak cocok urutan ditolak',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => { ev.payload.characterIds.reverse(); });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('NPC_POPULATION_CHARACTER_IDS_MISMATCH'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: event.targetIds tidak cocok ditolak',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => { ev.targetIds.pop(); });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('NPC_POPULATION_TARGET_IDS_MISMATCH'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §compat: event historis gaya M1.1 (tanpa data lengkap) gagal eksplisit — personality tidak dikarang',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => {
+          ev.payload = { count: ev.payload.count, characterIds: [...ev.payload.characterIds] };
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('PAYLOAD_MISSING'), res.firstFailure.message);
       },
     },
   ];

@@ -11,6 +11,19 @@
 //
 // Trait adalah abstraksi simulasi (integer 0..100), bukan ukuran psikologis
 // manusia. M2.1 hanya fondasi data: personality BELUM memengaruhi scheduler.
+//
+// KEPEMILIKAN PERSONALITY (M2.1.1, ditegaskan — jangan diubah tanpa keputusan
+// schema migration yang eksplisit):
+// - WorldState.personalities (modul ini) adalah SATU-SATUNYA sumber kebenaran
+//   data personality aktif M2.1.
+// - CharacterState.psychology.personality.traits adalah field LEGACY dari
+//   Character Schema M1.0 (array traitId/intensity mengikuti ruleset dunia).
+// - Kedua field TIDAK BOLEH menjadi sumber kebenaran yang bersaing: M2.1 tidak
+//   membaca atau menulis personality aktif melalui field legacy, dan field
+//   legacy tidak pernah ditafsirkan sebagai trait fondasi M2.1.
+// - Field legacy dipertahankan apa adanya (tidak dihapus; schema v1 tidak
+//   diubah). Pemindahan kepemilikan personality di masa depan hanya boleh
+//   melalui keputusan schema migration yang eksplisit dan terdokumentasi.
 
 import { SeededRNG } from '../core/seeded-rng.js';
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';

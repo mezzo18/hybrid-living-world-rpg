@@ -347,6 +347,29 @@ Emotion/Belief/Memory/Goal/Relationship/Social/Moral/LLM/dynamic mutation.
   UI hanya membaca API ini.
 - **Scheduler tidak berubah:** selectAction/aksi/rate M1.1 identik; hasil
   10 NPC × 30 hari tetap 7200 tindakan & outcome sama dengan M1.1.
+- **Kepemilikan personality (M2.1.1, ditegaskan):** `WorldState.personalities`
+  adalah satu-satunya sumber kebenaran personality aktif M2.1;
+  `CharacterState.psychology.personality.traits` adalah field legacy Character
+  Schema M1.0 yang tidak dibaca/ditulis M2.1 sebagai personality aktif dan
+  tidak boleh menjadi sumber kebenaran yang bersaing. Field legacy tidak
+  dihapus dan schema v1 tidak diubah; pemindahan kepemilikan di masa depan
+  hanya melalui keputusan schema migration yang eksplisit.
+
+## M2.1.1 — Replay Integrity Hardening
+
+Reducer `NPC_POPULATION_CREATED` diperketat: ketiga array payload
+(characters, lifeStates, personalities) wajib ada, tidak kosong, dan sama
+jumlah; bijeksi karakter↔lifeState↔personality ditegakkan (tanpa entri yatim/
+duplikat, ID belum ada di state); trait divalidasi penuh; `payload.count`,
+`payload.characterIds`, dan `event.targetIds` wajib konsisten. Seluruh payload
+divalidasi sebelum draft disentuh (atomik) dengan kode error eksplisit
+(`PERSONALITY_PAYLOAD_MISSING`, `PERSONALITY_COUNT_MISMATCH`,
+`PERSONALITY_CHARACTER_MISMATCH`, `PERSONALITY_DUPLICATE`,
+`LIFE_STATE_COUNT_MISMATCH`, `NPC_POPULATION_COUNT_MISMATCH`, dst.).
+Backward compatibility: event historis tak lengkap gagal eksplisit —
+personality tidak pernah dikarang saat replay (default hanya lewat migrasi
+snapshot & API baca). Generation/SeededRNG/scheduler/format snapshot tidak
+berubah. Engine m2.1.1, suite M2.1.1.
 
 
 ## Milestone berikutnya (urutan blueprint §20)

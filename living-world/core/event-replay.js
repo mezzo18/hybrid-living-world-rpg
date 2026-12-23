@@ -22,6 +22,7 @@
 import { WorldClock } from './world-clock.js';
 import { TransactionManager } from './transaction-manager.js';
 import { validateSnapshot, validateWorldState } from './state-validator.js';
+import { validatePersonalityEntry } from '../character/personality.js';
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { computeHash } from '../shared/utilities/hash.js';
 
@@ -121,49 +122,127 @@ export function locationsCreatedReducer(draft, event) {
 }
 
 /**
- * M2.1 replay NPC_POPULATION_CREATED dari payload persisten: karakter,
- * lifeStates, dan personalities yang TERCATAT diterapkan apa adanya.
- * Personality tidak pernah diundi ulang saat replay.
+ * M2.1.1 replay NPC_POPULATION_CREATED — integrity-hardened.
+ *
+ * Ketentuan replay untuk event populasi:
+ * - payload.characters, payload.lifeStates, payload.personalities WAJIB
+ *   tersedia sebagai array tidak kosong dengan jumlah entri yang sama.
+ *   Personality TIDAK PERNAH dikarang/di-default-kan di sini: event historis
+ *   yang payload-nya tidak lengkap gagal eksplisit (kebijakan replay lama).
+ *   Default netral hanya berlaku lewat migrasi SNAPSHOT dan API baca.
+ * - Bijeksi lengkap: setiap karakter dalam payload memiliki tepat satu
+ *   CharacterState, tepat satu LifeState, dan tepat satu Personality entry;
+ *   tidak ada entri yatim/duplikat; ID tidak boleh sudah ada di state.
+ * - Konsistensi event: payload.count (bila ada) == jumlah karakter;
+ *   payload.characterIds (bila ada) == daftar ID payload sesuai urutan;
+ *   event.targetIds == daftar ID tersebut.
+ * - Trait personality divalidasi penuh via validatePersonalityEntry
+ *   (lima trait integer 0..100, field bermasalah ditunjuk di pesan error).
+ * - ATOMIK: seluruh payload divalidasi SEBELUM draft diubah. Satu kesalahan
+ *   → throw dengan kode jelas dan draft tidak disentuh sama sekali.
  */
 export function npcPopulationCreatedReducer(draft, event) {
   const payload = event.payload;
-  if (!isObject(payload) || !Array.isArray(payload.characters) || payload.characters.length === 0
-    || !Array.isArray(payload.lifeStates)) {
-    throw new Error('NPC_POPULATION_CREATED: payload.characters dan payload.lifeStates wajib tersedia untuk replay');
+  const fail = (code, message) => { throw new Error(code + ': ' + message); };
+
+  // --- FASE VALIDASI (draft belum disentuh) ---
+  if (!isObject(payload)) {
+    fail('PERSONALITY_PAYLOAD_MISSING', 'payload NPC_POPULATION_CREATED wajib objek berisi characters, lifeStates, dan personalities');
   }
-  if (payload.personalities !== undefined && !Array.isArray(payload.personalities)) {
-    throw new Error('NPC_POPULATION_CREATED: payload.personalities harus array bila tersedia');
+  if (!Array.isArray(payload.characters) || payload.characters.length === 0) {
+    fail('NPC_POPULATION_PAYLOAD_MISSING', 'payload.characters wajib berupa array tidak kosong untuk replay');
   }
+  if (!Array.isArray(payload.lifeStates) || payload.lifeStates.length === 0) {
+    fail('LIFE_STATE_PAYLOAD_MISSING', 'payload.lifeStates wajib berupa array tidak kosong untuk replay');
+  }
+  if (!Array.isArray(payload.personalities) || payload.personalities.length === 0) {
+    fail('PERSONALITY_PAYLOAD_MISSING', 'payload.personalities wajib berupa array tidak kosong untuk replay (personality replay tidak pernah dikarang)');
+  }
+  const characters = payload.characters;
+  const lifeStates = payload.lifeStates;
+  const personalities = payload.personalities;
+  if (lifeStates.length !== characters.length) {
+    fail('LIFE_STATE_COUNT_MISMATCH', 'jumlah lifeStates (' + lifeStates.length + ') != jumlah characters (' + characters.length + ')');
+  }
+  if (personalities.length !== characters.length) {
+    fail('PERSONALITY_COUNT_MISMATCH', 'jumlah personalities (' + personalities.length + ') != jumlah characters (' + characters.length + ')');
+  }
+  if (payload.count !== undefined && payload.count !== characters.length) {
+    fail('NPC_POPULATION_COUNT_MISMATCH', 'payload.count (' + String(payload.count) + ') != jumlah characters (' + characters.length + ')');
+  }
+
+  const existingCharIds = new Set(draft.characters.map(x => x && x.identity && x.identity.id).filter(x => typeof x === 'string'));
+  const existingLifeIds = new Set((Array.isArray(draft.lifeStates) ? draft.lifeStates : []).map(x => x && x.characterId).filter(x => typeof x === 'string'));
+  const existingPersIds = new Set((Array.isArray(draft.personalities) ? draft.personalities : []).map(x => x && x.characterId).filter(x => typeof x === 'string'));
+
+  const ids = [];
+  const charSet = new Set();
+  characters.forEach((character, i) => {
+    const id = character && character.identity ? character.identity.id : undefined;
+    if (typeof id !== 'string' || id.trim().length === 0 || id !== id.trim()) {
+      fail('NPC_CHARACTER_ID_INVALID', 'payload.characters[' + i + '].identity.id tidak valid (string tidak kosong tanpa spasi tepi)');
+    }
+    if (charSet.has(id)) fail('NPC_DUPLICATE', 'id karakter duplikat dalam payload: ' + id);
+    if (existingCharIds.has(id) || existingLifeIds.has(id) || existingPersIds.has(id)) {
+      fail('NPC_DUPLICATE', 'id karakter sudah ada di state sebelum event: ' + id);
+    }
+    charSet.add(id);
+    ids.push(id);
+  });
+
+  if (payload.characterIds !== undefined) {
+    const ok = Array.isArray(payload.characterIds)
+      && payload.characterIds.length === ids.length
+      && payload.characterIds.every((x, i) => x === ids[i]);
+    if (!ok) fail('NPC_POPULATION_CHARACTER_IDS_MISMATCH', 'payload.characterIds harus sama dengan daftar ID payload.characters sesuai urutan');
+  }
+  const targetIdsOk = Array.isArray(event.targetIds)
+    && event.targetIds.length === ids.length
+    && event.targetIds.every((x, i) => x === ids[i]);
+  if (!targetIdsOk) {
+    fail('NPC_POPULATION_TARGET_IDS_MISMATCH', 'event.targetIds harus sama dengan daftar ID karakter yang dibuat sesuai urutan');
+  }
+
+  const lifeSet = new Set();
+  lifeStates.forEach((life, i) => {
+    const cid = life ? life.characterId : undefined;
+    if (typeof cid !== 'string' || cid.trim().length === 0) {
+      fail('LIFE_STATE_CHARACTER_MISMATCH', 'payload.lifeStates[' + i + '].characterId wajib string tidak kosong');
+    }
+    if (!charSet.has(cid)) {
+      fail('LIFE_STATE_CHARACTER_MISMATCH', 'payload.lifeStates[' + i + '].characterId tidak merujuk karakter dalam payload: ' + cid);
+    }
+    if (lifeSet.has(cid)) fail('LIFE_STATE_DUPLICATE', 'lifeState duplikat dalam payload untuk karakter: ' + cid);
+    lifeSet.add(cid);
+  });
+  for (const id of ids) {
+    if (!lifeSet.has(id)) fail('LIFE_STATE_CHARACTER_MISMATCH', 'karakter tanpa lifeState dalam payload: ' + id);
+  }
+
+  const persSet = new Set();
+  personalities.forEach((entry, i) => {
+    const res = validatePersonalityEntry(entry, 'payload.personalities[' + i + ']');
+    if (!res.valid) {
+      const first = res.errors[0];
+      fail('PERSONALITY_TRAIT_INVALID', 'personality tidak valid pada ' + first.path + ' (' + first.code + ', diharapkan ' + first.expected + ', diterima ' + JSON.stringify(first.actual) + ')');
+    }
+    const cid = entry.characterId;
+    if (!charSet.has(cid)) {
+      fail('PERSONALITY_CHARACTER_MISMATCH', 'payload.personalities[' + i + '].characterId tidak merujuk karakter dalam payload: ' + cid);
+    }
+    if (persSet.has(cid)) fail('PERSONALITY_DUPLICATE', 'personality duplikat dalam payload untuk karakter: ' + cid);
+    persSet.add(cid);
+  });
+  for (const id of ids) {
+    if (!persSet.has(id)) fail('PERSONALITY_CHARACTER_MISMATCH', 'karakter tanpa personality dalam payload: ' + id);
+  }
+
+  // --- FASE TERAPKAN (seluruh validasi lulus; payload diterapkan apa adanya) ---
   if (!Array.isArray(draft.lifeStates)) draft.lifeStates = [];
-  const knownChars = new Set(draft.characters.map(x => x && x.identity && x.identity.id));
-  const knownLife = new Set(draft.lifeStates.map(x => x && x.characterId));
-  for (const character of payload.characters) {
-    const id = character && character.identity && character.identity.id;
-    if (typeof id !== 'string' || !id) throw new Error('NPC_POPULATION_CREATED: karakter dalam payload tidak valid');
-    if (knownChars.has(id)) throw new Error('NPC_POPULATION_CREATED: karakter duplikat saat replay: ' + id);
-    knownChars.add(id);
-    draft.characters.push(canonicalClone(character));
-  }
-  for (const life of payload.lifeStates) {
-    if (!isObject(life) || typeof life.characterId !== 'string' || !life.characterId) {
-      throw new Error('NPC_POPULATION_CREATED: life state dalam payload tidak valid');
-    }
-    if (knownLife.has(life.characterId)) throw new Error('NPC_POPULATION_CREATED: life state duplikat saat replay: ' + life.characterId);
-    knownLife.add(life.characterId);
-    draft.lifeStates.push(canonicalClone(life));
-  }
-  if (Array.isArray(payload.personalities)) {
-    if (!Array.isArray(draft.personalities)) draft.personalities = [];
-    const knownPers = new Set(draft.personalities.map(x => x && x.characterId));
-    for (const entry of payload.personalities) {
-      if (!isObject(entry) || typeof entry.characterId !== 'string' || !entry.characterId) {
-        throw new Error('NPC_POPULATION_CREATED: entri personality dalam payload tidak valid');
-      }
-      if (knownPers.has(entry.characterId)) throw new Error('NPC_POPULATION_CREATED: personality duplikat saat replay: ' + entry.characterId);
-      knownPers.add(entry.characterId);
-      draft.personalities.push(canonicalClone(entry));
-    }
-  }
+  if (!Array.isArray(draft.personalities)) draft.personalities = [];
+  for (const character of characters) draft.characters.push(canonicalClone(character));
+  for (const life of lifeStates) draft.lifeStates.push(canonicalClone(life));
+  for (const entry of personalities) draft.personalities.push(canonicalClone(entry));
 }
 
 const STATE_KEY_ORDER = ['worldId', 'rulesetVersion', 'currentTime', 'calendar', 'locations', 'characters', 'resources', 'factions', 'activeEvents', 'eventLog', 'revision', 'nextEventSeq', 'seed'];

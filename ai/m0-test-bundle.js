@@ -1,7 +1,7 @@
-// m0-test-bundle.js — Hybrid Living World RPG, engine M2.1.0 (M2.1 Personality Foundation) SATU FILE.
+// m0-test-bundle.js — Hybrid Living World RPG, engine M2.1.1 (M2.1.1 Replay Integrity Hardening) SATU FILE.
 // Untuk AI/runtime JS lain (Node, Deno, Bun, Worker, browser) TANPA Perchance:
 //   import { runM0Tests, runDeterministicScenario, runIntegratedScenario, replayEvents, createCharacter, validateCharacter, registerCharacter, generatePopulation, advanceLifeSimulation } from "./m0-test-bundle.js";
-//   const tests = await runM0Tests();            // harus: ok=true, 217/217
+//   const tests = await runM0Tests();            // harus: ok=true, 231/231
 //   const s = runDeterministicScenario(12345);   // harus: finalHash 32c31f71fe07a438, finalTick 43650
 //   const i = await runIntegratedScenario(12345);// harus: allEqual=true, finalHash 35ed6058a4c17d20
 // Dibangkitkan dari src/living-world/ dengan esbuild. Jangan edit manual —
@@ -1508,7 +1508,7 @@ var TransactionManager = class {
 };
 
 // ws:ws:src/living-world/core/world-manager.js
-var ENGINE_VERSION = "m2.1.0";
+var ENGINE_VERSION = "m2.1.1";
 function assertPositiveInt(value, label) {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + " harus integer positif");
 }
@@ -1882,42 +1882,95 @@ function locationsCreatedReducer(draft, event) {
 }
 function npcPopulationCreatedReducer(draft, event) {
   const payload = event.payload;
-  if (!isObject2(payload) || !Array.isArray(payload.characters) || payload.characters.length === 0 || !Array.isArray(payload.lifeStates)) {
-    throw new Error("NPC_POPULATION_CREATED: payload.characters dan payload.lifeStates wajib tersedia untuk replay");
+  const fail2 = (code, message) => {
+    throw new Error(code + ": " + message);
+  };
+  if (!isObject2(payload)) {
+    fail2("PERSONALITY_PAYLOAD_MISSING", "payload NPC_POPULATION_CREATED wajib objek berisi characters, lifeStates, dan personalities");
   }
-  if (payload.personalities !== void 0 && !Array.isArray(payload.personalities)) {
-    throw new Error("NPC_POPULATION_CREATED: payload.personalities harus array bila tersedia");
+  if (!Array.isArray(payload.characters) || payload.characters.length === 0) {
+    fail2("NPC_POPULATION_PAYLOAD_MISSING", "payload.characters wajib berupa array tidak kosong untuk replay");
+  }
+  if (!Array.isArray(payload.lifeStates) || payload.lifeStates.length === 0) {
+    fail2("LIFE_STATE_PAYLOAD_MISSING", "payload.lifeStates wajib berupa array tidak kosong untuk replay");
+  }
+  if (!Array.isArray(payload.personalities) || payload.personalities.length === 0) {
+    fail2("PERSONALITY_PAYLOAD_MISSING", "payload.personalities wajib berupa array tidak kosong untuk replay (personality replay tidak pernah dikarang)");
+  }
+  const characters = payload.characters;
+  const lifeStates = payload.lifeStates;
+  const personalities = payload.personalities;
+  if (lifeStates.length !== characters.length) {
+    fail2("LIFE_STATE_COUNT_MISMATCH", "jumlah lifeStates (" + lifeStates.length + ") != jumlah characters (" + characters.length + ")");
+  }
+  if (personalities.length !== characters.length) {
+    fail2("PERSONALITY_COUNT_MISMATCH", "jumlah personalities (" + personalities.length + ") != jumlah characters (" + characters.length + ")");
+  }
+  if (payload.count !== void 0 && payload.count !== characters.length) {
+    fail2("NPC_POPULATION_COUNT_MISMATCH", "payload.count (" + String(payload.count) + ") != jumlah characters (" + characters.length + ")");
+  }
+  const existingCharIds = new Set(draft.characters.map((x) => x && x.identity && x.identity.id).filter((x) => typeof x === "string"));
+  const existingLifeIds = new Set((Array.isArray(draft.lifeStates) ? draft.lifeStates : []).map((x) => x && x.characterId).filter((x) => typeof x === "string"));
+  const existingPersIds = new Set((Array.isArray(draft.personalities) ? draft.personalities : []).map((x) => x && x.characterId).filter((x) => typeof x === "string"));
+  const ids = [];
+  const charSet = /* @__PURE__ */ new Set();
+  characters.forEach((character, i) => {
+    const id = character && character.identity ? character.identity.id : void 0;
+    if (typeof id !== "string" || id.trim().length === 0 || id !== id.trim()) {
+      fail2("NPC_CHARACTER_ID_INVALID", "payload.characters[" + i + "].identity.id tidak valid (string tidak kosong tanpa spasi tepi)");
+    }
+    if (charSet.has(id)) fail2("NPC_DUPLICATE", "id karakter duplikat dalam payload: " + id);
+    if (existingCharIds.has(id) || existingLifeIds.has(id) || existingPersIds.has(id)) {
+      fail2("NPC_DUPLICATE", "id karakter sudah ada di state sebelum event: " + id);
+    }
+    charSet.add(id);
+    ids.push(id);
+  });
+  if (payload.characterIds !== void 0) {
+    const ok = Array.isArray(payload.characterIds) && payload.characterIds.length === ids.length && payload.characterIds.every((x, i) => x === ids[i]);
+    if (!ok) fail2("NPC_POPULATION_CHARACTER_IDS_MISMATCH", "payload.characterIds harus sama dengan daftar ID payload.characters sesuai urutan");
+  }
+  const targetIdsOk = Array.isArray(event.targetIds) && event.targetIds.length === ids.length && event.targetIds.every((x, i) => x === ids[i]);
+  if (!targetIdsOk) {
+    fail2("NPC_POPULATION_TARGET_IDS_MISMATCH", "event.targetIds harus sama dengan daftar ID karakter yang dibuat sesuai urutan");
+  }
+  const lifeSet = /* @__PURE__ */ new Set();
+  lifeStates.forEach((life, i) => {
+    const cid = life ? life.characterId : void 0;
+    if (typeof cid !== "string" || cid.trim().length === 0) {
+      fail2("LIFE_STATE_CHARACTER_MISMATCH", "payload.lifeStates[" + i + "].characterId wajib string tidak kosong");
+    }
+    if (!charSet.has(cid)) {
+      fail2("LIFE_STATE_CHARACTER_MISMATCH", "payload.lifeStates[" + i + "].characterId tidak merujuk karakter dalam payload: " + cid);
+    }
+    if (lifeSet.has(cid)) fail2("LIFE_STATE_DUPLICATE", "lifeState duplikat dalam payload untuk karakter: " + cid);
+    lifeSet.add(cid);
+  });
+  for (const id of ids) {
+    if (!lifeSet.has(id)) fail2("LIFE_STATE_CHARACTER_MISMATCH", "karakter tanpa lifeState dalam payload: " + id);
+  }
+  const persSet = /* @__PURE__ */ new Set();
+  personalities.forEach((entry, i) => {
+    const res = validatePersonalityEntry(entry, "payload.personalities[" + i + "]");
+    if (!res.valid) {
+      const first = res.errors[0];
+      fail2("PERSONALITY_TRAIT_INVALID", "personality tidak valid pada " + first.path + " (" + first.code + ", diharapkan " + first.expected + ", diterima " + JSON.stringify(first.actual) + ")");
+    }
+    const cid = entry.characterId;
+    if (!charSet.has(cid)) {
+      fail2("PERSONALITY_CHARACTER_MISMATCH", "payload.personalities[" + i + "].characterId tidak merujuk karakter dalam payload: " + cid);
+    }
+    if (persSet.has(cid)) fail2("PERSONALITY_DUPLICATE", "personality duplikat dalam payload untuk karakter: " + cid);
+    persSet.add(cid);
+  });
+  for (const id of ids) {
+    if (!persSet.has(id)) fail2("PERSONALITY_CHARACTER_MISMATCH", "karakter tanpa personality dalam payload: " + id);
   }
   if (!Array.isArray(draft.lifeStates)) draft.lifeStates = [];
-  const knownChars = new Set(draft.characters.map((x) => x && x.identity && x.identity.id));
-  const knownLife = new Set(draft.lifeStates.map((x) => x && x.characterId));
-  for (const character of payload.characters) {
-    const id = character && character.identity && character.identity.id;
-    if (typeof id !== "string" || !id) throw new Error("NPC_POPULATION_CREATED: karakter dalam payload tidak valid");
-    if (knownChars.has(id)) throw new Error("NPC_POPULATION_CREATED: karakter duplikat saat replay: " + id);
-    knownChars.add(id);
-    draft.characters.push(canonicalClone(character));
-  }
-  for (const life of payload.lifeStates) {
-    if (!isObject2(life) || typeof life.characterId !== "string" || !life.characterId) {
-      throw new Error("NPC_POPULATION_CREATED: life state dalam payload tidak valid");
-    }
-    if (knownLife.has(life.characterId)) throw new Error("NPC_POPULATION_CREATED: life state duplikat saat replay: " + life.characterId);
-    knownLife.add(life.characterId);
-    draft.lifeStates.push(canonicalClone(life));
-  }
-  if (Array.isArray(payload.personalities)) {
-    if (!Array.isArray(draft.personalities)) draft.personalities = [];
-    const knownPers = new Set(draft.personalities.map((x) => x && x.characterId));
-    for (const entry of payload.personalities) {
-      if (!isObject2(entry) || typeof entry.characterId !== "string" || !entry.characterId) {
-        throw new Error("NPC_POPULATION_CREATED: entri personality dalam payload tidak valid");
-      }
-      if (knownPers.has(entry.characterId)) throw new Error("NPC_POPULATION_CREATED: personality duplikat saat replay: " + entry.characterId);
-      knownPers.add(entry.characterId);
-      draft.personalities.push(canonicalClone(entry));
-    }
-  }
+  if (!Array.isArray(draft.personalities)) draft.personalities = [];
+  for (const character of characters) draft.characters.push(canonicalClone(character));
+  for (const life of lifeStates) draft.lifeStates.push(canonicalClone(life));
+  for (const entry of personalities) draft.personalities.push(canonicalClone(entry));
 }
 var STATE_KEY_ORDER = ["worldId", "rulesetVersion", "currentTime", "calendar", "locations", "characters", "resources", "factions", "activeEvents", "eventLog", "revision", "nextEventSeq", "seed"];
 function firstStateDifference(actual, expected) {
@@ -5980,6 +6033,30 @@ function traitsOf(state, characterId) {
 function allTraits(state) {
   return (state.personalities ?? []).map((x) => x.traits);
 }
+function replayFixture() {
+  const w = manager2(2468);
+  const startSnap = w.snapshot();
+  assert(generatePopulation(w, 10).ok);
+  const finalState = w.getState();
+  const events = finalState.eventLog.slice(startSnap.state.eventLog.length);
+  assertEqual(events.map((e) => e.type).join(","), "LOCATIONS_CREATED,NPC_POPULATION_CREATED");
+  return { w, startSnap, events, finalState, finalHash: w.hash() };
+}
+function tamperedReplay(mutator) {
+  const f = replayFixture();
+  const evs = JSON.parse(JSON.stringify(f.events));
+  mutator(evs[1]);
+  const res = replayEvents(f.startSnap, evs, { expectedState: f.finalState });
+  return { ...f, res };
+}
+function assertReplayRejected(res, finalHash) {
+  assert(!res.ok, "replay payload rusak harus gagal (bukan sukses semu)");
+  assertEqual(res.firstFailure.code, "REPLAY_REDUCER_FAILED");
+  assertEqual(res.applied, 1, "hanya LOCATIONS_CREATED yang teraplikasi; event populasi gagal utuh");
+  assertEqual(res.state.characters.length, 0, "tidak boleh ada karakter parsial dari payload rusak");
+  assertEqual((res.state.personalities ?? []).length, 0, "tidak boleh ada personality parsial");
+  assert(res.finalHash !== finalHash, "hash state parsial tidak boleh dianggap sukses");
+}
 function getPersonalityTests() {
   return [
     {
@@ -6276,12 +6353,154 @@ function getPersonalityTests() {
         assertDeepEqual(traitsOf(s, "npc_000001"), generatePersonalityTraits(12345, "npc_000001"));
         return "worldHash=" + report.worldHash;
       }
+    },
+    {
+      name: "M2.1.1 \xA7replay valid: payload populasi lengkap direplay identik (hash & personality sama)",
+      run() {
+        const f = replayFixture();
+        const res = replayEvents(f.startSnap, f.events, { expectedState: f.finalState });
+        assert(res.ok, JSON.stringify(res.firstFailure ?? res.firstDifference));
+        assertEqual(res.applied, 2);
+        assertEqual(res.finalHash, f.finalHash);
+        assertDeepEqual(allTraits(res.state), allTraits(f.finalState));
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: payload tanpa personalities ditolak (PERSONALITY_PAYLOAD_MISSING), tanpa state parsial",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          delete ev2.payload.personalities;
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("PERSONALITY_PAYLOAD_MISSING"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: personalities kosong ditolak",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.personalities = [];
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("PERSONALITY_PAYLOAD_MISSING"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: personalities kurang dari karakter ditolak (PERSONALITY_COUNT_MISMATCH)",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.personalities.pop();
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("PERSONALITY_COUNT_MISMATCH"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: personalities lebih dari karakter ditolak (PERSONALITY_COUNT_MISMATCH)",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.personalities.push({ characterId: "npc_999999", traits: createDefaultPersonalityTraits() });
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("PERSONALITY_COUNT_MISMATCH"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: personality characterId asing ditolak (PERSONALITY_CHARACTER_MISMATCH)",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.personalities[3].characterId = "npc_999999";
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("PERSONALITY_CHARACTER_MISMATCH"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: personality duplikat ditolak (PERSONALITY_DUPLICATE)",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.personalities[1] = canonicalClone(ev2.payload.personalities[0]);
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("PERSONALITY_DUPLICATE"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: trait tidak valid ditolak dengan path field (PERSONALITY_TRAIT_INVALID)",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.personalities[2].traits.sociability = 101;
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("PERSONALITY_TRAIT_INVALID"), res.firstFailure.message);
+        assert(res.firstFailure.message.includes("sociability"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: lifeStates tidak cocok jumlah ditolak (LIFE_STATE_COUNT_MISMATCH)",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.lifeStates.pop();
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("LIFE_STATE_COUNT_MISMATCH"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: lifeState characterId asing ditolak (LIFE_STATE_CHARACTER_MISMATCH)",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.lifeStates[4].characterId = "npc_999999";
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("LIFE_STATE_CHARACTER_MISMATCH"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: payload.count tidak cocok ditolak (NPC_POPULATION_COUNT_MISMATCH)",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.count = 999;
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("NPC_POPULATION_COUNT_MISMATCH"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: payload.characterIds tidak cocok urutan ditolak",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.characterIds.reverse();
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("NPC_POPULATION_CHARACTER_IDS_MISMATCH"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: event.targetIds tidak cocok ditolak",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.targetIds.pop();
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("NPC_POPULATION_TARGET_IDS_MISMATCH"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7compat: event historis gaya M1.1 (tanpa data lengkap) gagal eksplisit \u2014 personality tidak dikarang",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload = { count: ev2.payload.count, characterIds: [...ev2.payload.characterIds] };
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("PAYLOAD_MISSING"), res.firstFailure.message);
+      }
     }
   ];
 }
 
 // ws:ws:src/living-world/tests/run-tests.js
-var TEST_SUITE_VERSION = "M2.1.0";
+var TEST_SUITE_VERSION = "M2.1.1";
 var SUITES = [
   ["clock", getClockTests],
   ["world", getWorldTests],
