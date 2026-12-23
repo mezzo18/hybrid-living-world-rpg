@@ -1218,12 +1218,24 @@ function applyEmotionMigration(state) {
   }
   return migrated;
 }
+function parseEngineVersion(engineVersion) {
+  if (typeof engineVersion !== "string") return null;
+  const m = /^m(\d+)\.(\d+)\.(\d+)$/.exec(engineVersion);
+  if (!m) return null;
+  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) };
+}
+var EMOTION_MIGRATION_BOUNDARY = Object.freeze({ major: 2, minor: 2, patch: 0 });
+function compareEngineVersion(a, b) {
+  if (a.major !== b.major) return a.major < b.major ? -1 : 1;
+  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
+  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
+  return 0;
+}
 function isPreEmotionSnapshot(engineVersion) {
   if (engineVersion === void 0 || engineVersion === null) return true;
-  const v = String(engineVersion);
-  if (/^m2\.[2-9]/.test(v)) return false;
-  if (/^m[012]\./.test(v)) return true;
-  return false;
+  const parsed = parseEngineVersion(engineVersion);
+  if (!parsed) return false;
+  return compareEngineVersion(parsed, EMOTION_MIGRATION_BOUNDARY) < 0;
 }
 
 // living-world/core/state-validator.js
@@ -1490,7 +1502,9 @@ function validateSnapshot(snapshot, options = {}) {
     errors.push("snapshot.version dan snapshot.schemaVersion tidak konsisten");
   }
   if (snapshot.engineVersion !== void 0) {
-    if (typeof snapshot.engineVersion !== "string" || !/^m[012]\./.test(snapshot.engineVersion)) {
+    if (typeof snapshot.engineVersion !== "string" || !/^m\d+\.\d+\.\d+$/.test(snapshot.engineVersion)) {
+      errors.push("snapshot.engineVersion format tidak valid: " + String(snapshot.engineVersion) + " (format wajib: m<major>.<minor>.<patch> numerik)");
+    } else if (!/^m[012]\./.test(snapshot.engineVersion)) {
       errors.push("snapshot.engineVersion tidak kompatibel: " + String(snapshot.engineVersion) + " (kebijakan: hanya lini m0.*, m1.*, dan m2.* yang didukung)");
     }
   }
@@ -7436,6 +7450,106 @@ function getEmotionTests() {
         assertEqual(restored.hash(), w.hash());
         assertNotDeepEqual(restored.getState().emotions, []);
       }
+    },
+    {
+      name: "M2.2.1 review-fix \xA7klasifikasi: perbandingan versi NUMERIK terhadap batas m2.2.0 (tabel wajib review)",
+      run() {
+        const table = [
+          ["m0.1.0", true],
+          ["m1.1.0", true],
+          ["m2.0.0", true],
+          ["m2.1.1", true],
+          ["m2.1.99", true],
+          ["m2.2.0", false],
+          ["m2.2.1", false],
+          ["m2.9.0", false],
+          ["m2.10.0", false],
+          ["m2.20.0", false],
+          ["m2.10.99", false]
+        ];
+        for (const [version, expected] of table) {
+          assertEqual(isPreEmotionSnapshot(version), expected, version + " -> pra-emotion=" + expected);
+        }
+        assertEqual(isPreEmotionSnapshot(void 0), true);
+        assertEqual(isPreEmotionSnapshot(null), true);
+        assertDeepEqual(parseEngineVersion("m2.10.0"), { major: 2, minor: 10, patch: 0 });
+        assertDeepEqual(parseEngineVersion("m2.20.7"), { major: 2, minor: 20, patch: 7 });
+        assertDeepEqual(parseEngineVersion("m0.1.0"), { major: 0, minor: 1, patch: 0 });
+      }
+    },
+    {
+      name: "M2.2.1 review-fix \xA7malformed: parseEngineVersion/migrasi tidak diam-diam menerima format rusak",
+      run() {
+        for (const bad of ["m2.invalid", "m2.2", "m2", "2.2.0", "v2.2.0", "m2.2.0-beta", "M2.2.0", "m2..0", "", 220, {}, []]) {
+          assertEqual(parseEngineVersion(bad), null, "parse " + JSON.stringify(bad) + " harus null");
+          assertEqual(isPreEmotionSnapshot(bad), false, "malformed " + JSON.stringify(bad) + " bukan pra-emotion");
+        }
+        assertEqual(parseEngineVersion(void 0), null);
+        assertEqual(parseEngineVersion(null), null);
+      }
+    },
+    {
+      name: "M2.2.1 review-fix \xA7validateSnapshot: format malformed ditolak; historis sah & lineage m9 tetap seperti semula",
+      run() {
+        const base = (() => {
+          const w = manager3(12345);
+          assert(generatePopulation(w, 2).ok);
+          return JSON.parse(JSON.stringify(w.snapshot()));
+        })();
+        const withVersion = (v) => {
+          const s = JSON.parse(JSON.stringify(base));
+          s.engineVersion = v;
+          return s;
+        };
+        for (const ok of ["m0.1.0", "m1.0.0", "m1.1.0", "m2.0.0", "m2.1.0", "m2.1.1", "m2.2.0", "m2.9.0", "m2.10.0", "m2.20.0"]) {
+          const errs = validateSnapshot(withVersion(ok));
+          assert(!errs.some((e) => e.includes("engineVersion")), ok + " harus diterima: " + errs.join("; "));
+        }
+        const noVer = JSON.parse(JSON.stringify(base));
+        delete noVer.engineVersion;
+        assert(!validateSnapshot(noVer).some((e) => e.includes("engineVersion")), "tanpa engineVersion tetap diterima");
+        for (const bad of ["m2.invalid", "m2.2", "m2", "2.2.0", "v2.2.0", "m2.2.0-beta", "", 220]) {
+          const errs = validateSnapshot(withVersion(bad));
+          assert(
+            errs.some((e) => e.includes("engineVersion") && e.includes("format tidak valid")),
+            JSON.stringify(bad) + " harus ditolak malformed: " + errs.join("; ")
+          );
+        }
+        const future = validateSnapshot(withVersion("m9.9.9"));
+        assert(future.some((e) => e.includes("engineVersion tidak kompatibel")), "m9.9.9 tidak kompatibel: " + future.join("; "));
+      }
+    },
+    {
+      name: "M2.2.1 review-fix \xA7restore: snapshot m2.9.0/m2.10.0/m2.20.0 TIDAK memperoleh migrasi emosi (state identik)",
+      run() {
+        for (const version of ["m2.9.0", "m2.10.0", "m2.20.0"]) {
+          const { before, legacy } = legacySnapshot(() => {
+          }, version);
+          const restored = WorldManager.restore(legacy);
+          assertEqual(restored.hash(), legacy.stateHash, version + ": hash restore harus identik (tanpa migrasi)");
+          assertDeepEqual(restored.getState().emotions, before.emotions, version + ": emotions utuh apa adanya");
+          assertDeepEqual(restored.getState().personalities, before.personalities, version + ": personalities utuh");
+          assertDeepEqual(restored.getState().lifeStates, before.lifeStates, version + ": lifeStates utuh");
+        }
+        const legacy211 = legacySnapshot((snap) => {
+          delete snap.state.emotions;
+        }, "m2.1.1");
+        const migrated = WorldManager.restore(legacy211.legacy);
+        assertEqual(migrated.getState().emotions.length, 10, "m2.1.1 tetap memperoleh baseline emosi");
+      }
+    },
+    {
+      name: "M2.2.1 review-fix \xA7restore malformed: snapshot m2.invalid ditolak utuh, manager aktif tidak berubah",
+      run() {
+        const host = manager3(4242);
+        assert(generatePopulation(host, 3).ok);
+        const hashBefore = host.hash();
+        const { legacy } = legacySnapshot(() => {
+        }, "m2.invalid");
+        assertThrows(() => WorldManager.restore(legacy), "format tidak valid");
+        assertThrows(() => host.loadSnapshot(legacy), "format tidak valid");
+        assertEqual(host.hash(), hashBefore, "state aktif tidak berubah setelah penolakan malformed");
+      }
     }
   ];
 }
@@ -7534,6 +7648,7 @@ export {
   EMOTION_DEFAULT_TICK,
   EMOTION_DEFAULT_VALENCE,
   EMOTION_ENTRY_FIELDS,
+  EMOTION_MIGRATION_BOUNDARY,
   ENGINE_VERSION,
   EVENT_CONTRACT_VERSION,
   EventBus,
@@ -7584,6 +7699,7 @@ export {
   normalizeWorldRules,
   npcPopulationCreatedReducer,
   ownerOf,
+  parseEngineVersion,
   registerCharacter,
   replayEvents,
   runDeterministicScenario,
