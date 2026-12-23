@@ -37,7 +37,7 @@
 <div class="wrap">
   <h1>Hybrid Living World RPG</h1>
   <p class="sub">
-    M0 &mdash; Technical Foundation. Dunia deterministik dengan World Core, World Clock,
+    M1.1 &mdash; Character Foundation. Dunia deterministik dengan World Core, World Clock,
     Seeded RNG, Event Bus, dan Transaction Manager — persis blueprint Tahap 0.
     M1.1 menambahkan NPC deterministik, kebutuhan dasar, aktivitas, dan simulasi kehidupan 30 hari (lihat SPEC).
   </p>
@@ -147,7 +147,7 @@
   </section>
 
   <section class="panel">
-    <h2>World Inspector (M0)</h2>
+    <h2>World Inspector (M1.1)</h2>
     <details open>
       <summary>State dunia saat ini (JSON kanonik)</summary>
       <pre class="json" id="inspectorEl">&mdash;</pre>
@@ -440,7 +440,7 @@ function currentTestLink() {
 }
 
 $('copyTestJsonBtn').addEventListener('click', () => {
-  if (!lastTestReport) { setStatus('Belum ada hasil tes — klik Jalankan Tes M0 dulu.', true); return; }
+  if (!lastTestReport) { setStatus('Belum ada hasil tes — klik Jalankan Tes Engine dulu.', true); return; }
   copyText(JSON.stringify(lastTestReport, null, 2), 'JSON hasil tes disalin — tempelkan ke AI lain untuk diperiksa / dibandingkan.');
 });
 
@@ -478,6 +478,7 @@ const readyPromise = init().catch(err => {
   setStatus('Gagal memulai engine: ' + err.message, true);
 });
 window.LivingWorldM0.ready = readyPromise;
+window.LivingWorldEngine = window.LivingWorldM0;
 
 // Mode tes untuk AI lain: buka generator dengan ?m0test=1 (atau #m0test=1) → tes jalan otomatis
 // dan JSON hasilnya tampil di panel "Hasil Tes JSON".
