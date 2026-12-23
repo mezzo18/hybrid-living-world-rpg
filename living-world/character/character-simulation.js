@@ -273,7 +273,14 @@ export function advanceLifeSimulation(manager, hours, registry = createDefaultAc
       type: 'TIME_ADVANCED',
       timestamp: to,
       causeType: 'SIMULATION',
-      payload: { minutes, fromTime: from, toTime: to, simulatedHours: hours, npcOutcomes: hourlyOutcomes },
+      payload: {
+        minutes, fromTime: from, toTime: to, simulatedHours: hours, npcOutcomes: hourlyOutcomes,
+        lifeStatesAfter: canonicalClone(prepared.lifeStates ?? []),
+        characterAgeUpdates: prepared.characters.map(x => ({
+          characterId: x.identity.id, ageTicks: x.biological.ageTicks,
+          lastUpdatedTick: x.lifecycle.lastUpdatedTick,
+        })),
+      },
       effects: [
         { system: 'world-core', description: 'Waktu dunia maju ' + minutes + ' menit' },
         { system: 'character-engine', description: 'Scheduler memproses ' + hours + ' jam untuk ' + (prepared.lifeStates ?? []).length + ' NPC' },
