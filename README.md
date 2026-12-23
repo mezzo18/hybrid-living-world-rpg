@@ -4,7 +4,7 @@ Engine-first RPG dunia hidup deterministik, dibangun mengikuti **BLUEPRINT.md**
 (Blueprint Teknis Lengkap Hybrid Living World RPG v1.0). Keputusan platform dan
 scope per milestone ada di **SPEC.md** — baca SPEC dulu sebelum mengubah arsitektur.
 
-## Status: M1.1.0 — Character Foundation / Basic Life Simulation 🚧 implementasi & verifikasi berjalan
+## Status: M1.1.0 — Character Foundation / Basic Life Simulation ✅ core source 195/195 PASS; UI + bundle pipeline verification pending
 
 Sudah terimplementasi di `living-world/`:
 
@@ -47,8 +47,12 @@ asumsi simulasi ada di SPEC.md.
 Pengujian source langsung:
 `node ai/run-source-tests.mjs`
 
-Pengujian bundle publik M1.0 (regresi historis, belum berisi M1.1):
+Bundle historis M1.0 (regresi lama, belum berisi M1.1):
 `node ai/run-tests.mjs ./ai/m0-test-bundle.js --twice`
+
+Bundle M1.1 terbaru dibangun otomatis dari source melalui GitHub Actions ke
+`ai/m1-test-bundle.js`; workflow menguji source, bundle M1.1, dan bundle historis
+secara terpisah.
 
 
 ## Aturan main untuk sesi berikutnya
