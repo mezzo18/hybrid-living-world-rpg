@@ -198,7 +198,7 @@ function selectAction(life, hourOfDay) {
 }
 
 /** Process one world hour. Need drift, action selection, and effects share one transaction. */
-function applySchedulerState(state, now, registry) {
+function applySchedulerState(state, now, registry, elapsedMinutes = 60) {
   if (!Array.isArray(state.lifeStates)) return [];
   const outcomes = [];
   const characterById = new Map(state.characters.map(character => [character.identity.id, character]));
@@ -206,7 +206,7 @@ function applySchedulerState(state, now, registry) {
     if (life.status !== 'active') continue;
     const character = characterById.get(life.characterId);
     if (character) {
-      character.biological.ageTicks += 60;
+      character.biological.ageTicks += elapsedMinutes;
       character.lifecycle.lastUpdatedTick = now.tick;
     }
     life.needs.hunger = clamp(life.needs.hunger + 2);
@@ -245,15 +245,47 @@ export function tickCharacterScheduler(manager, registry = createDefaultActionRe
   );
 }
 
-/** Advance a population by whole world-hours; every hour is reproducible and event-backed. */
+/**
+ * Advance a population by whole world-hours in one atomic world transaction.
+ * Each internal hour is simulated in order; the TIME_ADVANCED event stores every
+ * NPC action outcome, so time and life-state changes cannot partially commit.
+ */
 export function advanceLifeSimulation(manager, hours, registry = createDefaultActionRegistry()) {
   if (!Number.isInteger(hours) || hours < 0) throw new RangeError('hours harus integer >= 0');
-  for (let i = 0; i < hours; i++) {
-    const advanced = manager.advanceHours(1);
-    if (!advanced.ok) throw new Error('TIME_ADVANCE_FAILED: ' + advanced.errors.join('; '));
-    const ticked = tickCharacterScheduler(manager, registry);
-    if (!ticked.ok) throw new Error('NPC_SCHEDULE_FAILED: ' + ticked.errors.join('; '));
+  if (hours === 0) {
+    const state = manager.getState();
+    return { hours: 0, tick: state.currentTime.tick, worldHash: manager.hash(),
+      characterCount: state.characters.length, activeCount: (state.lifeStates ?? []).filter(x => x.status === 'active').length,
+      eventCount: state.eventLog.length };
   }
+  const from = manager.currentTime;
+  const minutes = hours * manager.clock.calendar.minutesPerHour;
+  if (!Number.isSafeInteger(minutes)) throw new RangeError('durasi simulasi melampaui batas integer aman');
+  const to = manager.clock.advance(from, minutes);
+  const prepared = manager.getState();
+  const hourlyOutcomes = [];
+  for (let i = 1; i <= hours; i++) {
+    const hourTime = manager.clock.advance(from, i * manager.clock.calendar.minutesPerHour);
+    hourlyOutcomes.push(...applySchedulerState(prepared, hourTime, registry, manager.clock.calendar.minutesPerHour));
+  }
+  const result = manager.dispatchNew(
+    {
+      type: 'TIME_ADVANCED',
+      timestamp: to,
+      causeType: 'SIMULATION',
+      payload: { minutes, fromTime: from, toTime: to, simulatedHours: hours, npcOutcomes: hourlyOutcomes },
+      effects: [
+        { system: 'world-core', description: 'Waktu dunia maju ' + minutes + ' menit' },
+        { system: 'character-engine', description: 'Scheduler memproses ' + hours + ' jam untuk ' + (prepared.lifeStates ?? []).length + ' NPC' },
+      ],
+    },
+    draft => {
+      draft.currentTime = canonicalClone(to);
+      draft.characters = canonicalClone(prepared.characters);
+      if (Array.isArray(prepared.lifeStates)) draft.lifeStates = canonicalClone(prepared.lifeStates);
+    },
+  );
+  if (!result.ok) throw new Error('LIFE_SIMULATION_FAILED: ' + result.errors.join('; '));
   const state = manager.getState();
   return {
     hours,
@@ -262,5 +294,6 @@ export function advanceLifeSimulation(manager, hours, registry = createDefaultAc
     characterCount: state.characters.length,
     activeCount: (state.lifeStates ?? []).filter(x => x.status === 'active').length,
     eventCount: state.eventLog.length,
+    actionCount: hourlyOutcomes.length,
   };
 }
