@@ -4,7 +4,7 @@ Engine-first RPG dunia hidup deterministik, dibangun mengikuti **BLUEPRINT.md**
 (Blueprint Teknis Lengkap Hybrid Living World RPG v1.0). Keputusan platform dan
 scope per milestone ada di **SPEC.md** — baca SPEC dulu sebelum mengubah arsitektur.
 
-## Status: M1.0.2 — World Ruleset Adoption & Constructor Safety ✅ jalan di preview
+## Status: M1.1.0 — Character Foundation / Basic Life Simulation 🚧 implementasi & verifikasi berjalan
 
 Sudah terimplementasi di `living-world/`:
 
@@ -27,6 +27,29 @@ Sudah terimplementasi di `living-world/`:
 UI di `index.html`: buat dunia (seed + worldId), maju 60 menit / 1 jam / 24 jam /
 30 hari, simpan-muat ke IndexedDB browser sendiri, ekspor-impor snapshot JSON,
 event log, World Inspector (JSON state + hash), hasil tes M0.
+
+
+### M1.1.0 — pekerjaan yang sedang dibangun
+
+- Generator NPC berbasis SeededRNG fork per sequence; tidak mengonsumsi stream
+  RNG dunia utama.
+- Life state dinamis dipisahkan dari Character Schema v1 yang tertutup:
+  hunger, thirst, fatigue, health, inventory dasar, lokasi, job, aktivitas.
+- Lokasi awal residential/workplace, Action Registry EAT/DRINK/SLEEP/WORK/REST,
+  dan scheduler deterministik per jam dunia.
+- Pembuatan populasi atomik: karakter dan life state masuk dalam transaksi yang sama.
+- Acceptance target: 10 NPC × 30 hari, dua run seed sama identik.
+
+Implementasi sengaja belum mencakup psikologi/memori, autonomous planning,
+pathfinding, ekonomi/upah, produksi, inventori umum, maupun AI. Rincian dan
+asumsi simulasi ada di SPEC.md.
+
+Pengujian source langsung:
+`node ai/run-source-tests.mjs`
+
+Pengujian bundle publik M1.0 (regresi historis, belum berisi M1.1):
+`node ai/run-tests.mjs ./ai/m0-test-bundle.js --twice`
+
 
 ## Aturan main untuk sesi berikutnya
 
