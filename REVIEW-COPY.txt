@@ -1,0 +1,9 @@
+HYBRID LIVING WORLD RPG — REVIEW COPY M2.1.0
+Tanggal: 2026-12-23
+Sumber: proyek aktif Perchance (generator 2o1d4c4uaf), BUKAN sumber runtime.
+Engine yang diuji: m2.1.0 (TEST_SUITE_VERSION M2.1.0), 217/217 PASS di browser preview, bundle Worker (2 run identik), dan runner publik --twice.
+Golden M0: 32c31f71fe07a438 (tick 43650); integrasi A/B: 35ed6058a4c17d20 — keduanya tidak berubah dari M1.1.
+Isi zip ini disalin byte-per-byte dari file proyek Perchance yang diuji (living-world/, ai/, perchance/index.html+main.pjs, docs/).
+Identitas versi lokal: m211-review-copy-2026-12-23 (belum ada commit Git sampai pemilik push dari Termux).
+Artefak publik M2.1: bundle https://user.uploads.dev/file/7155d43a58717035db576f86dccd2d7e.js ; report https://user.uploads.dev/file/3a4fcac15f850c1161176b1c5b01d1e5.json ; runner https://user.uploads.dev/file/1b77660eeaac7476f3a7b1fe4bd1dcab.js
+Push yang disarankan: unzip, timpa isi repo, git add -A, commit "feat: M2.1 Personality Foundation (+ M1.1.1 maintenance)", git push.

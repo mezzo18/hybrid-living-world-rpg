@@ -1,9 +1,9 @@
 {
   "kind": "living-world-m0-golden",
-  "engineVersion": "m1.0.0",
+  "engineVersion": "m2.1.0",
   "tests": {
-    "total": 179,
-    "passed": 179,
+    "total": 217,
+    "passed": 217,
     "ok": true,
     "categories": {
       "existing": {
@@ -61,11 +61,19 @@
       "characterRulesHardening": {
         "total": 17,
         "passed": 17
+      },
+      "characterSimulation": {
+        "total": 16,
+        "passed": 16
+      },
+      "personality": {
+        "total": 22,
+        "passed": 22
       }
     },
     "regressionSecondRun": {
-      "total": 179,
-      "passed": 179,
+      "total": 217,
+      "passed": 217,
       "ok": true
     }
   },
@@ -122,7 +130,7 @@
       "TIME_ADVANCED"
     ],
     "finalHash": "32c31f71fe07a438",
-    "note": "Hash skenario standar TIDAK berubah sejak M0.1.0 — M1.0/M1.0.1/M1.0.2 tidak mengubah bentuk WorldState."
+    "note": "Hash skenario standar TIDAK berubah sejak M0.1.0 — M1.0/M1.0.1/M1.0.2/M1.1/M2.1 tidak mengubah bentuk WorldState awal (lifeStates & personalities adalah field opsional, hanya terisi oleh simulasi populasi)."
   },
   "integratedScenario": {
     "kind": "living-world-m0-integrated-scenario",
@@ -175,8 +183,8 @@
     }
   },
   "verifiedIn": [
-    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (179/179, dua run)",
-    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M1.0.2), dua run penuh identik (179/179)"
+    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (217/217) + tombol Jalankan Tes Engine di UI (217/217) + UI smoke Create/Generate/Simulate/Save/Refresh/Load",
+    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.1), dua run penuh identik (217/217)"
   ],
   "characterM102": {
     "stage": "M1.0.2 — World Ruleset Adoption & Constructor Safety",
@@ -195,5 +203,36 @@
       "goldenHash": "32c31f71fe07a438"
     }
   },
-  "testSuiteVersion": "M1.0.2"
+  "testSuiteVersion": "M2.1.0",
+  "characterM110": {
+    "stage": "M1.1.0 — Character Foundation / Basic Life Simulation (integrasi dari GitHub mezzo18/hybrid-living-world-rpg commit 9781e2f)",
+    "simulation": "character-simulation.js: generator NPC deterministik per-sequence (RNG induk tidak bergeser), lokasi awal, ActionRegistry EAT/DRINK/SLEEP/WORK/REST, scheduler kebutuhan, advanceLifeSimulation; life state di state.lifeStates (opsional) divalidasi state-validator; replay TIME_ADVANCED menerapkan payload.lifeStatesAfter bila ada.",
+    "compatibility": "ENGINE_VERSION m1.0.0 -> m1.1.0; snapshot lama m0.*/m1.* tetap dimuat (kebijakan /^m[01]./); golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; snapshot kv era m1.0.0 termuat di m1.1.0.",
+    "integrationNotes": "Dua perbaikan adaptasi Perchance pada UI GitHub: path impor ../living-world -> ./src/living-world, dan pemetaan els npc* yang hilang. File CI GitHub (.github/workflows, ai/run-source-tests.mjs) tidak diintegrasikan (tetap di repo GitHub).",
+    "tests": {
+      "total": 195,
+      "simulationSuite": {
+        "total": 16,
+        "passed": 16,
+        "failed": 0
+      }
+    }
+  },
+  "personalityM210": {
+    "stage": "M2.1.0 — Personality Foundation (lima trait: sociability, curiosity, caution, persistence, cooperativeness; integer 0..100, default 50, generasi 20..80)",
+    "storage": "WorldState.personalities (opsional, pola lifeStates): [{characterId, traits}]; schema karakter M1.0 & legacy psychology.personality.traits tidak diubah.",
+    "generation": "SeededRNG fork label personality:<npcId> dari parent ber-seed dunia (calls=0) — deterministik per (seed,id), stream RNG manager tidak tersentuh.",
+    "migration": "Snapshot pra-M2.1 (engineVersion absen/m0/m1) dengan karakter: entri hilang diisi default 50x5 saat restore (version-gated); snapshot m2 diterima apa adanya. Snapshot M1.1 kv asli terbukti termigrasi di UI preview.",
+    "replay": "Payload LOCATIONS_CREATED & NPC_POPULATION_CREATED kini persisten lengkap (aditif); reducer replay baru merekonstruksi lokasi/karakter/lifeStates/personalities tanpa undian baru.",
+    "scheduler": "Tidak berubah — personality belum memengaruhi selectAction/aksi/rate M1.1 (batasan wajib M2.1).",
+    "compatibility": "ENGINE_VERSION m1.1.0 -> m2.1.0; kebijakan snapshot diperluas ke m2.*; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah.",
+    "tests": {
+      "total": 217,
+      "personalitySuite": {
+        "total": 22,
+        "passed": 22,
+        "failed": 0
+      }
+    }
+  }
 }

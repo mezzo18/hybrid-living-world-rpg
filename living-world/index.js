@@ -12,7 +12,7 @@ export { EventBus } from './core/event-bus.js';
 export { TransactionManager } from './core/transaction-manager.js';
 export { validateWorldState, validateSnapshot } from './core/state-validator.js';
 export { WorldManager, SNAPSHOT_KIND, SNAPSHOT_VERSION, ENGINE_VERSION } from './core/world-manager.js';
-export { replayEvents, DEFAULT_REPLAY_REDUCERS, timeAdvancedReducer } from './core/event-replay.js';
+export { replayEvents, DEFAULT_REPLAY_REDUCERS, timeAdvancedReducer, locationsCreatedReducer, npcPopulationCreatedReducer } from './core/event-replay.js';
 export {
   CHARACTER_SCHEMA_VERSION,
   SUPPORTED_CHARACTER_SCHEMA_VERSIONS,
@@ -25,6 +25,18 @@ export {
   migrateCharacter,
 } from './character/character-validator.js';
 export { createCharacter, generateCharacterId } from './character/character-factory.js';
+export {
+  PERSONALITY_TRAIT_IDS,
+  PERSONALITY_DEFAULT_VALUE,
+  PERSONALITY_GENERATION_MIN,
+  PERSONALITY_GENERATION_MAX,
+  createDefaultPersonalityTraits,
+  validatePersonalityTraits,
+  validatePersonalityEntry,
+  generatePersonalityTraits,
+  createPersonalityEntry,
+  applyPersonalityMigration,
+} from './character/personality.js';
 export { CharacterRepository } from './character/character-repository.js';
 export { registerCharacter } from './character/register-character.js';
 export { createMemoryDatabase, createKvDatabase } from './persistence/database.js';

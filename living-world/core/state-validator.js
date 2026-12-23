@@ -12,6 +12,7 @@
 import { WorldClock } from './world-clock.js';
 import { computeHash } from '../shared/utilities/hash.js';
 import { validateCharacter } from '../character/character-validator.js';
+import { validatePersonalityEntry } from '../character/personality.js';
 
 export const SNAPSHOT_KIND = 'living-world-snapshot';
 export const SNAPSHOT_VERSION = 1;
@@ -153,6 +154,38 @@ function checkLifeStates(entries, state, errors) {
 }
 
 /**
+ * M2.1 Personality Foundation: data personality adalah field opsional terpisah
+ * (pola lifeStates) — absen pada snapshot lama diterima; bila hadir divalidasi
+ * ketat lewat satu sumber aturan di character/personality.js: lima trait
+ * wajib integer 0..100, characterId merujuk karakter terdaftar, tanpa duplikat.
+ * Entri yang hilang untuk suatu karakter BUKAN error state (semantik default
+ * netral ditangani migrasi restore & API baca WorldManager).
+ */
+function checkPersonalities(entries, state, errors) {
+  if (!Array.isArray(entries)) {
+    errors.push('state.personalities harus berupa array bila tersedia');
+    return;
+  }
+  const characterIds = new Set((Array.isArray(state.characters) ? state.characters : [])
+    .map(x => x && x.identity && x.identity.id).filter(x => typeof x === 'string'));
+  const seen = new Set();
+  entries.forEach((entry, i) => {
+    const p = 'state.personalities[' + i + ']';
+    const res = validatePersonalityEntry(entry, p);
+    for (const e of res.errors) {
+      errors.push(p + ': ' + e.code + ' @ ' + e.path + ' (' + e.expected + ')');
+    }
+    if (isPlainObject(entry)) {
+      if (typeof entry.characterId !== 'string' || !characterIds.has(entry.characterId)) {
+        errors.push(p + '.characterId harus merujuk karakter yang terdaftar');
+      } else if (seen.has(entry.characterId)) {
+        errors.push(p + '.characterId duplikat: ' + entry.characterId);
+      } else seen.add(entry.characterId);
+    }
+  });
+}
+
+/**
  * Validasi invariant WorldState secara utuh (§2.2).
  * Field tambahan di luar daftar wajib diizinkan (kompatibilitas ke depan),
  * tetapi seluruh nilai tetap harus finite, JSON-safe, dan tidak melingkar.
@@ -212,6 +245,7 @@ export function validateWorldState(state, clock = null, options = {}) {
   if (Array.isArray(state.locations)) checkIdList(state.locations, 'locations', errors);
   if (Array.isArray(state.characters)) checkCharacters(state.characters, errors, state, options.characterRules);
   if (state.lifeStates !== undefined) checkLifeStates(state.lifeStates, state, errors);
+  if (state.personalities !== undefined) checkPersonalities(state.personalities, state, errors);
   for (const field of ['resources', 'factions', 'activeEvents']) {
     if (Array.isArray(state[field])) {
       state[field].forEach((entry, i) => {
@@ -258,8 +292,9 @@ function validateRngState(rngState, errors) {
  * Validasi snapshot secara utuh sebelum restore (§3.4): VALIDATE → PREPARE → COMMIT.
  * Kompatibel dengan snapshot M0.1.0 yang belum memiliki schemaVersion/engineVersion
  * (field `version` lama tetap diterima; stateHash lama tetap diverifikasi).
- * Kebijakan engineVersion (Addendum M1.0 §4): lini `m0.*` dan `m1.*` yang
- * didukung diterima; lini masa depan tak dikenal (mis. `m9.*`) ditolak.
+ * Kebijakan engineVersion (Addendum M1.0 §4, diperluas M2.1): lini `m0.*`,
+ * `m1.*`, dan `m2.*` yang didukung diterima; lini masa depan tak dikenal
+ * (mis. `m9.*`) ditolak.
  * engineVersion ≠ metadata.schemaVersion karakter — keduanya versi terpisah.
  * @param {Object} snapshot
  * @param {Object} [options] { characterRules? } diteruskan ke validasi state
@@ -284,8 +319,8 @@ export function validateSnapshot(snapshot, options = {}) {
   }
 
   if (snapshot.engineVersion !== undefined) {
-    if (typeof snapshot.engineVersion !== 'string' || !/^m[01]\./.test(snapshot.engineVersion)) {
-      errors.push('snapshot.engineVersion tidak kompatibel: ' + String(snapshot.engineVersion) + ' (kebijakan: hanya lini m0.* dan m1.* yang didukung)');
+    if (typeof snapshot.engineVersion !== 'string' || !/^m[012]\./.test(snapshot.engineVersion)) {
+      errors.push('snapshot.engineVersion tidak kompatibel: ' + String(snapshot.engineVersion) + ' (kebijakan: hanya lini m0.*, m1.*, dan m2.* yang didukung)');
     }
   }
 

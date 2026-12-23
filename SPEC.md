@@ -298,8 +298,55 @@ Status verifikasi terakhir pada commit e6dacc116f22ffbf380f62cf21268e94e7664630:
 - Source-native Node 22.24.0: 195/195 PASS, dua eksekusi identik.
 - Golden M0 tetap 32c31f71fe07a438, final tick 43650.
 - Bundle historis M1.0.2: 179/179 PASS, dua eksekusi identik.
-- Preview UI M1.1 sudah ditambahkan dan akan mendapat syntax-check CI; runtime browser/Perchance masih perlu diuji pada preview sebenarnya.
-- Workflow build bundle M1.1 otomatis dari source dan menguji hasil build; commit bundle terjadi hanya pada event push.
+- Preview UI M1.1: runtime browser/Perchance terverifikasi setelah integrasi dari GitHub (commit 9781e2f) — panel NPC berfungsi (10 NPC, 30 hari, 7200 tindakan), suite 195/195 di browser & Worker, golden tetap. Dua perbaikan adaptasi Perchance: path impor UI dan pemetaan els npc*.
+- Workflow build bundle M1.1 otomatis dari source dan menguji hasil build; commit bundle terjadi hanya pada event push. (Workflow CI hanya di repo GitHub; bundle Perchance diregenerasi lokal saat integrasi.)
+
+## M1.1.1 — Maintenance (UI, tanpa perubahan engine)
+
+- Perbaikan teks status Buat Dunia Baru: sebelumnya menampilkan fragmen kode
+  mentah `"" + worldId + ""` karena string status memakai `\"` di dalam
+  literal single-quote yang dirusak lapisan templating Perchance. Kini memakai
+  worldId & seed aktual: `Dunia baru <worldId> dibuat (seed <seed>). ...`
+  Mekanisme pembuatan world/RNG/state tidak diubah.
+- Advance Time diperjelas hanya memajukan waktu dunia; simulasi kebutuhan &
+  aktivitas NPC tetap melalui Simulasikan 30 Hari. Fungsi tombol tidak berubah.
+
+## M2.1.0 — Personality Foundation (217/217 PASS di browser, bundle & Worker)
+
+Fondasi data personality saja — belum memengaruhi keputusan NPC, dan tidak ada
+Emotion/Belief/Memory/Goal/Relationship/Social/Moral/LLM/dynamic mutation.
+
+- **Lokasi & schema:** `WorldState.personalities` (opsional, pola `lifeStates`):
+  `[{characterId, traits}]`, traits = lima trait wajib integer 0..100
+  (sociability, curiosity, caution, persistence, cooperativeness), default
+  netral 50. Satu sumber definisi & validasi: `character/personality.js`.
+  Character Schema v1 tidak diubah (legacy `psychology.personality.traits`
+  tetap array ruleset-driven M1.0); initial WorldState tidak berubah sehingga
+  Golden M0 tetap `32c31f71fe07a438` (tick 43650) dan integrasi tetap
+  `35ed6058a4c17d20`.
+- **Generasi:** `SeededRNG` fork dari parent baru ber-seed dunia (calls=0)
+  dengan label `personality:<npcId>`; 5 undian `nextInt(20, 81)`. Nilai hanya
+  bergantung pada (seed dunia, characterId): deterministik, tidak menggeser
+  stream RNG manager, NPC lama tidak berubah saat populasi ditambahkan.
+- **Validasi:** state-validator mendelegasikan ke `validatePersonalityEntry`
+  (field tertutup, trait hilang/desimal/string/null/NaN/Infinity/di luar
+  0..100 ditolak dengan path field; referensi karakter & duplikat ditegakkan).
+  Validator lama tidak dilonggarkan.
+- **Event & replay:** payload `NPC_POPULATION_CREATED` dan `LOCATIONS_CREATED`
+  kini persisten lengkap (aditif, field lama tetap); reducer replay baru
+  merekonstruksi karakter/lifeStates/personalities/lokasi dari payload —
+  personality tidak pernah diundi ulang. Event lama tanpa payload lengkap
+  gagal replay secara eksplisit.
+- **Snapshot & migrasi:** `ENGINE_VERSION` m1.1.0 → m2.1.0; kebijakan snapshot
+  diperluas ke lini m2.*. Restore snapshot pra-M2.1 (engineVersion absen/m0/m1)
+  mengisi entri yang belum ada dengan default 50×5 (version-gated; checksum
+  diverifikasi terhadap state asli dulu). Snapshot m2.* diterima apa adanya
+  (hash restore identik). Terbukti juga pada snapshot kv M1.1 asli di preview UI.
+- **API baca:** `WorldManager.getPersonality(characterId)` (clone; default
+  untuk entri absen; null untuk karakter tak dikenal) dan `getPersonalities()`.
+  UI hanya membaca API ini.
+- **Scheduler tidak berubah:** selectAction/aksi/rate M1.1 identik; hasil
+  10 NPC × 30 hari tetap 7200 tindakan & outcome sama dengan M1.1.
 
 
 ## Milestone berikutnya (urutan blueprint §20)

@@ -37,9 +37,10 @@
 <div class="wrap">
   <h1>Hybrid Living World RPG</h1>
   <p class="sub">
-    M1.1 &mdash; Character Foundation. Dunia deterministik dengan World Core, World Clock,
+    M2.1 &mdash; Personality Foundation (di atas M1.1 Character Foundation). Dunia deterministik dengan World Core, World Clock,
     Seeded RNG, Event Bus, dan Transaction Manager — persis blueprint Tahap 0.
-    M1.1 menambahkan NPC deterministik, kebutuhan dasar, aktivitas, dan simulasi kehidupan 30 hari (lihat SPEC).
+    M1.1 menambahkan NPC deterministik, kebutuhan dasar, aktivitas, dan simulasi kehidupan 30 hari (lihat SPEC);
+    M2.1 menambahkan personality lima trait per NPC sebagai fondasi data (belum memengaruhi keputusan NPC).
   </p>
 
   <section class="panel">
@@ -54,7 +55,7 @@
       <div><dt>Hash Snapshot</dt><dd><code class="hash" id="hashStatEl">&mdash;</code></dd></div>
       <div><dt>Penyimpanan</dt><dd id="storageStatEl">&mdash;</dd></div>
     </dl>
-    <p class="status" id="statusEl" role="status">Memuat engine M1.1&hellip;</p>
+    <p class="status" id="statusEl" role="status">Memuat engine M2.1&hellip;</p>
   </section>
 
   <section class="panel">
@@ -74,12 +75,15 @@
       <button type="button" id="advanceDayBtn">Maju 24 jam</button>
       <button type="button" id="advance30Btn">Maju 30 hari</button>
     </div>
+    <p class="note">Memajukan waktu dunia tanpa menjalankan simulasi kebutuhan dan aktivitas NPC.
+      Simulasi kehidupan NPC (makan, minum, istirahat, kerja) berjalan melalui tombol
+      &ldquo;Simulasikan 30 Hari&rdquo; pada panel Simulasi Kehidupan NPC di bawah.</p>
     <p class="note">Tes blueprint &sect;4.3: majukan tepat 60 menit &mdash; waktu harus maju 60,
       revision naik 1, satu event TIME_ADVANCED tercatat, dan data lain tidak berubah.</p>
   </section>
 
   <section class="panel">
-    <h2>Simulasi Kehidupan NPC (M1.1)</h2>
+    <h2>Simulasi Kehidupan NPC (M1.1 + Personality M2.1)</h2>
     <p class="note">Buat populasi NPC deterministik, lalu jalankan 30 hari dunia. Kebutuhan makan, minum, istirahat, lokasi, aktivitas, dan penuaan diproses engine — bukan narasi AI.</p>
     <div class="controls">
       <label class="field">Jumlah NPC
@@ -119,7 +123,7 @@
   </section>
 
   <section class="panel">
-    <h2>Tes Otomatis Engine (M0 + M1.1)</h2>
+    <h2>Tes Otomatis Engine (M0 + M2.1)</h2>
     <p class="note">Clock, world, karakter, simulasi NPC 30 hari, dan determinism test (replay: seed + urutan operasi
       yang sama wajib menghasilkan hash yang sama persis).</p>
     <button type="button" id="runTestsBtn">Jalankan Tes Engine</button>
@@ -139,10 +143,10 @@
       <button type="button" id="copyScenarioBtn">Salin JSON Skenario</button>
     </div>
     <p class="note">Untuk pembaca web / AI teks yang tidak bisa menjalankan JavaScript di iframe:
-      laporan publik <a href="https://user.uploads.dev/file/df45908f99278f9f2fdf94197e1b1999.json" target="_blank" rel="noopener">m0-test-report.json</a>,
-      bundle sandbox <a href="https://user.uploads.dev/file/a59c22587bb02910d784c03325fcb1db.js" target="_blank" rel="noopener">m0-test-bundle.js</a>,
-      atau salinan teksnya <a href="https://user.uploads.dev/file/eb1afb48939d0929ba18c71796e16b36.txt" target="_blank" rel="noopener">m0-test-bundle.txt</a>
-      — semuanya bisa diambil langsung dari URL tersebut (M1.0.2).</p>
+      laporan publik <a href="https://user.uploads.dev/file/3a4fcac15f850c1161176b1c5b01d1e5.json" target="_blank" rel="noopener">m0-test-report.json</a>,
+      bundle sandbox <a href="https://user.uploads.dev/file/7155d43a58717035db576f86dccd2d7e.js" target="_blank" rel="noopener">m0-test-bundle.js</a>,
+      atau salinan teksnya <a href="https://user.uploads.dev/file/3a2b69b782c742063b6dfe20323b747c.txt" target="_blank" rel="noopener">m0-test-bundle.txt</a>
+      — semuanya bisa diambil langsung dari URL tersebut (M2.1).</p>
     <pre class="json" id="m0TestJsonEl">&mdash;</pre>
   </section>
 
@@ -176,7 +180,7 @@ import {
   TEST_SUITE_VERSION,
   generatePopulation,
   advanceLifeSimulation,
-} from '../living-world/index.js';
+} from './src/living-world/index.js';
 
 const $ = id => document.getElementById(id);
 const els = {
@@ -187,6 +191,8 @@ const els = {
   inspector: $('inspectorEl'), eventLog: $('eventLogEl'),
   testSummary: $('testSummaryEl'), testResults: $('testResultsEl'), runTestsBtn: $('runTestsBtn'),
   m0JsonPanel: $('m0JsonPanel'), m0TestJson: $('m0TestJsonEl'),
+  npcCountStat: $('npcCountStatEl'), npcActiveStat: $('npcActiveStatEl'),
+  npcWorkStat: $('npcWorkStatEl'), npcActionStat: $('npcActionStatEl'), npcLife: $('npcLifeEl'),
 };
 
 let manager = null;
@@ -230,6 +236,7 @@ function render() {
         name: characters.get(x.characterId)?.identity.name ?? '(unknown)',
         ageTicks: characters.get(x.characterId)?.biological.ageTicks ?? null,
         needs: x.needs,
+        personality: manager.getPersonality(x.characterId),
         inventory: x.inventory,
         health: x.health,
         locationId: x.locationId,
@@ -251,7 +258,7 @@ function createWorldFromInputs(announce = true) {
   const worldId = els.worldIdInput.value.trim() || 'living-village-01';
   manager = new WorldManager({ worldId, seed: readSeed() });
   render();
-  if (announce) setStatus('Dunia baru \"" + worldId + "\" dibuat (seed ' + manager.getState().seed + '). Belum disimpan — klik Simpan ke Browser bila mau persist.');
+  if (announce) setStatus('Dunia baru ' + worldId + ' dibuat (seed ' + manager.getState().seed + '). Belum disimpan — klik Simpan ke Browser bila mau persist.');
   return manager;
 }
 
@@ -284,7 +291,7 @@ async function init() {
     setStatus('Simpanan dunia dimuat dari ' + storageKind + '. Hash: ' + manager.hash());
   } else {
     createWorldFromInputs(false);
-    setStatus('Engine M1.1 siap. Dunia awal living-village-01 (seed 12345) dibuat di memori — majukan waktu, simpan, lalu muat ulang halaman untuk membuktikan persistence.');
+    setStatus('Engine M2.1 siap. Dunia awal living-village-01 (seed 12345) dibuat di memori — majukan waktu, simpan, lalu muat ulang halaman untuk membuktikan persistence.');
   }
 }
 
@@ -369,7 +376,7 @@ $('importBtn').addEventListener('click', () => {
 
 els.runTestsBtn.addEventListener('click', async () => {
   els.runTestsBtn.disabled = true;
-  els.testSummary.textContent = 'Menjalankan tes M0 + M1.1…';
+  els.testSummary.textContent = 'Menjalankan tes M0 + M2.1…';
   els.testResults.replaceChildren();
   try {
     const res = await runM0Tests();
@@ -469,6 +476,7 @@ window.LivingWorldM0 = {
   getTestReport() { return lastTestReport; },
   get manager() { return manager; },
   get repo() { return repo; },
+  getPersonality(characterId) { return manager ? manager.getPersonality(characterId) : null; },
   advanceMinutes(minutes) { const r = manager.advanceMinutes(minutes); render(); return r; },
   hash() { return manager ? manager.hash() : null; },
 };

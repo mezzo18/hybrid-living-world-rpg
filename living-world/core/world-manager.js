@@ -11,9 +11,13 @@ import { SeededRNG } from './seeded-rng.js';
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { computeHash } from '../shared/utilities/hash.js';
 import { validateSnapshot, SNAPSHOT_KIND, SNAPSHOT_VERSION } from './state-validator.js';
+import {
+  createDefaultPersonalityTraits,
+  prepareStateForRestore,
+} from '../character/personality.js';
 
 export { SNAPSHOT_KIND, SNAPSHOT_VERSION };
-export const ENGINE_VERSION = 'm1.1.0';
+export const ENGINE_VERSION = 'm2.1.0';
 
 function assertPositiveInt(value, label) {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + ' harus integer positif');
@@ -95,6 +99,27 @@ export class WorldManager {
   /** Sidik jari kanonik state saat ini (untuk tes restore-and-continue & checksum snapshot). */
   hash() { return computeHash(this._state); }
   computeHash() { return computeHash(this._state); }
+
+  /**
+   * M2.1 API baca personality (read-only): mengembalikan CLONE traits tercatat
+   * untuk characterId, atau traits netral default bila karakter terdaftar
+   * tetapi belum memiliki entri. Karakter tak dikenal → null. Tidak mengubah
+   * state, tidak mengonsumsi RNG, tidak mengembalikan referensi internal.
+   */
+  getPersonality(characterId) {
+    if (typeof characterId !== 'string' || characterId.trim().length === 0) {
+      throw new TypeError('WorldManager.getPersonality: characterId wajib string tidak kosong');
+    }
+    const known = this._state.characters.some(c => c && c.identity && c.identity.id === characterId);
+    if (!known) return null;
+    const entry = (this._state.personalities ?? []).find(x => x && x.characterId === characterId);
+    return entry ? canonicalClone(entry.traits) : createDefaultPersonalityTraits();
+  }
+
+  /** M2.1 API baca: clone seluruh entri personality tercatat (default semantik tidak disuntikkan). */
+  getPersonalities() {
+    return canonicalClone(this._state.personalities ?? []);
+  }
 
   _nextEventId() {
     return 'evt_' + String(this._state.nextEventSeq).padStart(6, '0');
@@ -238,7 +263,10 @@ export class WorldManager {
     if (errors.length > 0) {
       throw new Error('WorldManager.restore: snapshot tidak valid — ' + errors.join('; '));
     }
-    const state = snapshot.state;
+    // M2.1: migrasi personality HANYA untuk snapshot pra-M2.1 (checksum sudah
+    // diverifikasi terhadap state asli di atas). Snapshot m2.* diterima apa
+    // adanya sehingga hash hasil restore tetap identik dengan stateHash.
+    const state = prepareStateForRestore(snapshot);
     const clock = new WorldClock(state.calendar);
 
     const manager = new WorldManager({

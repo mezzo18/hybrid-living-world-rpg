@@ -1,0 +1,370 @@
+# SPEC — Hybrid Living World RPG (adaptasi Perchance)
+
+Acuan desain lengkap: `BLUEPRINT.md` (Blueprint v1.0 dari ChatGPT share).
+File ini mencatat pemetaan blueprint → implementasi di generator ini, dan scope tiap milestone.
+Jika SPEC dan BLUEPRINT bertentangan soal *perilaku/arsitektur*, BLUEPRINT menang.
+Jika soal *stack/runtime*, SPEC menang karena Perchance berjalan di iframe browser.
+
+## Prinsip yang tidak boleh dilanggar (blueprint §1, §3, §19)
+
+1. Dunia adalah satu sistem yang saling memengaruhi; perubahan mengalir dari satu
+   event valid melalui sistem terkait (bukan AI mengarang perubahan terpisah).
+2. World Core = sumber kebenaran state. World Orchestrator (nanti) = urutan proses.
+   Event & Transaction System = jalur resmi perubahan dunia.
+3. AI tidak boleh mengubah state dunia langsung. AI menghasilkan usulan/output
+   terstruktur → validasi skema + fakta dunia → engine yang mengeksekusi → hasil
+   disimpan sebagai input eksternal agar replay deterministik (§13.4).
+4. NPC tidak mengubah dunia langsung; NPC mengusulkan ActionProposal, engine
+   memvalidasi precondition/sumber daya/aturan (§3.5, §12).
+5. Determinism wajib (§21): seeded RNG (tidak ada `Math.random()` di simulasi),
+   world clock (bukan waktu komputer), urutan pemrosesan stabil, versi ruleset dicatat.
+6. Setiap modul punya kepemilikan data jelas (§3.2). Modul lain tidak mengedit
+   domain milik modul lain tanpa API/transaksi.
+
+## Pemetaan stack
+
+| Blueprint (asli) | Di generator ini (Perchance) |
+|---|---|
+| TypeScript, Node.js 20+ | ES modules JavaScript di `src/living-world/` |
+| Interface TS (kontrak §3) | Typedef JSDoc di `shared/types/*.js` |
+| PostgreSQL + JSONB | kv-plugin (IndexedDB per-browser), snapshot JSON |
+| pgvector (semantic memory, opsional) | ditunda sampai Memory Engine (M2+) |
+| Zod validation | validator manual di transaction-manager (tanpa dependensi) |
+| Node Test Runner | harness tes mandiri `tests/run-tests.js`, dijalankan dari UI / page_eval |
+| Provider adapter AI (§13.3) | nanti: adapter di atas generateText (ai-text-plugin) |
+| UI Web/VN terpisah (§2) | `index.html` + panel World Inspector |
+| Multiplayer | di luar cakupan v1 (§24) — tidak dibangun |
+
+Struktur folder mengikuti blueprint §26 dengan prefix `living-world/`:
+
+```
+src/living-world/
+  shared/types/{world,character,event,action}.js
+  shared/contracts/system-contract.js
+  shared/utilities/{stable-stringify,hash}.js
+  core/{seeded-rng,world-clock,event-bus,transaction-manager,state-validator,event-replay,world-manager}.js
+  persistence/{database,world-repository}.js
+  tests/{assert,clock.test,world.test,determinism.test,run-tests}.js
+  index.js
+```
+
+## M0 — Technical Foundation (scope saat ini)
+
+Sumber: blueprint §4, §20 Tahap 0, §21, §26.
+
+- Kontrak bersama: WorldState, WorldTime, WorldEvent, ActionProposal (typedef).
+- SeededRNG: mulberry32 + hash seed (string/angka), fork deterministik, get/set state.
+- WorldClock: kalender konfigurabel (daftar hari per bulan), advance absolut dalam
+  satuan menit internal; `tick` = total menit sejak Tahun 1 Bulan 1 Hari 1 00:00.
+- EventBus: subscribe topik eksak / `*`, urutan registrasi, handler menerima clone,
+  error handler diisolasi (dicatat, tidak menghentikan publish).
+- TransactionManager: validasi kontrak event (id unik, worldId cocok, timestamp valid,
+  cause), eksekusi mutator pada draft clone → atomik (gagal = state lama utuh),
+  append ke eventLog, revision +1 hanya pada commit sukses.
+- WorldManager: buat dunia, `advanceMinutes/Hours/Days` (event TIME_ADVANCED per
+  panggilan advance), `dispatch` event record-only, snapshot/restore + checksum hash,
+  `nextEventSeq` deterministik (tanpa wall-clock).
+- Persistence: WorldRepository di atas database adapter (Memory untuk tes,
+  KV/IndexedDB untuk UI). Snapshot = `{kind, version, state, rngState, stateHash}`.
+- Tes: clock (60 menit, lintas hari/bulan/tahun, diff), world (advance tidak mengubah
+  data lain, event duplikat ditolak, rollback mutator, snapshot round-trip, repository,
+  event bus), determinism (dua run identik, replay dari snapshot tengah jalan, RNG).
+
+Definition of Done M0 (blueprint §20 Tahap 0 + §4.3):
+buat dunia → majukan tepat 60 menit → data lain tidak berubah; simpan → muat kembali
+di sesi baru → state & hash identik.
+
+Catatan penyederhanaan M0 (sengaja, didokumentasikan):
+- `eventLog`, `seed`, `calendar`, `nextEventSeq` disimpan di WorldState agar snapshot
+  mandiri & replay mudah. Blueprint §3.1 adalah gambaran konseptual; pemisahan tabel
+  per entitas adalah urusan PostgreSQL yang tidak ada di sini.
+- CharacterState didefinisikan sebagai typedef penuh (§3.2, §5, §6) tetapi belum
+  diinstansiasi — itu M1. Di M0 `characters` selalu array kosong.
+- TIME_ADVANCED dibuat sekali per panggilan advance (bukan per menit).
+
+## M0.1.1 — Core Integrity & Persistence Hardening (selesai 2026-12-23)
+
+Instruksi: `SPEC-M0.1.1.md` (dari M0.1.0, tanpa sistem baru, tanpa LLM).
+
+- Transaction integrity: draft state divalidasi utuh sebelum commit
+  (`core/state-validator.js#validateWorldState`, terpisah dari TransactionManager);
+  nested transaction ditolak eksplisit; RNG di-rollback bila transaksi gagal;
+  duplikat event ID ditolak; hasil transaksi menambah `errorDetails` terstruktur
+  (API string `errors` lama tetap). Event tetap hanya terbit setelah commit.
+- Snapshot integrity: metadata menambah `schemaVersion` + `engineVersion`
+  (field `version` lama dipertahankan; snapshot M0.1.0 tetap bisa dimuat);
+  restore memvalidasi penuh (schema/engine/worldId/ruleset/tick/invariant/rngState/
+  checksum) sebelum state aktif disentuh; serialisasi kanonik menolak circular.
+  Bentuk WorldState tidak berubah — golden skenario tetap `32c31f71fe07a438`.
+- Persistence: repository menambah `appendEvents`/`loadEvents`/
+  `loadLatestSnapshot`/`getWorldMetadata`. Adapter memori tidak durable;
+  adapter kv/IndexedDB durable hanya dalam profil browser. Tidak ada atomisitas
+  lintas-kunci snapshot↔events (eventLog di dalam snapshot adalah sumber kebenaran).
+- Tes: 69 total (34 lama utuh + 11 transaction + 12 snapshot + 9 persistence +
+  3 integration). Skenario integrasi A/B (§5) identik di semua komponen.
+- Artefak publik M0.1.1 (laporan/bundle/txt) ditautkan di AI-TEST.md; versi
+  engine berikutnya wajib regenerasi bersamaan.
+
+## M0.1.2 — Strict Data Contract & Replay Foundation (selesai 2026-12-23)
+
+Targeted hardening di atas M0.1.1 (tanpa sistem baru, tanpa rebuild arsitektur):
+
+- **Strict event contract** (`core/transaction-manager.js`): field wajib
+  (`id`, `worldId`, `type`, `timestamp`, `cause.type`, `targetIds`, `payload`)
+  harus hadir bertipe benar. Field hadir-tapi-salah-tipe DITOLAK, tidak lagi
+  diam-diam diganti default. Default hanya untuk field opsional yang absen:
+  `effects → []`, `cause.eventIds → []`. `actorId`/`seed` bila hadir wajib string;
+  entri `effects` wajib objek polos dengan `system` string tidak kosong +
+  `description` string. Kebijakan cause: referensi bersifat informasional
+  (boleh menunjuk event eksternal yang belum ada; event akar tetap sah);
+  self-reference dan duplikat internal di `cause.eventIds` ditolak.
+- **Strict canonical serialization** (`shared/utilities/stable-stringify.js`):
+  hanya null/string/boolean/angka finite/array rapat/objek polos
+  (prototipe `Object.prototype` atau `null`). Ditolak eksplisit: undefined,
+  NaN/Infinity, BigInt/Symbol/Function, Date/Map/Set/RegExp, class instance &
+  prototipe kustom, circular, array sparse/extra-props, kunci simbol,
+  non-enumerable, getter/setter (descriptor diperiksa, getter tidak pernah
+  dipanggil). Encoding JSON polos identik byte-per-byte dengan M0.1.1 —
+  golden skenario standar tetap `32c31f71fe07a438`, integrasi tetap `35ed6058a4c17d20`.
+- **RNG strictness** (`core/seeded-rng.js`): `setState` memvalidasi seluruh input
+  dulu (seed string tidak kosong/angka finite; state integer uint32; calls
+  integer ≥ 0) tanpa koersi, lalu commit atomik. Input invalid melempar error
+  dan state RNG sebelumnya utuh. Output `getState()` lama tetap valid.
+- **Replay semantics** (`core/event-replay.js`): *restore-and-continue*
+  (snapshot + rngState, nama eksplisit `WorldManager.restoreAndContinue`) kini
+  dibedakan tegas dari *true event replay* (`replayEvents`). Replay menerapkan
+  event tercatat lewat registry reducer (default hanya `TIME_ADVANCED` dari
+  `payload.toTime` yang wajib cocok dengan timestamp), menolak duplikat,
+  worldId asing, dan urutan tick menurun, melaporkan `firstFailure` pertama,
+  tidak pernah menerbitkan ke bus eksternal. Tipe tanpa reducer yang persisten
+  (mis. `RNG_DRAW`) dilaporkan `REPLAY_UNSUPPORTED` secara jujur. Field lama
+  `replayChecks`/`replayOk` dipertahankan sebagai alias `restoreChecks`/`restoreOk`.
+- **Persistence honesty**: tiga tingkatan tidak boleh dicampur — memori
+  (non-durable, tes saja), kv/IndexedDB (durable hanya dalam profil browser,
+  tunduk eviction; terbukti simpan→reload→muat identik), dan durable server
+  persistence (TIDAK diklaim/tidak tersedia untuk engine ini).
+- Breaking tightening yang disengaja (terdokumentasi): event salah-tipe yang
+  dulu diterima kini ditolak; nilai JS eksotis yang dulu ter-serialisasi
+  diam-diam (`Date→{}`, properti undefined terbuang, sparse array) kini ditolak;
+  `setState` tidak valid kini throw atomik. Data historis valid & golden tidak berubah.
+- Tes: **111 total** (34 lama + 11 transaction + 12 snapshot + 9 persistence +
+  3 integration + 15 event-contract + 11 serialization + 7 rng-state +
+  9 event-replay). Artefak publik M0.1.2 diregenerasi & ditautkan di AI-TEST.md.
+
+## M1.0 — Character Schema (selesai 2026-12-23, termasuk Addendum Repository Reality)
+
+Fondasi data karakter saja — tanpa autonomy/needs/emosi dinamis/dialog/simulasi psikologi.
+
+- **Kontrak tunggal aktif** di `src/living-world/character/`: `character-schema.js`
+  (kontrak + `normalizeWorldRules` + `CHARACTER_SCHEMA_VERSION = 1`),
+  `character-validator.js` (satu sumber kebenaran validasi; error terstruktur
+  `{code, path, expected, actual}`; gerbang canonical menolak getter/class/dll
+  tanpa memanggilnya), `character-factory.js` (`createCharacter(input, worldContext, rules?)`
+  + `generateCharacterId(seq)` deterministik dari input eksplisit; tidak mengarang
+  konten wajib, hanya mengisi hal teknis terdokumentasi), `character-repository.js`
+  (adapter di atas database abstraction M0.1.2 yang sama — memori/kv, bukan server),
+  `register-character.js` (integrasi §8 hanya lewat TransactionManager).
+- **Bentuk karakter**: `{identity, biological, psychology, capabilities, social,
+  lifecycle, metadata}`. Satuan eksplisit: `ageTicks` (menit), `heightMeters`,
+  `massKg`. Closed schema: field tak dikenal ditolak; `identity.origin` adalah
+  objek bebas asal-usul yang tetap wajib JSON polos. WorldRules yang absen
+  berarti aspek itu "tidak dibatasi" secara eksplisit (bukan aturan universal
+  yang dikarang engine); sanity minimum selalu berlaku. Capability/personality
+  scale hanya ditegakkan bila ruleset mendefinisikannya.
+- **Typedef lama** `shared/types/character.js` ditandai LEGACY Blueprint reference
+  (arsip, bukan kontrak runtime, tidak dipakai validasi). `DATA_OWNERSHIP`
+  ditambah minimal: `capabilities` → character-engine, `temperament` →
+  psychology-engine, `social` → society-engine. Schema menyimpan data/referensi
+  domain-domain itu; tidak menjalankannya.
+- **Integrasi WorldState**: bentuk `WorldState.characters` tidak berubah.
+  `state-validator.js` kini memvalidasi SETIAP entri karakter dengan
+  `validateCharacter` (delegasi, bukan duplikasi aturan) + mempertahankan
+  keunikan ID dan pemeriksaan JSON-safe. Ruleset eksplisit dapat diberikan
+  lewat `options.characterRules` (WorldManager constructor / restore /
+  TransactionManager constructor); tidak ada global mutable rules.
+  `registerCharacter` = validasi → dispatchNew `CHARACTER_CREATED` →
+  state-validator atas draft → commit; event terbit hanya setelah commit.
+- **Versioning terpisah**: `engineVersion` kini `m1.0.0` (versi snapshot engine),
+  `metadata.schemaVersion: 1` adalah versi kontrak karakter. Kebijakan snapshot:
+  lini `m0.*` dan `m1.*` diterima, lini tak dikenal ditolak. Snapshot M0 kompatibel
+  hanya bila `characters: []` (bentuk runtime aktual M0); entri legacy datar
+  nonkosong ditolak eksplisit, bukan dimigrasi diam-diam. `migrateCharacter()`
+  saat ini hanya menerima schemaVersion 1 (validasi + clone dalam).
+- **Bentuk WorldState tidak berubah** — golden standar tetap `32c31f71fe07a438`,
+  integrasi tetap `35ed6058a4c17d20`. Tes 152 total (111 M0.1.2 utuh +
+  17 character-schema + 11 character-factory/repository + 13 character-integration),
+  browser & Worker identik. Artefak publik M1.0 diregenerasi & ditautkan di AI-TEST.md.
+- Keterbatasan yang dinyatakan: replay `CHARACTER_CREATED` = `REPLAY_UNSUPPORTED`
+  secara default; repository karakter bersifat memori/kv lokal (bukan durable server).
+
+### M1.0.1 — Ruleset Consistency Hardening (selesai 2026-12-23)
+
+- **Satu sumber aturan per WorldManager**: `characterRules` dari constructor
+  diteruskan ke TransactionManager yang sama. `registerCharacter` tidak pernah
+  memakai aturan berbeda: rules berbeda dari milik manager ditolak eksplisit
+  (`CHARACTER_INVALID @ worldRules`, kesetaraan kanonik); manager tanpa rules
+  mengadopsinya dari registrasi sukses pertama (baru setelah commit).
+- **Restore**: checksum hanya membuktikan integritas terhadap dirinya sendiri,
+  bukan kesesuaian ruleset. `restore(..., {characterRules})` /
+  `restoreAndContinue` memvalidasi karakter terhadap ruleset itu; tanpa ruleset
+  hanya validasi struktural yang diklaim (`characterRules: null` pada hasilnya).
+  `loadSnapshot` mewarisi rules manager aktif dan menolak rules opsi yang
+  bertentangan; restore gagal tidak mengubah state/aturan aktif. Ruleset tidak
+  pernah ditulis ke snapshot.
+- **capabilityScale (keputusan §3)**: nilai kemampuan tidak negatif adalah
+  invariant schema universal (perilaku M1.0 dipertahankan); ruleset menentukan
+  skala di atas invariant itu dan `capabilityScale` ber-min negatif tidak valid.
+- Tes: +10 character-rules (total 162; 152 sebelumnya utuh), browser & Worker identik,
+  golden M0 tetap `32c31f71fe07a438`. Tidak ada Math.random()/waktu sistem di jalur karakter.
+
+### M1.0.2 — World Ruleset Adoption & Constructor Safety (selesai 2026-12-23)
+
+- **Constructor (§1)**: `WorldManager({transactionManager, characterRules})` kini
+  menyelesaikan ruleset secara eksplisit sebelum manager dibuat — TM tanpa
+  ruleset + `characterRules` eksplisit → ruleset **diinjeksi** ke TM (tidak
+  lagi diabaikan diam-diam); TM ber-ruleset + `characterRules` berbeda secara
+  kanonik → constructor **menolak** (throw); TM ber-ruleset tanpa
+  `characterRules` → diwarisi. Invariant selalu: `manager.characterRules`
+  setara kanonik `manager.transactions.characterRules`.
+- **Restore (§2)**: konsistensi TM-vs-`characterRules` diperiksa SEBELUM
+  manager baru dibuat, dan satu `effectiveRules` yang sama dipakai untuk
+  validasi snapshot maupun konstruksi manager. Restore dengan TM tanpa
+  ruleset + `characterRules` eksplisit kini benar-benar memakai ruleset itu
+  di kedua sisi. Restore/loadSnapshot yang gagal tidak mengubah manager aktif.
+- **Adopsi aman (§3)**: pada adopsi ruleset pertama (`registerCharacter` saat
+  manager belum punya ruleset), sebelum dispatch apa pun: (1) ruleset baru
+  divalidasi; (2) **seluruh** karakter lama di state divalidasi terhadap
+  ruleset baru termasuk worldId = worldId manager; (3) kandidat divalidasi.
+  Satu pelanggaran → adopsi ditolak total: state, rules manager & TM tidak
+  berubah, tidak ada event, karakter lama tidak diperbaiki/dihapus/diubah.
+  Error adopsi menyertakan `characterId` + path `characters[<indeks>].…`.
+  Adopsi tetap hanya berlaku setelah commit registrasi sukses.
+- Tes: +17 character-rules-hardening (total 179; 162 sebelumnya utuh),
+  §A constructor ×5, §B restore ×4, §C adopsi ×8 (termasuk kasus worldId
+  karakter lama yang disimulasikan langsung di state karena jalur publik
+  telah menolak worldId asing sejak M1.0). Browser & Worker identik dua run;
+  golden M0 tetap `32c31f71fe07a438` / integrasi `35ed6058a4c17d20`.
+  Tanpa refactor besar, tanpa perubahan kontrak Character Schema v1.
+
+## M1.1.0 — Character Foundation / Basic Life Simulation (core implemented; source CI 195/195 PASS)
+
+Tujuan mengikuti Blueprint §5 dan §20: NPC dapat dibuat secara deterministik dan
+menjalankan rutinitas dasar selama simulasi dunia tanpa pemain. Ini belum M2
+Psychology/Memory dan belum M3 Cognition/Autonomy.
+
+Keputusan implementasi:
+- Kontrak identitas CharacterState M1.0 tetap tertutup dan tidak dicampur dengan
+  data simulasi yang berubah setiap jam. Data dinamis disimpan sebagai ekstensi
+  WorldState.lifeStates, satu record per characterId; snapshot lama yang belum
+  memiliki field ini tetap valid.
+- Generator memakai SeededRNG.fork('m1-npc-' + sequence). Nama, umur, jenis
+  kelamin, tinggi, dan massa berasal dari seed + nomor urut; stream RNG utama
+  tidak bergeser hanya karena NPC dibuat.
+- Populasi dibuat atomik: karakter dan life state didaftarkan dalam satu event
+  NPC_POPULATION_CREATED. Lokasi dasar (village-home, village-workshop)
+  dibuat melalui transaksi tersendiri.
+- Kebutuhan tahap awal: hunger, thirst, fatigue (skala 0–100; makin tinggi =
+  makin mendesak). Laju awal adalah parameter simulasi untuk dikalibrasi, bukan
+  klaim angka fisiologi universal.
+- Persediaan makanan dan air terbatas. EAT/DRINK hanya memulihkan kebutuhan bila
+  unit persediaan tersedia. SLEEP dan REST memulihkan fatigue; WORK memerlukan
+  job dan lokasi kerja valid.
+- Scheduler menghitung perubahan per jam dunia. Untuk simulasi batch, satu event
+  TIME_ADVANCED mencakup rentang waktu, seluruh outcome tindakan per NPC/per jam,
+  life state akhir, dan pembaruan usia karakter; waktu + seluruh perubahan hidup
+  dikomit atomik. API tick scheduler tunggal tetap tersedia sebagai
+  NPC_SCHEDULE_TICK. Reducer TIME_ADVANCED mendukung replay data life-state M1.1.
+- Action Registry hanya menjalankan handler mutasi draft; WorldManager tetap
+  menjadi pemilik commit, validasi, dan event publication. Tidak ada AI atau
+  Math.random() dalam simulasi.
+
+Batas scope yang disengaja:
+- Belum ada pathfinding/perjalanan, jadwal kompleks, produksi upah, ekonomi,
+  inventori umum, relasi sosial dinamis, penyakit, psikologi, memori, goal
+  planning, maupun LLM. WORK adalah aktivitas dasar dan belum menciptakan uang
+  atau barang. Lokasi berubah langsung sebagai abstraksi tahap awal.
+- Angka kebutuhan, persediaan awal, dan prioritas scheduler adalah baseline
+  teknis yang perlu diuji/kalibrasi; bukan model biologis realistis final.
+
+Acceptance target:
+- Generator deterministik dan tidak menggeser RNG global.
+- 10 NPC berhasil hidup selama 30 hari dunia (720 jam), dengan state valid,
+  kebutuhan terikat pada 0..100, kegiatan dan jam kerja berjalan.
+- Dua simulasi seed sama menghasilkan hash/event log sama; seed berbeda
+  menghasilkan dunia berbeda.
+- Seluruh tes M0/M1 sebelumnya tetap lulus, plus tes source-native M1.1.0.
+
+Status verifikasi terakhir pada commit e6dacc116f22ffbf380f62cf21268e94e7664630:
+- Source-native Node 22.24.0: 195/195 PASS, dua eksekusi identik.
+- Golden M0 tetap 32c31f71fe07a438, final tick 43650.
+- Bundle historis M1.0.2: 179/179 PASS, dua eksekusi identik.
+- Preview UI M1.1: runtime browser/Perchance terverifikasi setelah integrasi dari GitHub (commit 9781e2f) — panel NPC berfungsi (10 NPC, 30 hari, 7200 tindakan), suite 195/195 di browser & Worker, golden tetap. Dua perbaikan adaptasi Perchance: path impor UI dan pemetaan els npc*.
+- Workflow build bundle M1.1 otomatis dari source dan menguji hasil build; commit bundle terjadi hanya pada event push. (Workflow CI hanya di repo GitHub; bundle Perchance diregenerasi lokal saat integrasi.)
+
+## M1.1.1 — Maintenance (UI, tanpa perubahan engine)
+
+- Perbaikan teks status Buat Dunia Baru: sebelumnya menampilkan fragmen kode
+  mentah `"" + worldId + ""` karena string status memakai `\"` di dalam
+  literal single-quote yang dirusak lapisan templating Perchance. Kini memakai
+  worldId & seed aktual: `Dunia baru <worldId> dibuat (seed <seed>). ...`
+  Mekanisme pembuatan world/RNG/state tidak diubah.
+- Advance Time diperjelas hanya memajukan waktu dunia; simulasi kebutuhan &
+  aktivitas NPC tetap melalui Simulasikan 30 Hari. Fungsi tombol tidak berubah.
+
+## M2.1.0 — Personality Foundation (217/217 PASS di browser, bundle & Worker)
+
+Fondasi data personality saja — belum memengaruhi keputusan NPC, dan tidak ada
+Emotion/Belief/Memory/Goal/Relationship/Social/Moral/LLM/dynamic mutation.
+
+- **Lokasi & schema:** `WorldState.personalities` (opsional, pola `lifeStates`):
+  `[{characterId, traits}]`, traits = lima trait wajib integer 0..100
+  (sociability, curiosity, caution, persistence, cooperativeness), default
+  netral 50. Satu sumber definisi & validasi: `character/personality.js`.
+  Character Schema v1 tidak diubah (legacy `psychology.personality.traits`
+  tetap array ruleset-driven M1.0); initial WorldState tidak berubah sehingga
+  Golden M0 tetap `32c31f71fe07a438` (tick 43650) dan integrasi tetap
+  `35ed6058a4c17d20`.
+- **Generasi:** `SeededRNG` fork dari parent baru ber-seed dunia (calls=0)
+  dengan label `personality:<npcId>`; 5 undian `nextInt(20, 81)`. Nilai hanya
+  bergantung pada (seed dunia, characterId): deterministik, tidak menggeser
+  stream RNG manager, NPC lama tidak berubah saat populasi ditambahkan.
+- **Validasi:** state-validator mendelegasikan ke `validatePersonalityEntry`
+  (field tertutup, trait hilang/desimal/string/null/NaN/Infinity/di luar
+  0..100 ditolak dengan path field; referensi karakter & duplikat ditegakkan).
+  Validator lama tidak dilonggarkan.
+- **Event & replay:** payload `NPC_POPULATION_CREATED` dan `LOCATIONS_CREATED`
+  kini persisten lengkap (aditif, field lama tetap); reducer replay baru
+  merekonstruksi karakter/lifeStates/personalities/lokasi dari payload —
+  personality tidak pernah diundi ulang. Event lama tanpa payload lengkap
+  gagal replay secara eksplisit.
+- **Snapshot & migrasi:** `ENGINE_VERSION` m1.1.0 → m2.1.0; kebijakan snapshot
+  diperluas ke lini m2.*. Restore snapshot pra-M2.1 (engineVersion absen/m0/m1)
+  mengisi entri yang belum ada dengan default 50×5 (version-gated; checksum
+  diverifikasi terhadap state asli dulu). Snapshot m2.* diterima apa adanya
+  (hash restore identik). Terbukti juga pada snapshot kv M1.1 asli di preview UI.
+- **API baca:** `WorldManager.getPersonality(characterId)` (clone; default
+  untuk entri absen; null untuk karakter tak dikenal) dan `getPersonalities()`.
+  UI hanya membaca API ini.
+- **Scheduler tidak berubah:** selectAction/aksi/rate M1.1 identik; hasil
+  10 NPC × 30 hari tetap 7200 tindakan & outcome sama dengan M1.1.
+
+
+## Milestone berikutnya (urutan blueprint §20)
+
+- M1 Character Foundation: skema+generator NPC berbasis seed, biology, needs dasar,
+  lokasi, aktivitas SLEEP/EAT/WORK, Action Registry dasar, scheduler. Tes: 10 NPC, 30 hari.
+- M2 Psychology + Memory: personality, emotion, beliefs+provenance, internal conflict,
+  working/long-term/compressed memory, konsolidasi, retrieval.
+- M3 Cognition + Autonomy: goal hierarchy, evaluator, planner, plan revision.
+- M4 Society + Ecology: inventory, economy/transaksi atomik, jobs, production/consumption,
+  relationships, factions, resource nodes/musim/cuaca.
+- M5 AI Integration: provider adapter (generateText), enrichment, dialogue, narrative,
+  validasi output, penyimpanan hasil AI untuk replay.
+- M6 Persistence lanjutan + Offline: snapshot terjadwal, event replay, offline advancement,
+  adaptive fidelity, World Inspector penuh.
+- M7 Full RPG Interface: intent parser bahasa bebas, dialog, eksplorasi, quest, combat bila perlu.
+
+## Hal yang tidak dibangun terlalu awal (blueprint §25)
+
+Dialog sangat panjang, ribuan NPC, multiplayer, peta sangat besar, quest generator
+kompleks, combat detail, animasi/visualisasi karakter, politik sangat rumit.

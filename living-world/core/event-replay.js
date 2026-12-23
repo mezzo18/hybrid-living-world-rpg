@@ -15,9 +15,10 @@
 //
 // replayEvents TIDAK memanggil dispatch(): tidak menerbitkan apa pun ke bus
 // eksternal, tidak mengonsumsi/mengubah RNG manager mana pun, dan tidak
-// mengeksekusi mutator arbitrer. Registry default hanya mendukung
-// TIME_ADVANCED (dapat direduksi dari payload.toTime yang wajib cocok dengan
-// timestamp event). Reducer kustom dapat ditambahkan lewat options.reducers.
+// mengeksekusi mutator arbitrer. Registry default mendukung TIME_ADVANCED
+// (dapat direduksi dari payload), LOCATIONS_CREATED, dan
+// NPC_POPULATION_CREATED (M2.1: dari payload persisten lengkap). Reducer
+// kustom dapat ditambahkan lewat options.reducers.
 import { WorldClock } from './world-clock.js';
 import { TransactionManager } from './transaction-manager.js';
 import { validateSnapshot, validateWorldState } from './state-validator.js';
@@ -91,7 +92,79 @@ export function timeAdvancedReducer(draft, event, ctx) {
   }
 }
 
-export const DEFAULT_REPLAY_REDUCERS = Object.freeze({ TIME_ADVANCED: timeAdvancedReducer });
+export const DEFAULT_REPLAY_REDUCERS = Object.freeze({
+  TIME_ADVANCED: timeAdvancedReducer,
+  LOCATIONS_CREATED: locationsCreatedReducer,
+  NPC_POPULATION_CREATED: npcPopulationCreatedReducer,
+});
+
+/**
+ * M2.1 replay LOCATIONS_CREATED dari payload persisten (objek lokasi lengkap,
+ * ditambahkan M2.1). Event lama yang hanya membawa locationIds TIDAK dapat
+ * direkonstruksi secara jujur (nama/kind/capacity tidak tercatat) → gagal
+ * eksplisit, bukan mengarang nilai.
+ */
+export function locationsCreatedReducer(draft, event) {
+  const payload = event.payload;
+  if (!isObject(payload) || !Array.isArray(payload.locations) || payload.locations.length === 0) {
+    throw new Error('LOCATIONS_CREATED: payload.locations (objek lokasi lengkap) wajib array tidak kosong untuk replay');
+  }
+  const known = new Set(draft.locations.map(x => x && x.id));
+  for (const location of payload.locations) {
+    if (!isObject(location) || typeof location.id !== 'string' || !location.id) {
+      throw new Error('LOCATIONS_CREATED: lokasi dalam payload tidak valid');
+    }
+    if (known.has(location.id)) throw new Error('LOCATIONS_CREATED: lokasi duplikat saat replay: ' + location.id);
+    known.add(location.id);
+    draft.locations.push(canonicalClone(location));
+  }
+}
+
+/**
+ * M2.1 replay NPC_POPULATION_CREATED dari payload persisten: karakter,
+ * lifeStates, dan personalities yang TERCATAT diterapkan apa adanya.
+ * Personality tidak pernah diundi ulang saat replay.
+ */
+export function npcPopulationCreatedReducer(draft, event) {
+  const payload = event.payload;
+  if (!isObject(payload) || !Array.isArray(payload.characters) || payload.characters.length === 0
+    || !Array.isArray(payload.lifeStates)) {
+    throw new Error('NPC_POPULATION_CREATED: payload.characters dan payload.lifeStates wajib tersedia untuk replay');
+  }
+  if (payload.personalities !== undefined && !Array.isArray(payload.personalities)) {
+    throw new Error('NPC_POPULATION_CREATED: payload.personalities harus array bila tersedia');
+  }
+  if (!Array.isArray(draft.lifeStates)) draft.lifeStates = [];
+  const knownChars = new Set(draft.characters.map(x => x && x.identity && x.identity.id));
+  const knownLife = new Set(draft.lifeStates.map(x => x && x.characterId));
+  for (const character of payload.characters) {
+    const id = character && character.identity && character.identity.id;
+    if (typeof id !== 'string' || !id) throw new Error('NPC_POPULATION_CREATED: karakter dalam payload tidak valid');
+    if (knownChars.has(id)) throw new Error('NPC_POPULATION_CREATED: karakter duplikat saat replay: ' + id);
+    knownChars.add(id);
+    draft.characters.push(canonicalClone(character));
+  }
+  for (const life of payload.lifeStates) {
+    if (!isObject(life) || typeof life.characterId !== 'string' || !life.characterId) {
+      throw new Error('NPC_POPULATION_CREATED: life state dalam payload tidak valid');
+    }
+    if (knownLife.has(life.characterId)) throw new Error('NPC_POPULATION_CREATED: life state duplikat saat replay: ' + life.characterId);
+    knownLife.add(life.characterId);
+    draft.lifeStates.push(canonicalClone(life));
+  }
+  if (Array.isArray(payload.personalities)) {
+    if (!Array.isArray(draft.personalities)) draft.personalities = [];
+    const knownPers = new Set(draft.personalities.map(x => x && x.characterId));
+    for (const entry of payload.personalities) {
+      if (!isObject(entry) || typeof entry.characterId !== 'string' || !entry.characterId) {
+        throw new Error('NPC_POPULATION_CREATED: entri personality dalam payload tidak valid');
+      }
+      if (knownPers.has(entry.characterId)) throw new Error('NPC_POPULATION_CREATED: personality duplikat saat replay: ' + entry.characterId);
+      knownPers.add(entry.characterId);
+      draft.personalities.push(canonicalClone(entry));
+    }
+  }
+}
 
 const STATE_KEY_ORDER = ['worldId', 'rulesetVersion', 'currentTime', 'calendar', 'locations', 'characters', 'resources', 'factions', 'activeEvents', 'eventLog', 'revision', 'nextEventSeq', 'seed'];
 

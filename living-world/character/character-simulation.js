@@ -2,6 +2,7 @@
 // This module deliberately excludes psychology, autonomous planning, economy, and AI.
 import { createCharacter } from './character-factory.js';
 import { validateCharacter } from './character-validator.js';
+import { createPersonalityEntry, generatePersonalityTraits } from './personality.js';
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
 
 export const LIFE_NEED_IDS = Object.freeze(['hunger', 'thirst', 'fatigue']);
@@ -46,7 +47,9 @@ export function createDefaultLocations(manager, locations = DEFAULT_VILLAGE_LOCA
   const additions = locations.map(x => canonicalClone(x)).filter(x => !ids.has(x.id));
   if (additions.length === 0) return { ok: true, event: null, state: manager.getState() };
   const result = manager.dispatchNew(
-    { type: 'LOCATIONS_CREATED', payload: { locationIds: additions.map(x => x.id) } },
+    // Payload membawa objek lokasi lengkap (aditif terhadap locationIds lama)
+    // agar event ini dapat direplay persis — mutator closure tidak persisten.
+    { type: 'LOCATIONS_CREATED', payload: { locationIds: additions.map(x => x.id), locations: canonicalClone(additions) } },
     draft => {
       const known = new Set(draft.locations.map(x => x.id));
       for (const location of additions) {
@@ -94,7 +97,14 @@ export function buildGeneratedNpc(manager, sequence, options = {}) {
     createdBy: 'seeded-npc-generator',
     source: 'seeded-generation',
   }, manager.characterRules ?? null);
-  return { character, lifeState: createInitialLifeState(id, state.currentTime.tick, options.homeLocationId, options.workLocationId) };
+  // M2.1: personality deterministik per (seed dunia, npcId) dari stream fork
+  // terpisah — hasil generasi karakter & life state di atas tidak berubah.
+  const personality = createPersonalityEntry(id, generatePersonalityTraits(state.seed, id));
+  return {
+    character,
+    lifeState: createInitialLifeState(id, state.currentTime.tick, options.homeLocationId, options.workLocationId),
+    personality,
+  };
 }
 
 /** Atomically create a generated population: characters and life records commit together. */
@@ -122,21 +132,34 @@ export function generatePopulation(manager, count, options = {}) {
     {
       type: 'NPC_POPULATION_CREATED',
       targetIds: generated.map(x => characterIdOf(x.character)),
-      payload: { count: generated.length, characterIds: generated.map(x => characterIdOf(x.character)) },
+      // Payload persisten lengkap (aditif; count/characterIds lama tetap ada):
+      // karakter, life state, dan personality hasil generasi tercatat di event
+      // sehingga replay merekonstruksi nilai yang sama — bukan undian baru.
+      payload: {
+        count: generated.length,
+        characterIds: generated.map(x => characterIdOf(x.character)),
+        characters: generated.map(x => canonicalClone(x.character)),
+        lifeStates: generated.map(x => canonicalClone(x.lifeState)),
+        personalities: generated.map(x => canonicalClone(x.personality)),
+      },
     },
     draft => {
       if (!Array.isArray(draft.lifeStates)) draft.lifeStates = [];
+      if (!Array.isArray(draft.personalities)) draft.personalities = [];
       const known = new Set(draft.characters.map(characterIdOf));
       const knownLife = new Set(draft.lifeStates.map(x => x.characterId));
+      const knownPersonality = new Set(draft.personalities.map(x => x.characterId));
       for (const item of generated) {
         const id = characterIdOf(item.character);
-        if (known.has(id) || knownLife.has(id)) throw new Error('NPC_DUPLICATE: ' + id);
+        if (known.has(id) || knownLife.has(id) || knownPersonality.has(id)) throw new Error('NPC_DUPLICATE: ' + id);
         const validation = validateCharacter(item.character, manager.characterRules ?? null, { expectedWorldId: draft.worldId });
         if (!validation.valid) throw new Error('NPC_INVALID: ' + JSON.stringify(validation.errors));
         known.add(id);
         knownLife.add(id);
+        knownPersonality.add(id);
         draft.characters.push(canonicalClone(item.character));
         draft.lifeStates.push(canonicalClone(item.lifeState));
+        draft.personalities.push(canonicalClone(item.personality));
       }
     },
   );
