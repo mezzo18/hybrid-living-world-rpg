@@ -235,7 +235,7 @@ export function tickCharacterScheduler(manager, registry = createDefaultActionRe
   // Prepare the deterministic draft once so the committed event can contain the
   // exact action outcomes. WorldManager is synchronous; no state can interleave here.
   const prepared = manager.getState();
-  const outcomes = applySchedulerState(prepared, now, registry);
+  const outcomes = applySchedulerState(prepared, now, registry, manager.clock.calendar.minutesPerHour);
   return manager.dispatchNew(
     { type: 'NPC_SCHEDULE_TICK', timestamp: now, payload: { tick: now.tick, outcomes } },
     draft => {
