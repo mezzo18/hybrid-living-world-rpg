@@ -18,15 +18,17 @@ Dokumen arsitektur tambahan:
 
 Berdasarkan `README.md`, `SPEC.md`, dan `AI-TEST.md` pada branch `main` yang diperiksa saat dokumentasi ini dibuat:
 
-- README menandai **M2.2.1 — Emotion Data Foundation** selesai.
-- README melaporkan 272/272 tes, browser x2, bundle Worker x2, dan runner publik `--twice`.
-- SPEC mendeskripsikan emotion foundation di `WorldState.emotions`, terpisah dari personality dan Character Schema v1.
-- AI-TEST mencatat golden M0 `32c31f71fe07a438` dan integration A/B `35ed6058a4c17d20`.
-- AI-TEST menyatakan Node.js asli belum dijalankan di lingkungan pembuat laporan; jangan mengklaim tes Node telah lulus.
-- AI-TEST membedakan restore-and-continue dari true event replay; jangan menyebut keduanya sebagai hal yang sama.
-- SPEC mencatat `ENGINE_VERSION` sebagai `m2.2.0` untuk fondasi Emotion M2.2.1. Nomor milestone dan engine version tidak selalu identik.
+- README menandai **M2.2.1 — Emotion Data Foundation + review fix klasifikasi versi** selesai.
+- Source dan bundle pada commit implementasi `7ce94d2f9e793d7f8469606244e19dbc74c3ecd2` diverifikasi GitHub Actions: 277/277 lulus pada source, published bundle, dan generated bundle; setiap suite dijalankan dua kali dengan hasil identik.
+- Node.js 22.24.0 benar-benar digunakan oleh GitHub Actions. Ini membuktikan eksekusi Node di CI, bukan eksekusi lokal ChatGPT atau Perchance.
+- Golden M0 `32c31f71fe07a438` tetap cocok; integration A/B `35ed6058a4c17d20` dilaporkan tidak berubah.
+- Review fix menggunakan parsing numerik versi snapshot; `m2.10.0` dan `m2.20.0` tidak lagi salah diklasifikasikan sebagai pra-emotion. `validateSnapshot` menolak format malformed sebelum migrasi.
+- Engine version tetap `m2.2.0`; nomor milestone dan engine version tidak selalu identik.
+- Batas M2.2.1 tetap: belum ada stimulus/decay emosi atau pengaruh emosi pada scheduler/keputusan NPC.
+- Detail temuan, perubahan, commit, bukti tes, dan keputusan penerimaan tercatat di `docs/changelog/M2.2.1-REVIEW-FIX.md`.
+- AI-TEST tetap membedakan restore-and-continue dari true event replay; jangan menyebut keduanya sebagai hal yang sama.
 
-Status di atas adalah laporan dokumentasi repository yang diaudit, bukan klaim bahwa ChatGPT menjalankan ulang Perchance atau Worker pada sesi dokumentasi ini.
+Status ini berdasarkan source/diff dan log CI yang diaudit; hasil browser/Worker tambahan tetap ditandai sebagai laporan dari sesi Perchance.
 
 ## 3. Aturan kerja dan batas tanggung jawab
 
@@ -73,9 +75,9 @@ Rincian lengkap ada di dokumen Universal Modular Living World Engine.
 
 - Blueprint Teknis Lengkap — Hybrid Living World RPG v1.0 adalah dokumen induk awal yang diberikan user.
 - Arah universal harus diintegrasikan ke blueprint tersebut tanpa menghapus struktur/keputusan lama yang masih berlaku.
-- Saat audit repository ini, `README.md` dan `SPEC.md` merujuk ke `BLUEPRINT.md`, tetapi fetch `BLUEPRINT.md` dari branch `main` mengembalikan 404.
-- Karena itu, dokumen blueprint asli belum dianggap tersimpan di repository pada saat snapshot ini. Jangan membuat ulang atau mengklaim salinan yang identik tanpa mendapatkan file sumber asli dari user.
-- Dokumen arsitektur tambahan yang dibuat di sini bukan pengganti blueprint v1.0 dan tidak mengubah file asli yang diunggah dalam percakapan.
+- Pada audit terbaru, `docs/BLUEPRINT.md` tersedia di branch `docs/project-documentation`. Laporan implementasi menyatakan file ini byte-identik dengan `src/BLUEPRINT.md` pada proyek Perchance.
+- File blueprint tersebut berada di branch dokumentasi; jangan menyimpulkan bahwa file sudah ada di `main` sebelum PR dokumentasi digabung.
+- Dokumen arsitektur tambahan yang dibuat di sini bukan pengganti blueprint v1.0.
 
 ## 7. Aturan teknis yang wajib dipertahankan
 
@@ -101,11 +103,11 @@ Rincian lengkap ada di dokumen Universal Modular Living World Engine.
 ## 9. Bukti dan batas verifikasi snapshot
 
 Sumber yang diperiksa:
-- `README.md`
-- `SPEC.md`
-- `AI-TEST.md`
+- `README.md`, `SPEC.md`, `AI-TEST.md`, `living-world/character/emotion.js`, `living-world/core/state-validator.js`, dan `living-world/tests/emotion.test.js` pada commit implementasi M2.2.1 review fix.
+- Diff commit `7ce94d2f9e793d7f8469606244e19dbc74c3ecd2`.
+- Log GitHub Actions run `51393286218`, termasuk source, published bundle, dan generated bundle jobs.
 
-Sesi dokumentasi ini melakukan pembacaan file GitHub. Sesi ini tidak menjalankan Perchance, tidak menjalankan browser preview, tidak menjalankan Worker, dan tidak mengubah kode engine.
+GitHub Actions menjalankan Node.js 22.24.0 dan menghasilkan 277/277 tes lulus pada ketiga jalur, dua kali identik. Sesi dokumentasi ini tidak menjalankan Perchance atau browser preview secara langsung; hasil browser/Worker berasal dari laporan implementasi Perchance.
 
 ---
-Snapshot ini dibuat untuk menjaga kesinambungan kerja. Perbarui status berdasarkan bukti baru; jangan menganggap status ini selalu terbaru.
+Snapshot diperbarui setelah review M2.2.1 pada 2026-12-24. Perbarui lagi berdasarkan bukti baru; jangan menganggap status ini selalu terbaru.
