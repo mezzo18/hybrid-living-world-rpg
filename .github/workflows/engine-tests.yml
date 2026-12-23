@@ -2,7 +2,7 @@ name: Engine Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, "milestone/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -11,36 +11,62 @@ permissions:
   contents: read
 
 jobs:
-  deterministic-engine-tests:
-    name: Deterministic engine tests (twice)
+  source-engine-tests:
+    name: Source engine tests (twice)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
-      - name: Run test suite twice
-        run: node ai/run-tests.mjs ./ai/m0-test-bundle.js --twice > test-report.json
-
-      - name: Print test report
+      - name: Run source test suite twice
+        run: node ai/run-source-tests.mjs > source-test-report.json
+      - name: Print source test report
         if: always()
         run: |
-          if [ -f test-report.json ]; then
-            cat test-report.json
+          if [ -f source-test-report.json ]; then
+            cat source-test-report.json
           else
-            echo "Test runner did not produce test-report.json"
+            echo "Source test runner did not produce source-test-report.json"
           fi
-
-      - name: Upload test report
+      - name: Upload source test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: engine-test-report
-          path: test-report.json
+          name: source-engine-test-report
+          path: source-test-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  bundled-engine-tests:
+    name: Published bundle regression tests (twice)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run published bundle test suite twice
+        run: node ai/run-tests.mjs ./ai/m0-test-bundle.js --twice > bundle-test-report.json
+      - name: Print bundle test report
+        if: always()
+        run: |
+          if [ -f bundle-test-report.json ]; then
+            cat bundle-test-report.json
+          else
+            echo "Bundle test runner did not produce bundle-test-report.json"
+          fi
+      - name: Upload bundle test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-engine-test-report
+          path: bundle-test-report.json
           if-no-files-found: warn
           retention-days: 30
