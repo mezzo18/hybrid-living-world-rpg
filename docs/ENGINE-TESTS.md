@@ -1,21 +1,32 @@
 # Engine test automation
 
-The deterministic engine test workflow is defined in
+The workflow is defined in
 [`.github/workflows/engine-tests.yml`](../.github/workflows/engine-tests.yml).
+It runs on pushes to `main` and `milestone/**`, pull requests targeting
+`main`, and manual dispatch. It uses Node.js 22 and has two independent jobs.
 
-It runs on pushes and pull requests targeting `main`, and can also be started
-manually from the repository's GitHub Actions page.
+## Source-native tests
 
-The workflow uses Node.js 22 and executes:
+`ai/run-source-tests.mjs` imports the actual modules under `living-world/`
+and runs the complete test harness twice. It reports the engine version,
+test counts, golden scenario hash, final tick, identical-run result, and
+failure details. This is the authoritative test path for current source work.
+
+Run locally with:
 
 ```sh
-node ai/run-tests.mjs ./ai/m0-test-bundle.js --twice
+node ai/run-source-tests.mjs
 ```
 
-The runner computes the test results from the checked-in bundle at runtime.
-A JSON report is uploaded as the `engine-test-report` artifact, including
-when the test command fails after producing its report.
+The workflow uploads `source-engine-test-report` as an artifact.
 
-A passing run should report the complete suite passing and the two executions
-matching. The golden scenario hash should be checked against the expected
-value documented in `AI-TEST.md`.
+## Published bundle regression
+
+`ai/run-tests.mjs ./ai/m0-test-bundle.js --twice` runs the separately checked-in
+single-file bundle. The current bundle is the M1.0.2-era 179-test artifact and
+is retained as a historical regression check; it does not include source-only
+M1.1 work until a fresh bundle is built and published.
+
+The workflow uploads `bundle-engine-test-report` as an artifact. A successful
+source job and successful bundle job are reported separately so an old bundle
+cannot be mistaken for a test of new source modules.
