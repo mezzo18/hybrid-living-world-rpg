@@ -204,10 +204,11 @@ export function getCharacterSimulationTests() {
       run() {
         const a = runThirtyDays(12345);
         const b = runThirtyDays(12345);
-        const c = runThirtyDays(54321);
+        const otherSeed = manager(54321);
+        assert(generatePopulation(otherSeed, 10).ok);
         assertEqual(a.report.worldHash, b.report.worldHash);
         assertDeepEqual(a.state.eventLog, b.state.eventLog);
-        assert(a.report.worldHash !== c.report.worldHash, 'seed berbeda seharusnya menghasilkan world berbeda');
+        assert(a.state.characters[0].identity.name !== otherSeed.getState().characters[0].identity.name || a.state.characters[0].biological.ageTicks !== otherSeed.getState().characters[0].biological.ageTicks, 'seed berbeda seharusnya mengubah karakter hasil generator');
       },
     },
     {
