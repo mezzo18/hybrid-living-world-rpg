@@ -240,6 +240,7 @@ export function tickCharacterScheduler(manager, registry = createDefaultActionRe
     { type: 'NPC_SCHEDULE_TICK', timestamp: now, payload: { tick: now.tick, outcomes } },
     draft => {
       if (Array.isArray(prepared.lifeStates)) draft.lifeStates = canonicalClone(prepared.lifeStates);
+      draft.characters = canonicalClone(prepared.characters);
     },
   );
 }
