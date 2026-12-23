@@ -246,7 +246,7 @@ Fondasi data karakter saja — tanpa autonomy/needs/emosi dinamis/dialog/simulas
   golden M0 tetap `32c31f71fe07a438` / integrasi `35ed6058a4c17d20`.
   Tanpa refactor besar, tanpa perubahan kontrak Character Schema v1.
 
-## M1.1.0 — Character Foundation / Basic Life Simulation (sedang dikerjakan)
+## M1.1.0 — Character Foundation / Basic Life Simulation (core implemented; source CI 195/195 PASS)
 
 Tujuan mengikuti Blueprint §5 dan §20: NPC dapat dibuat secara deterministik dan
 menjalankan rutinitas dasar selama simulasi dunia tanpa pemain. Ini belum M2
@@ -293,6 +293,14 @@ Acceptance target:
 - Dua simulasi seed sama menghasilkan hash/event log sama; seed berbeda
   menghasilkan dunia berbeda.
 - Seluruh tes M0/M1 sebelumnya tetap lulus, plus tes source-native M1.1.0.
+
+Status verifikasi terakhir pada commit e6dacc116f22ffbf380f62cf21268e94e7664630:
+- Source-native Node 22.24.0: 195/195 PASS, dua eksekusi identik.
+- Golden M0 tetap 32c31f71fe07a438, final tick 43650.
+- Bundle historis M1.0.2: 179/179 PASS, dua eksekusi identik.
+- Preview UI M1.1 sudah ditambahkan dan akan mendapat syntax-check CI; runtime browser/Perchance masih perlu diuji pada preview sebenarnya.
+- Workflow build bundle M1.1 otomatis dari source dan menguji hasil build; commit bundle terjadi hanya pada event push.
+
 
 ## Milestone berikutnya (urutan blueprint §20)
 
