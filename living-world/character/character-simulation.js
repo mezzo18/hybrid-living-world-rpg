@@ -198,36 +198,44 @@ function selectAction(life, hourOfDay) {
 }
 
 /** Process one world hour. Need drift, action selection, and effects share one transaction. */
+function applySchedulerState(state, now, registry) {
+  if (!Array.isArray(state.lifeStates)) return [];
+  const outcomes = [];
+  for (const life of state.lifeStates) {
+    if (life.status !== 'active') continue;
+    life.needs.hunger = clamp(life.needs.hunger + 2);
+    life.needs.thirst = clamp(life.needs.thirst + 3);
+    life.needs.fatigue = clamp(life.needs.fatigue + 4);
+    if (life.needs.hunger >= 95 || life.needs.thirst >= 95) life.health = clamp(life.health - 1);
+    const actionId = selectAction(life, now.hour);
+    const outcome = registry.execute(actionId, state, life, now.tick);
+    if (outcome.ok) {
+      if (life.activity.id !== actionId) life.activity = { id: actionId, startedTick: now.tick, lastTick: now.tick };
+      else life.activity.lastTick = now.tick;
+    } else {
+      life.activity.lastTick = now.tick;
+    }
+    if (life.health <= 0) life.status = 'deceased';
+    life.lastUpdatedTick = now.tick;
+    outcomes.push({ characterId: life.characterId, ...outcome });
+  }
+  return outcomes;
+}
+
+/** Process one world hour. Need drift, action selection, and effects share one transaction. */
 export function tickCharacterScheduler(manager, registry = createDefaultActionRegistry()) {
   if (!manager || typeof manager.dispatchNew !== 'function') throw new TypeError('manager wajib WorldManager');
   const now = manager.currentTime;
-  const result = manager.dispatchNew(
-    { type: 'NPC_SCHEDULE_TICK', timestamp: now, payload: { tick: now.tick, outcomes: [] } },
-    (draft, event) => {
-      if (!Array.isArray(draft.lifeStates)) return;
-      const outcomes = [];
-      for (const life of draft.lifeStates) {
-        if (life.status !== 'active') continue;
-        life.needs.hunger = clamp(life.needs.hunger + 2);
-        life.needs.thirst = clamp(life.needs.thirst + 3);
-        life.needs.fatigue = clamp(life.needs.fatigue + 4);
-        if (life.needs.hunger >= 95 || life.needs.thirst >= 95) life.health = clamp(life.health - 1);
-        const actionId = selectAction(life, now.hour);
-        const outcome = registry.execute(actionId, draft, life, now.tick);
-        if (outcome.ok) {
-          if (life.activity.id !== actionId) life.activity = { id: actionId, startedTick: now.tick, lastTick: now.tick };
-          else life.activity.lastTick = now.tick;
-        } else {
-          life.activity.lastTick = now.tick;
-        }
-        if (life.health <= 0) life.status = 'deceased';
-        life.lastUpdatedTick = now.tick;
-        outcomes.push({ characterId: life.characterId, ...outcome });
-      }
-      event.payload.outcomes = outcomes;
+  // Prepare the deterministic draft once so the committed event can contain the
+  // exact action outcomes. WorldManager is synchronous; no state can interleave here.
+  const prepared = manager.getState();
+  const outcomes = applySchedulerState(prepared, now, registry);
+  return manager.dispatchNew(
+    { type: 'NPC_SCHEDULE_TICK', timestamp: now, payload: { tick: now.tick, outcomes } },
+    draft => {
+      if (Array.isArray(prepared.lifeStates)) draft.lifeStates = canonicalClone(prepared.lifeStates);
     },
   );
-  return result;
 }
 
 /** Advance a population by whole world-hours; every hour is reproducible and event-backed. */
