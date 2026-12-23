@@ -26,6 +26,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check preview module syntax
+        run: |
+          sed -n '/<script type="module">/,/<\/script>/p' perchance/index.html | sed '1d;$d' > /tmp/perchance-preview.mjs
+          node --check /tmp/perchance-preview.mjs
       - name: Run source test suite twice
         run: node ai/run-source-tests.mjs > source-test-report.json
       - name: Print source test report
