@@ -1,0 +1,199 @@
+{
+  "kind": "living-world-m0-golden",
+  "engineVersion": "m1.0.0",
+  "tests": {
+    "total": 179,
+    "passed": 179,
+    "ok": true,
+    "categories": {
+      "existing": {
+        "total": 34,
+        "passed": 34
+      },
+      "transactionIntegrity": {
+        "total": 11,
+        "passed": 11
+      },
+      "snapshotIntegrity": {
+        "total": 12,
+        "passed": 12
+      },
+      "persistence": {
+        "total": 9,
+        "passed": 9
+      },
+      "deterministicIntegration": {
+        "total": 3,
+        "passed": 3
+      },
+      "eventContract": {
+        "total": 15,
+        "passed": 15
+      },
+      "canonicalSerialization": {
+        "total": 11,
+        "passed": 11
+      },
+      "rngState": {
+        "total": 7,
+        "passed": 7
+      },
+      "eventReplay": {
+        "total": 9,
+        "passed": 9
+      },
+      "characterSchema": {
+        "total": 17,
+        "passed": 17
+      },
+      "characterFactoryRepository": {
+        "total": 11,
+        "passed": 11
+      },
+      "characterIntegration": {
+        "total": 13,
+        "passed": 13
+      },
+      "characterRules": {
+        "total": 10,
+        "passed": 10
+      },
+      "characterRulesHardening": {
+        "total": 17,
+        "passed": 17
+      }
+    },
+    "regressionSecondRun": {
+      "total": 179,
+      "passed": 179,
+      "ok": true
+    }
+  },
+  "scenario": {
+    "kind": "living-world-m0-scenario",
+    "engineVersion": "m1.0.0",
+    "rulesetVersion": 1,
+    "worldId": "living-village-01",
+    "seed": "12345",
+    "steps": [
+      [
+        "advanceMinutes",
+        60
+      ],
+      [
+        "advanceHours",
+        5
+      ],
+      [
+        "advanceDays",
+        3
+      ],
+      [
+        "advanceMinutes",
+        90
+      ],
+      [
+        "advanceDays",
+        27
+      ]
+    ],
+    "finalTick": 43650,
+    "finalTime": {
+      "day": 31,
+      "hour": 7,
+      "minute": 30,
+      "month": 1,
+      "tick": 43650,
+      "year": 1
+    },
+    "revision": 5,
+    "eventIds": [
+      "evt_000001",
+      "evt_000002",
+      "evt_000003",
+      "evt_000004",
+      "evt_000005"
+    ],
+    "eventTypes": [
+      "TIME_ADVANCED",
+      "TIME_ADVANCED",
+      "TIME_ADVANCED",
+      "TIME_ADVANCED",
+      "TIME_ADVANCED"
+    ],
+    "finalHash": "32c31f71fe07a438",
+    "note": "Hash skenario standar TIDAK berubah sejak M0.1.0 — M1.0/M1.0.1/M1.0.2 tidak mengubah bentuk WorldState."
+  },
+  "integratedScenario": {
+    "kind": "living-world-m0-integrated-scenario",
+    "seed": "12345",
+    "allEqual": true,
+    "restoreOk": true,
+    "replayOk": true,
+    "firstDifference": null,
+    "snapshot": {
+      "savedAtTick": 360,
+      "stateHash": "45348d9d50ca1f3d",
+      "eventCount": 3,
+      "eventIds": [
+        "evt_000001",
+        "evt_000002",
+        "evt_000003"
+      ]
+    },
+    "finalHashA": "35ed6058a4c17d20",
+    "finalHashB": "35ed6058a4c17d20",
+    "finalRngState": {
+      "seed": "12345",
+      "state": 3663143971,
+      "calls": 2
+    },
+    "comparisons": {
+      "finalStateEqual": true,
+      "worldTimeEqual": true,
+      "rngStateEqual": true,
+      "eventSequenceEqual": true,
+      "eventIdsEqual": true,
+      "transactionResultsEqual": true,
+      "snapshotChecksumEqual": true,
+      "finalHashEqual": true
+    },
+    "note": "Jalur B adalah restore-and-continue (snapshot+rngState), bukan true event replay."
+  },
+  "characterM101": {
+    "characterSchemaVersion": 1,
+    "capabilityScalePolicy": "Nilai kemampuan tidak negatif adalah invariant schema universal (M1.0.1 §3, perilaku lama dipertahankan); capabilityScale ruleset dengan min negatif tidak valid.",
+    "rulesSource": "Satu sumber per WorldManager: constructor characterRules -> TransactionManager yang sama; registerCharacter menolak rules berbeda; manager tanpa rules mengadopsi rules dari registrasi sukses pertama.",
+    "restoreWithoutRules": "Hanya validasi struktural Character Schema; tidak mengklaim validasi khusus ruleset. Checksum hanya membuktikan integritas terhadap checksum itu sendiri.",
+    "smoke": {
+      "registeredOk": true,
+      "inState": 1,
+      "restoreWithRulesHashEqual": true,
+      "conflictRejected": true,
+      "snapshotHasRules": false,
+      "goldenHash": "32c31f71fe07a438"
+    }
+  },
+  "verifiedIn": [
+    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (179/179, dua run)",
+    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M1.0.2), dua run penuh identik (179/179)"
+  ],
+  "characterM102": {
+    "stage": "M1.0.2 — World Ruleset Adoption & Constructor Safety",
+    "constructor": "TM+characterRules berbeda kanonik -> constructor menolak. TM tanpa rules + characterRules eksplisit -> rules diinjeksi ke TM (tidak diabaikan). Invariant: manager.characterRules selalu setara kanonik transactions.characterRules.",
+    "restore": "Konsistensi diperiksa sebelum manager dibuat; effectiveRules yang sama untuk validasi snapshot dan konstruksi. Restore konflik/gagal tidak mengubah manager aktif.",
+    "adoption": "Adopsi ruleset pertama: validasi ruleset baru, SELURUH karakter lama (termasuk worldId), lalu kandidat — sebelum dispatch. Gagal = atomik tanpa event; error menyertakan characterId + path characters[<indeks>].…; karakter lama tidak diperbaiki/dihapus.",
+    "smoke": {
+      "constructorConflictRejected": true,
+      "tmNoRulesInjection": true,
+      "adoptionDragonRejected": true,
+      "adoptionErrorHasId": true,
+      "adoptionLeftRulesNull": true,
+      "restoreTmNoRulesKeepsRules": true,
+      "restoreHashEqual": true,
+      "snapshotHasRules": false,
+      "goldenHash": "32c31f71fe07a438"
+    }
+  },
+  "testSuiteVersion": "M1.0.2"
+}

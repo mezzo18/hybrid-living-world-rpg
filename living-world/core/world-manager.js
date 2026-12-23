@@ -1,0 +1,292 @@
+// World Manager / World Core client (Blueprint §4.1, §4.3):
+// memuat & menyimpan keadaan dunia, mengatur waktu, menyediakan akses baca,
+// menjaga identitas & versi entitas, memastikan tidak ada perubahan tidak valid.
+// World Core BUKAN tempat semua logika ditumpuk — ia layanan dasar untuk modul lain (§4.1).
+//
+// M0: state disimpan di memori sebagai objek JSON-safe; persistensi via repository (§6 nanti).
+import { WorldClock } from './world-clock.js';
+import { EventBus } from './event-bus.js';
+import { TransactionManager } from './transaction-manager.js';
+import { SeededRNG } from './seeded-rng.js';
+import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
+import { computeHash } from '../shared/utilities/hash.js';
+import { validateSnapshot, SNAPSHOT_KIND, SNAPSHOT_VERSION } from './state-validator.js';
+
+export { SNAPSHOT_KIND, SNAPSHOT_VERSION };
+export const ENGINE_VERSION = 'm1.0.0';
+
+function assertPositiveInt(value, label) {
+  if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + ' harus integer positif');
+}
+
+export class WorldManager {
+  /**
+   * @param {Object} [options]
+   * @param {string} [options.worldId]
+   * @param {number|string} [options.seed]
+   * @param {number} [options.rulesetVersion]
+   * @param {import('../shared/types/world.js').CalendarConfig} [options.calendar]
+   * @param {Object} [options.startTime] parsial WorldTime (field hilang memakai default epoch)
+   * @param {WorldClock} [options.clock]
+   * @param {EventBus} [options.bus]
+   * @param {TransactionManager} [options.transactionManager]
+   * @param {Object|null} [options.characterRules] ruleset karakter; harus konsisten
+   *   secara kanonik dengan ruleset transactionManager bila keduanya diberikan
+   *   (M1.0.2 §1 — lihat badan constructor).
+   */
+  constructor({ worldId = 'living-village-01', seed = 12345, rulesetVersion = 1, calendar, startTime, clock, bus, transactionManager, characterRules } = {}) {
+    if (typeof worldId !== 'string' || worldId.trim().length === 0) throw new TypeError('WorldManager: worldId harus string tidak kosong');
+    assertPositiveInt(rulesetVersion, 'rulesetVersion');
+    this.clock = clock || new WorldClock(calendar);
+    this.bus = bus || new EventBus();
+    // M1.0.2 §1 — satu sumber aturan, tanpa pengabaian diam-diam:
+    // - TM diberikan + characterRules diberikan → wajib setara kanonik; berbeda
+    //   → constructor MENOLAK (manager tidak dibuat).
+    // - TM punya rules, characterRules absen → warisi rules TM.
+    // - TM tanpa rules, characterRules diberikan → rules diberikan diinjeksi ke
+    //   TM tersebut, sehingga manager & TM berbagi sumber yang sama.
+    // - TM tidak diberikan → buat TM baru dengan characterRules.
+    // Invariant sesudah constructor: manager.characterRules selalu setara
+    // kanonik dengan manager.transactions.characterRules.
+    const tmRules = transactionManager ? (transactionManager.characterRules ?? null) : null;
+    if (transactionManager && characterRules != null && tmRules != null) {
+      let equal = false;
+      try { equal = stableStringify(characterRules) === stableStringify(tmRules); } catch { equal = false; }
+      if (!equal) throw new Error('WorldManager: characterRules tidak konsisten dengan aturan TransactionManager yang diberikan (satu sumber aturan per manager)');
+    }
+    const effectiveRules = characterRules ?? tmRules ?? null;
+    if (transactionManager) {
+      if ((transactionManager.characterRules ?? null) === null && effectiveRules !== null) {
+        transactionManager.characterRules = effectiveRules;
+      }
+      this.transactions = transactionManager;
+    } else {
+      this.transactions = new TransactionManager(this.clock, effectiveRules);
+    }
+    this.characterRules = this.transactions.characterRules ?? null;
+    this.rng = new SeededRNG(seed);
+    this._state = {
+      worldId,
+      rulesetVersion,
+      currentTime: this.clock.createTime(startTime || {}),
+      calendar: canonicalClone(this.clock.calendar),
+      locations: [],
+      characters: [],
+      resources: [],
+      factions: [],
+      activeEvents: [],
+      eventLog: [],
+      revision: 0,
+      nextEventSeq: 1,
+      seed: String(seed),
+    };
+  }
+
+  /** Salinan defensif state — pemanggil tidak bisa memutasi dunia dari luar. */
+  getState() {
+    return canonicalClone(this._state);
+  }
+
+  get state() { return this.getState(); }
+  get worldId() { return this._state.worldId; }
+  get revision() { return this._state.revision; }
+  get currentTime() { return canonicalClone(this._state.currentTime); }
+
+  /** Sidik jari kanonik state saat ini (untuk tes restore-and-continue & checksum snapshot). */
+  hash() { return computeHash(this._state); }
+  computeHash() { return computeHash(this._state); }
+
+  _nextEventId() {
+    return 'evt_' + String(this._state.nextEventSeq).padStart(6, '0');
+  }
+
+  /**
+   * Bangun event baru dengan id deterministik dari nextEventSeq.
+   * Id hanya benar-benar terpakai bila transaksi berikutnya sukses di-commit.
+   */
+  createEvent({ type, payload = {}, targetIds = [], actorId, causeType = 'SYSTEM', causeEventIds = [], timestamp, effects = [], seed } = {}) {
+    if (typeof type !== 'string' || type.length === 0) throw new TypeError('WorldManager.createEvent: type wajib berupa string');
+    const event = {
+      id: this._nextEventId(),
+      worldId: this._state.worldId,
+      type,
+      timestamp: canonicalClone(timestamp || this._state.currentTime),
+      targetIds: [...targetIds],
+      cause: { type: causeType, eventIds: [...causeEventIds] },
+      payload: canonicalClone(payload),
+      effects: canonicalClone(effects),
+    };
+    if (actorId !== undefined) event.actorId = actorId;
+    if (seed !== undefined) event.seed = String(seed);
+    return event;
+  }
+
+  /**
+   * Commit satu event lewat TransactionManager; bila sukses, terbitkan ke EventBus.
+   * @param {Object} event event lengkap (atau hasil createEvent)
+   * @param {(draft: Object, event: Object) => void} [mutator]
+   */
+  dispatch(event, mutator) {
+    // Event buatan createEvent memakai nextEventSeq: naikkan seq hanya di dalam
+    // draft transaksi agar kegagalan tidak membakar nomor (tetap deterministik).
+    const usesGeneratedId = !!(event && event.id === this._nextEventId());
+    const wrappedMutator = usesGeneratedId
+      ? (draft, ev) => { draft.nextEventSeq += 1; if (mutator) mutator(draft, ev); }
+      : mutator;
+    // Kebijakan RNG M0.1.1 (§2.4): simpan posisi RNG sebelum transaksi;
+    // gagal → pulihkan (stream berikutnya tidak bergeser); sukses → pertahankan.
+    const rngBefore = this.rng.getState();
+    const result = this.transactions.execute(this._state, event, wrappedMutator);
+    if (!result.ok) {
+      this.rng.setState(rngBefore);
+      return { ok: false, errors: result.errors, errorDetails: result.errorDetails || [], event: result.event ? canonicalClone(result.event) : null, state: this.getState() };
+    }
+    this._state = result.state;
+    this.bus.publish(result.event, this._state);
+    return { ok: true, errors: [], errorDetails: [], event: canonicalClone(result.event), state: this.getState() };
+  }
+
+  /** Seperti dispatch, tapi event+id dibuatkan otomatis. @returns hasil dispatch */
+  dispatchNew(input, mutator) {
+    return this.dispatch(this.createEvent(input), mutator);
+  }
+
+  /**
+   * Majukan waktu dunia. Satu panggilan advance = satu event TIME_ADVANCED (M0).
+   * Advance 0 menit adalah no-op sukses tanpa event & tanpa revision baru.
+   */
+  advanceMinutes(minutes, { causeType = 'SYSTEM', causeEventIds = [] } = {}) {
+    if (!Number.isInteger(minutes) || minutes < 0) throw new RangeError('WorldManager.advanceMinutes: minutes harus integer >= 0');
+    if (minutes === 0) return { ok: true, errors: [], errorDetails: [], event: null, state: this.getState() };
+    const from = canonicalClone(this._state.currentTime);
+    const to = this.clock.advance(from, minutes);
+    return this.dispatchNew(
+      {
+        type: 'TIME_ADVANCED',
+        timestamp: to,
+        causeType,
+        causeEventIds,
+        payload: { minutes, fromTime: from, toTime: canonicalClone(to) },
+        effects: [{ system: 'world-core', description: 'Waktu dunia maju ' + minutes + ' menit' }],
+      },
+      draft => { draft.currentTime = canonicalClone(to); },
+    );
+  }
+
+  advanceHours(hours, options) {
+    if (!Number.isInteger(hours) || hours < 0) throw new RangeError('WorldManager.advanceHours: hours harus integer >= 0');
+    return this.advanceMinutes(hours * this.clock.calendar.minutesPerHour, options);
+  }
+
+  advanceDays(days, options) {
+    if (!Number.isInteger(days) || days < 0) throw new RangeError('WorldManager.advanceDays: days harus integer >= 0');
+    return this.advanceMinutes(days * this.clock.minutesPerDay, options);
+  }
+
+  /** Snapshot mandiri: state + posisi stream RNG + checksum. Siap disimpan/diekspor. */
+  snapshot() {
+    const state = canonicalClone(this._state);
+    return {
+      kind: SNAPSHOT_KIND,
+      version: SNAPSHOT_VERSION,
+      schemaVersion: SNAPSHOT_VERSION,
+      engineVersion: ENGINE_VERSION,
+      worldId: this._state.worldId,
+      rulesetVersion: this._state.rulesetVersion,
+      savedAtTick: this._state.currentTime.tick,
+      state,
+      rngState: this.rng.getState(),
+      stateHash: computeHash(state),
+    };
+  }
+
+  /**
+   * Pulihkan manager dari snapshot dengan proses VALIDATE → PREPARE → COMMIT (§3.4):
+   * seluruh validasi (kind/schema/engine/worldId/ruleset/tick/invariant state/
+   * rngState/checksum) selesai SEBELUM manager baru dibuat; bila gagal, lempar
+   * Error dan state aktif pemanggil loadSnapshot tidak disentuh sama sekali.
+   * Snapshot M0.1.0 (tanpa schemaVersion/engineVersion) tetap diterima.
+   *
+   * M1.0.1 §2 (konsistensi ruleset):
+   * - Checksum snapshot HANYA membuktikan integritas data terhadap checksum itu
+   *   sendiri; ia TIDAK membuktikan karakter sesuai ruleset tertentu.
+   * - Bila options.characterRules diberikan, karakter di snapshot divalidasi
+   *   terhadap ruleset itu dan manager hasil restore memakainya sebagai sumber
+   *   aturan tunggalnya. Bila TIDAK diberikan, yang dilakukan hanyalah validasi
+   *   struktural Character Schema (kebijakan default tanpa batasan aspek) —
+   *   restore TIDAK mengklaim validasi khusus ruleset telah dilakukan, dan
+   *   manager hasil restore ber-characterRules null.
+   * - Ruleset tidak pernah ditulis ke snapshot (snapshot hanya memuat wrapper
+   *   engineVersion/schemaVersion + state + rngState + checksum).
+   * - M1.0.2: konsistensi diperiksa SEBELUM manager baru dibuat, dan
+   *   effectiveRules yang SAMA dipakai untuk validasi snapshot dan konstruksi
+   *   manager — tidak pernah memvalidasi dengan satu ruleset lalu memakai
+   *   ruleset lain. Bila TM kustom tanpa ruleset diberikan bersama
+   *   characterRules eksplisit, constructor menginjeksi ruleset itu ke TM,
+   *   sehingga manager hasil restore dan TM-nya memakai aturan yang sama.
+   *   Konflik apa pun gagal di sini, sebelum state aktif pemanggil berubah.
+   */
+  static restore(snapshot, { bus, transactionManager, characterRules } = {}) {
+    const tmRules = transactionManager && transactionManager.characterRules !== undefined ? transactionManager.characterRules : null;
+    if (characterRules != null && tmRules != null) {
+      let equal = false;
+      try { equal = stableStringify(characterRules) === stableStringify(tmRules); } catch { equal = false; }
+      if (!equal) throw new Error('WorldManager.restore: characterRules tidak konsisten dengan aturan TransactionManager yang diberikan');
+    }
+    const effectiveRules = characterRules ?? tmRules ?? null;
+    const errors = validateSnapshot(snapshot, { characterRules: effectiveRules });
+    if (errors.length > 0) {
+      throw new Error('WorldManager.restore: snapshot tidak valid — ' + errors.join('; '));
+    }
+    const state = snapshot.state;
+    const clock = new WorldClock(state.calendar);
+
+    const manager = new WorldManager({
+      worldId: state.worldId,
+      seed: state.seed ?? 1,
+      rulesetVersion: state.rulesetVersion ?? 1,
+      clock,
+      bus,
+      transactionManager,
+      characterRules: effectiveRules,
+    });
+    manager._state = canonicalClone(state);
+    if (snapshot.rngState) manager.rng = SeededRNG.fromState(snapshot.rngState);
+    return manager;
+  }
+
+  /**
+   * Restore-and-continue (M0.1.2): nama eksplisit untuk restore(snapshot) —
+   * muat state + posisi RNG dari snapshot, lalu lanjutkan simulasi dengan
+   * transaksi baru. Ini BUKAN true event replay (lihat core/event-replay.js):
+   * tidak ada event lama yang diterapkan ulang di sini.
+   */
+  static restoreAndContinue(snapshot, options) {
+    return WorldManager.restore(snapshot, options);
+  }
+
+  /**
+   * Ganti isi manager ini dengan snapshot (dipakai UI saat memuat simpanan).
+   * Semantiknya restore-and-continue (lihat restoreAndContinue), bukan replay event.
+   * M1.0.1: bila options.characterRules tidak diberikan, ruleset manager AKTIF
+   * yang dipakai (tidak diam-diam menjadi null). Ruleset opsi yang berbeda dari
+   * aturan aktif ditolak sebelum state disentuh. Restore yang gagal tidak
+   * mengubah state aktif maupun aturan aktif.
+   */
+  loadSnapshot(snapshot, options = {}) {
+    const activeRules = this.characterRules ?? null;
+    if (options.characterRules != null && activeRules != null) {
+      let equal = false;
+      try { equal = stableStringify(options.characterRules) === stableStringify(activeRules); } catch { equal = false; }
+      if (!equal) throw new Error('WorldManager.loadSnapshot: characterRules tidak konsisten dengan aturan manager yang aktif');
+    }
+    const effectiveRules = options.characterRules ?? activeRules;
+    const restored = WorldManager.restore(snapshot, { ...options, characterRules: effectiveRules });
+    this._state = restored._state;
+    this.rng = restored.rng;
+    this.clock = restored.clock;
+    this.transactions = restored.transactions;
+    this.characterRules = restored.characterRules ?? null;
+    return this;
+  }
+}

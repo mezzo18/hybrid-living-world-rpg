@@ -1,0 +1,7 @@
+$meta
+  title = Hybrid Living World RPG
+  shortTitle = Living World RPG
+  description = Engine-first living world RPG: dunia deterministik dengan World Core, event bersejarah, seeded RNG, dan NPC otonom. Dimulai dari fondasi M0.
+  tags = rpg, living world, simulasi, indonesia, deterministic
+
+kv = {import:kv-plugin}

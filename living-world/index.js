@@ -1,0 +1,33 @@
+// Barrel publik engine M0. UI dan tes mengimpor dari sini.
+export { WORLD_CONTRACT_VERSION } from './shared/types/world.js';
+export { EVENT_CONTRACT_VERSION } from './shared/types/event.js';
+export { ACTION_CONTRACT_VERSION } from './shared/types/action.js';
+export { CHARACTER_CONTRACT_VERSION } from './shared/types/character.js';
+export { CONTRACT_VERSION, SYSTEM_IDS, DATA_OWNERSHIP, canSystemMutate, ownerOf } from './shared/contracts/system-contract.js';
+export { stableStringify, canonicalClone } from './shared/utilities/stable-stringify.js';
+export { hashString53, computeHash } from './shared/utilities/hash.js';
+export { SeededRNG, hashSeed } from './core/seeded-rng.js';
+export { WorldClock, DEFAULT_CALENDAR } from './core/world-clock.js';
+export { EventBus } from './core/event-bus.js';
+export { TransactionManager } from './core/transaction-manager.js';
+export { validateWorldState, validateSnapshot } from './core/state-validator.js';
+export { WorldManager, SNAPSHOT_KIND, SNAPSHOT_VERSION, ENGINE_VERSION } from './core/world-manager.js';
+export { replayEvents, DEFAULT_REPLAY_REDUCERS, timeAdvancedReducer } from './core/event-replay.js';
+export {
+  CHARACTER_SCHEMA_VERSION,
+  SUPPORTED_CHARACTER_SCHEMA_VERSIONS,
+  CHARACTER_LIFECYCLE_STATUSES,
+  normalizeWorldRules,
+} from './character/character-schema.js';
+export {
+  CharacterValidationError,
+  validateCharacter,
+  migrateCharacter,
+} from './character/character-validator.js';
+export { createCharacter, generateCharacterId } from './character/character-factory.js';
+export { CharacterRepository } from './character/character-repository.js';
+export { registerCharacter } from './character/register-character.js';
+export { createMemoryDatabase, createKvDatabase } from './persistence/database.js';
+export { WorldRepository, InMemoryWorldRepository, KvWorldRepository } from './persistence/world-repository.js';
+export { runM0Tests, runDeterministicScenario, runIntegratedScenario } from './tests/run-tests.js';
+export { TEST_SUITE_VERSION } from './tests/run-tests.js';

@@ -1,0 +1,426 @@
+<style>
+  html { color-scheme: light dark; }
+  body { text-align: left; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; }
+  h2 { font-size: 1.15rem; margin: 0 0 10px; }
+  h3 { font-size: 1rem; margin: 16px 0 6px; }
+  .sub { opacity: .8; margin: 0 0 18px; max-width: 72ch; }
+  .panel { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 12px; padding: 14px 16px; margin: 0 0 16px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 20px; margin: 0; }
+  .stats dt { font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; opacity: .7; }
+  .stats dd { margin: 2px 0 0; font-weight: 600; word-break: break-all; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: end; margin-bottom: 10px; }
+  label.field { display: inline-flex; flex-direction: column; gap: 3px; font-size: .85rem; }
+  input[type="text"], input[type="number"] { padding: 7px 9px; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: transparent; color: inherit; min-width: 150px; }
+  textarea { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: transparent; color: inherit; font-family: ui-monospace, monospace; font-size: .8rem; }
+  button { padding: 8px 13px; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; cursor: pointer; font-weight: 600; }
+  button:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+  button:disabled { opacity: .45; cursor: wait; }
+  .status { min-height: 1.3em; margin: 8px 0 0; }
+  .status.err { color: #e5534b; }
+  .note { font-size: .88rem; opacity: .85; margin: 0 0 10px; max-width: 78ch; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  pre.json { max-height: 340px; overflow: auto; font-size: .78rem; background: color-mix(in srgb, currentColor 6%, transparent); border-radius: 8px; padding: 10px; }
+  ol.log { margin: 0; padding-left: 22px; font-family: ui-monospace, monospace; font-size: .85rem; }
+  ol.log li { margin: 2px 0; }
+  ul.tests { margin: 12px 0 0; padding-left: 20px; font-size: .9rem; }
+  ul.tests li { margin: 3px 0; }
+  ul.tests .pass { color: #2da44e; font-weight: 700; }
+  ul.tests .fail { color: #e5534b; font-weight: 700; }
+  ul.tests .suite { opacity: .65; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+  ul.tests .detail { opacity: .8; font-size: .82rem; }
+  code.hash { font-family: ui-monospace, monospace; font-size: .85em; }
+  .foot { font-size: .85rem; opacity: .75; }
+</style>
+
+<div class="wrap">
+  <h1>Hybrid Living World RPG</h1>
+  <p class="sub">
+    M0 &mdash; Technical Foundation. Dunia deterministik dengan World Core, World Clock,
+    Seeded RNG, Event Bus, dan Transaction Manager — persis blueprint Tahap 0.
+    NPC dan sistem kehidupan datang di M1 ke atas (lihat SPEC).
+  </p>
+
+  <section class="panel">
+    <h2>Status Dunia</h2>
+    <dl class="stats">
+      <div><dt>World ID</dt><dd id="worldIdStatEl">&mdash;</dd></div>
+      <div><dt>Seed</dt><dd id="seedStatEl">&mdash;</dd></div>
+      <div><dt>Waktu Dunia</dt><dd id="timeStatEl">&mdash;</dd></div>
+      <div><dt>Tick (menit)</dt><dd id="tickStatEl">&mdash;</dd></div>
+      <div><dt>Revision</dt><dd id="revisionStatEl">&mdash;</dd></div>
+      <div><dt>Jumlah Event</dt><dd id="eventCountStatEl">&mdash;</dd></div>
+      <div><dt>Hash Snapshot</dt><dd><code class="hash" id="hashStatEl">&mdash;</code></dd></div>
+      <div><dt>Penyimpanan</dt><dd id="storageStatEl">&mdash;</dd></div>
+    </dl>
+    <p class="status" id="statusEl" role="status">Memuat engine M0&hellip;</p>
+  </section>
+
+  <section class="panel">
+    <h2>Buat Dunia &amp; Majukan Waktu</h2>
+    <div class="controls">
+      <label class="field">World ID
+        <input type="text" id="worldIdInput" value="living-village-01">
+      </label>
+      <label class="field">Seed
+        <input type="number" id="seedInput" value="12345">
+      </label>
+      <button type="button" id="createWorldBtn">Buat Dunia Baru</button>
+    </div>
+    <div class="row">
+      <button type="button" id="advance60Btn">Maju 60 menit</button>
+      <button type="button" id="advanceHourBtn">Maju 1 jam</button>
+      <button type="button" id="advanceDayBtn">Maju 24 jam</button>
+      <button type="button" id="advance30Btn">Maju 30 hari</button>
+    </div>
+    <p class="note">Tes blueprint &sect;4.3: majukan tepat 60 menit &mdash; waktu harus maju 60,
+      revision naik 1, satu event TIME_ADVANCED tercatat, dan data lain tidak berubah.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Penyimpanan Snapshot</h2>
+    <p class="note">Snapshot disimpan di IndexedDB browser kamu sendiri lewat kv-plugin
+      (tidak dikirim ke server mana pun). Ekspor/impor JSON di bawah memakai kotak teks yang sama.</p>
+    <div class="row">
+      <button type="button" id="saveBtn">Simpan ke Browser</button>
+      <button type="button" id="loadBtn">Muat dari Browser</button>
+      <button type="button" id="deleteBtn">Hapus Simpanan</button>
+    </div>
+    <label class="field" style="display:block">Snapshot JSON
+      <textarea id="snapshotInputEl" rows="7" spellcheck="false" placeholder="Klik Ekspor untuk mengisi kotak ini, atau tempel snapshot JSON lalu klik Impor."></textarea>
+    </label>
+    <div class="row">
+      <button type="button" id="exportBtn">Ekspor JSON ke Kotak</button>
+      <button type="button" id="importBtn">Impor JSON dari Kotak</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Tes Otomatis M0</h2>
+    <p class="note">Clock test, world test, dan determinism test (replay: seed + urutan operasi
+      yang sama wajib menghasilkan hash yang sama persis).</p>
+    <button type="button" id="runTestsBtn">Jalankan Tes M0</button>
+    <p class="status" id="testSummaryEl"></p>
+    <ul class="tests" id="testResultsEl"></ul>
+  </section>
+
+  <section class="panel" id="m0JsonPanel" hidden>
+    <h2>Hasil Tes JSON (untuk AI lain)</h2>
+    <p class="note">Laporan mesin-terbaca: hasil semua tes + skenario deterministik standar.
+      AI dengan browser yang membuka iframe generator langsung bisa memakai parameter m0test=1
+      (parameter di URL top-level Perchance tidak diteruskan ke iframe). Pembaca web dan AI teks
+      memakai file publik pada paragraf di bawah panel ini.</p>
+    <div class="row">
+      <button type="button" id="copyTestJsonBtn">Salin JSON Hasil Tes</button>
+      <button type="button" id="copyTestLinkBtn">Salin Link Tes untuk AI</button>
+      <button type="button" id="copyScenarioBtn">Salin JSON Skenario</button>
+    </div>
+    <p class="note">Untuk pembaca web / AI teks yang tidak bisa menjalankan JavaScript di iframe:
+      laporan publik <a href="https://user.uploads.dev/file/df45908f99278f9f2fdf94197e1b1999.json" target="_blank" rel="noopener">m0-test-report.json</a>,
+      bundle sandbox <a href="https://user.uploads.dev/file/a59c22587bb02910d784c03325fcb1db.js" target="_blank" rel="noopener">m0-test-bundle.js</a>,
+      atau salinan teksnya <a href="https://user.uploads.dev/file/eb1afb48939d0929ba18c71796e16b36.txt" target="_blank" rel="noopener">m0-test-bundle.txt</a>
+      — semuanya bisa diambil langsung dari URL tersebut (M1.0.2).</p>
+    <pre class="json" id="m0TestJsonEl">&mdash;</pre>
+  </section>
+
+  <section class="panel">
+    <h2>World Inspector (M0)</h2>
+    <details open>
+      <summary>State dunia saat ini (JSON kanonik)</summary>
+      <pre class="json" id="inspectorEl">&mdash;</pre>
+    </details>
+    <h3>Event Log (terbaru di atas, maks. 20)</h3>
+    <ol class="log" id="eventLogEl"></ol>
+    <p class="foot">Acuan desain: BLUEPRINT.md &middot; Keputusan implementasi: SPEC.md &middot; Mulai dari: README.md (di folder src).</p>
+  </section>
+</div>
+
+<script type="module">
+import {
+  WorldManager,
+  WorldRepository,
+  createMemoryDatabase,
+  createKvDatabase,
+  runM0Tests,
+  runDeterministicScenario,
+  runIntegratedScenario,
+  replayEvents,
+  createCharacter,
+  validateCharacter,
+  registerCharacter,
+  CharacterRepository,
+  ENGINE_VERSION,
+} from './src/living-world/index.js';
+
+const $ = id => document.getElementById(id);
+const els = {
+  worldIdStat: $('worldIdStatEl'), seedStat: $('seedStatEl'), timeStat: $('timeStatEl'),
+  tickStat: $('tickStatEl'), revisionStat: $('revisionStatEl'), eventCountStat: $('eventCountStatEl'),
+  hashStat: $('hashStatEl'), storageStat: $('storageStatEl'), status: $('statusEl'),
+  worldIdInput: $('worldIdInput'), seedInput: $('seedInput'), snapshotInput: $('snapshotInputEl'),
+  inspector: $('inspectorEl'), eventLog: $('eventLogEl'),
+  testSummary: $('testSummaryEl'), testResults: $('testResultsEl'), runTestsBtn: $('runTestsBtn'),
+  m0JsonPanel: $('m0JsonPanel'), m0TestJson: $('m0TestJsonEl'),
+};
+
+let manager = null;
+let repo = null;
+let storageKind = 'belum siap';
+let lastTestReport = null;
+
+function setStatus(message, isError = false) {
+  els.status.textContent = message;
+  els.status.classList.toggle('err', isError);
+}
+
+function render() {
+  if (!manager) return;
+  const s = manager.getState();
+  els.worldIdStat.textContent = s.worldId;
+  els.seedStat.textContent = s.seed;
+  els.timeStat.textContent = manager.clock.format(s.currentTime);
+  els.tickStat.textContent = String(s.currentTime.tick);
+  els.revisionStat.textContent = String(s.revision);
+  els.eventCountStat.textContent = String(s.eventLog.length);
+  els.hashStat.textContent = manager.hash();
+  els.storageStat.textContent = storageKind;
+  els.inspector.textContent = JSON.stringify(s, null, 2);
+  els.eventLog.replaceChildren();
+  [...s.eventLog].slice(-20).reverse().forEach(ev => {
+    const li = document.createElement('li');
+    li.textContent = ev.id + '  •  ' + ev.type + '  •  ' + manager.clock.format(ev.timestamp) + '  •  ' + (ev.effects[0]?.description ?? '');
+    els.eventLog.appendChild(li);
+  });
+}
+
+function readSeed() {
+  const raw = els.seedInput.value.trim();
+  const n = Number(raw);
+  return raw !== '' && Number.isFinite(n) ? Math.trunc(n) : 12345;
+}
+
+function createWorldFromInputs(announce = true) {
+  const worldId = els.worldIdInput.value.trim() || 'living-village-01';
+  manager = new WorldManager({ worldId, seed: readSeed() });
+  render();
+  if (announce) setStatus('Dunia baru \"" + worldId + "\" dibuat (seed ' + manager.getState().seed + '). Belum disimpan — klik Simpan ke Browser bila mau persist.');
+  return manager;
+}
+
+async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function initStorage() {
+  for (let i = 0; i < 24; i++) {
+    const folder = globalThis.root?.kv?.livingWorldM0;
+    if (folder && typeof folder.get === 'function') {
+      repo = new WorldRepository(createKvDatabase(folder));
+      storageKind = 'IndexedDB / kv-plugin (browser ini)';
+      return;
+    }
+    await sleep(150);
+  }
+  repo = new WorldRepository(createMemoryDatabase());
+  storageKind = 'Memori sesi (fallback)';
+}
+
+async function init() {
+  await initStorage();
+  let loaded = null;
+  try { loaded = await repo.loadWorld(els.worldIdInput.value.trim() || 'living-village-01'); }
+  catch (err) { console.warn('Gagal memuat simpanan awal:', err); }
+  if (loaded) {
+    manager = loaded;
+    els.worldIdInput.value = manager.worldId;
+    els.seedInput.value = manager.getState().seed;
+    render();
+    setStatus('Simpanan dunia dimuat dari ' + storageKind + '. Hash: ' + manager.hash());
+  } else {
+    createWorldFromInputs(false);
+    setStatus('Engine M0 siap. Dunia awal living-village-01 (seed 12345) dibuat di memori — majukan waktu, simpan, lalu muat ulang halaman untuk membuktikan persistence.');
+  }
+}
+
+$('createWorldBtn').addEventListener('click', () => {
+  try { createWorldFromInputs(true); }
+  catch (err) { setStatus('Gagal membuat dunia: ' + err.message, true); }
+});
+
+function wireAdvance(id, fn, label) {
+  $(id).addEventListener('click', () => {
+    try {
+      const res = fn();
+      render();
+      if (res.ok) setStatus('Waktu maju: ' + label + '. Sekarang ' + manager.clock.format(manager.getState().currentTime) + ' (tick ' + manager.getState().currentTime.tick + ', revision ' + manager.revision + ').');
+    } catch (err) { setStatus('Gagal memajukan waktu: ' + err.message, true); }
+  });
+}
+wireAdvance('advance60Btn', () => manager.advanceMinutes(60), '60 menit');
+wireAdvance('advanceHourBtn', () => manager.advanceHours(1), '1 jam');
+wireAdvance('advanceDayBtn', () => manager.advanceHours(24), '24 jam');
+wireAdvance('advance30Btn', () => manager.advanceDays(30), '30 hari');
+
+$('saveBtn').addEventListener('click', async () => {
+  try {
+    await repo.saveWorld(manager);
+    render();
+    setStatus('Snapshot tersimpan ke ' + storageKind + '. Refresh halaman lalu klik Muat — hash harus tetap ' + manager.hash());
+  } catch (err) { setStatus('Gagal menyimpan: ' + err.message, true); }
+});
+
+$('loadBtn').addEventListener('click', async () => {
+  try {
+    const worldId = els.worldIdInput.value.trim() || manager.worldId;
+    const loaded = await repo.loadWorld(worldId);
+    if (!loaded) { setStatus('Belum ada simpanan untuk worldId "' + worldId + '". Klik Simpan dulu.', true); return; }
+    manager = loaded;
+    render();
+    setStatus('Dimuat dari ' + storageKind + ': ' + manager.clock.format(manager.getState().currentTime) + ', revision ' + manager.revision + ', hash ' + manager.hash());
+  } catch (err) { setStatus('Gagal memuat: ' + err.message, true); }
+});
+
+$('deleteBtn').addEventListener('click', async () => {
+  try {
+    await repo.deleteSnapshot(manager.worldId);
+    setStatus('Simpanan untuk "' + manager.worldId + '" dihapus dari ' + storageKind + '. Dunia di memori tidak berubah.');
+  } catch (err) { setStatus('Gagal menghapus simpanan: ' + err.message, true); }
+});
+
+$('exportBtn').addEventListener('click', () => {
+  els.snapshotInput.value = JSON.stringify(manager.snapshot(), null, 2);
+  setStatus('Snapshot JSON diekspor ke kotak teks (' + els.snapshotInput.value.length + ' karakter, termasuk checksum).');
+});
+
+$('importBtn').addEventListener('click', () => {
+  try {
+    const parsed = JSON.parse(els.snapshotInput.value);
+    manager = WorldManager.restore(parsed);
+    render();
+    setStatus('Snapshot berhasil diimpor & diverifikasi checksum: ' + manager.worldId + ', hash ' + manager.hash());
+  } catch (err) { setStatus('Impor gagal (JSON tidak valid atau checksum tidak cocok): ' + err.message, true); }
+});
+
+els.runTestsBtn.addEventListener('click', async () => {
+  els.runTestsBtn.disabled = true;
+  els.testSummary.textContent = 'Menjalankan tes M0…';
+  els.testResults.replaceChildren();
+  try {
+    const res = await runM0Tests();
+    lastTestReport = {
+      kind: 'living-world-m0-test-report',
+      engineVersion: ENGINE_VERSION,
+      ok: res.ok,
+      total: res.total,
+      passed: res.passed,
+      failed: res.failed,
+      tests: res.results,
+      scenario: runDeterministicScenario(12345),
+    };
+    els.m0JsonPanel.hidden = false;
+    els.m0TestJson.textContent = JSON.stringify(lastTestReport, null, 2);
+    els.testSummary.textContent = res.ok
+      ? 'Hasil M0: ' + res.passed + '/' + res.total + ' tes lulus. Fondasi M0 memenuhi Definition of Done.'
+      : 'Hasil M0: ' + res.passed + '/' + res.total + ' lulus, ' + res.failed + ' gagal — lihat rincian di bawah.';
+    els.testSummary.classList.toggle('err', !res.ok);
+    for (const r of res.results) {
+      const li = document.createElement('li');
+      const badge = document.createElement('span');
+      badge.className = r.pass ? 'pass' : 'fail';
+      badge.textContent = r.pass ? 'PASS ' : 'FAIL ';
+      const suite = document.createElement('span');
+      suite.className = 'suite';
+      suite.textContent = '[' + r.suite + '] ';
+      const name = document.createElement('span');
+      name.textContent = r.name;
+      li.append(badge, suite, name);
+      if (r.detail) {
+        const d = document.createElement('div');
+        d.className = 'detail';
+        d.textContent = r.detail;
+        li.appendChild(d);
+      }
+      els.testResults.appendChild(li);
+    }
+  } catch (err) {
+    els.testSummary.textContent = 'Tes gagal dijalankan: ' + err.message;
+    els.testSummary.classList.add('err');
+  } finally {
+    els.runTestsBtn.disabled = false;
+  }
+});
+
+async function copyText(text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    setStatus(label);
+  } catch (err) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); setStatus(label); }
+    catch (e2) { setStatus('Gagal menyalin otomatis — salin manual dari kotak/panel. (' + err.message + ')', true); }
+    ta.remove();
+  }
+}
+
+function currentTestLink() {
+  const name = window.generatorName || window.location.pathname.split('/').filter(Boolean).pop() || '';
+  return 'https://perchance.org/' + name + '?m0test=1';
+}
+
+$('copyTestJsonBtn').addEventListener('click', () => {
+  if (!lastTestReport) { setStatus('Belum ada hasil tes — klik Jalankan Tes M0 dulu.', true); return; }
+  copyText(JSON.stringify(lastTestReport, null, 2), 'JSON hasil tes disalin — tempelkan ke AI lain untuk diperiksa / dibandingkan.');
+});
+
+$('copyTestLinkBtn').addEventListener('click', () => {
+  copyText(currentTestLink(), 'Link tes disalin — berikan ke AI lain yang punya akses browser; halaman akan otomatis menjalankan tes dan menampilkan JSON-nya.');
+});
+
+$('copyScenarioBtn').addEventListener('click', () => {
+  copyText(JSON.stringify(runDeterministicScenario(12345), null, 2), 'JSON skenario deterministik disalin — AI lain bisa menjalankan engine yang sama dan membandingkan finalHash.');
+});
+
+window.LivingWorldM0 = {
+  WorldManager,
+  runM0Tests,
+  runDeterministicScenario,
+  runIntegratedScenario,
+  replayEvents,
+  createCharacter,
+  validateCharacter,
+  registerCharacter,
+  CharacterRepository,
+  ENGINE_VERSION,
+  getTestReport() { return lastTestReport; },
+  get manager() { return manager; },
+  get repo() { return repo; },
+  advanceMinutes(minutes) { const r = manager.advanceMinutes(minutes); render(); return r; },
+  hash() { return manager ? manager.hash() : null; },
+};
+
+const readyPromise = init().catch(err => {
+  console.error(err);
+  setStatus('Gagal memulai M0: ' + err.message, true);
+});
+window.LivingWorldM0.ready = readyPromise;
+
+// Mode tes untuk AI lain: buka generator dengan ?m0test=1 (atau #m0test=1) → tes jalan otomatis
+// dan JSON hasilnya tampil di panel "Hasil Tes JSON".
+const aiTestRequested =
+  new URLSearchParams(window.location.search).get('m0test') === '1' ||
+  window.location.hash.includes('m0test');
+if (aiTestRequested) {
+  readyPromise.then(() => { document.querySelector('#runTestsBtn')?.click(); });
+}
+// Fragment bisa berubah setelah halaman dimuat (mis. AI menavigasi iframe langsung) —
+// hashchange tidak me-reload halaman, jadi mode tes bisa dipicu kapan pun.
+window.addEventListener('hashchange', () => {
+  if (window.location.hash.includes('m0test')) {
+    document.querySelector('#runTestsBtn')?.click();
+  }
+});
+</script>
