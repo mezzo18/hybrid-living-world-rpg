@@ -4,7 +4,7 @@ Engine-first RPG dunia hidup deterministik, dibangun mengikuti **BLUEPRINT.md**
 (Blueprint Teknis Lengkap Hybrid Living World RPG v1.0). Keputusan platform dan
 scope per milestone ada di **SPEC.md** — baca SPEC dulu sebelum mengubah arsitektur.
 
-## Status: M2.1.0 — Personality Foundation ✅ (231/231 browser, bundle & Worker; golden tidak berubah)
+## Status: M2.1.0 — Personality Foundation ✅ (234/234 browser, bundle & Worker; golden tidak berubah)
 
 M1.1.1 maintenance: teks status Buat Dunia Baru diperbaiki (sebelumnya menampilkan fragmen kode mentah) dan label Advance Time diperjelas hanya memajukan waktu dunia. M2.1: personality lima trait per NPC sebagai fondasi data (detail di SPEC.md §M2.1.0 dan `living-world/character/personality.js`).
 
@@ -25,7 +25,7 @@ Sudah terimplementasi di `living-world/`:
 - `character/` — Character Schema M1.0: `character-schema.js` (kontrak + WorldRules), `character-validator.js` (satu sumber kebenaran validasi), `character-factory.js`, `character-repository.js` (adapter di atas persistence existing), `register-character.js` (integrasi transaksi). Typedef lama di `shared/types/character.js` kini arsip legacy Blueprint, bukan kontrak runtime.
 - `core/world-manager.js` — buat dunia, majukan waktu, dispatch event, snapshot/restore.
 - `persistence/` — repository snapshot di atas memori (tes, tidak durable) dan kv/IndexedDB (UI, durable dalam profil browser).
-- `tests/` — suites M0.1.2 (111 tes) + character-schema/factory/integration (41 tes) + character-rules M1.0.1 (10 tes) + character-rules-hardening M1.0.2 (17 tes) + character-simulation M1.1 (16 tes) + personality M2.1/M2.1.1 (36 tes) = 231 tes;
+- `tests/` — suites M0.1.2 (111 tes) + character-schema/factory/integration (41 tes) + character-rules M1.0.1 (10 tes) + character-rules-hardening M1.0.2 (17 tes) + character-simulation M1.1 (16 tes) + personality M2.1/M2.1.1 (39 tes) = 234 tes;
   jalankan dari UI ("Jalankan Tes M0") atau `await LivingWorldM0.runM0Tests()` di console preview.
 
 UI di `index.html`: buat dunia (seed + worldId), maju 60 menit / 1 jam / 24 jam /
@@ -64,7 +64,7 @@ asumsi simulasi ada di SPEC.md.
 Pengujian source langsung:
 `node ai/run-source-tests.mjs`
 
-Bundle M2.1 terbaru (`ai/m0-test-bundle.js`, 231 tes) dibangun dari source
+Bundle M2.1 terbaru (`ai/m0-test-bundle.js`, 234 tes) dibangun dari source
 Perchance dengan esbuild dan terverifikasi di Worker dua run identik;
 salinan source untuk review ChatGPT dipublikasikan ke GitHub sebagai salinan
 pemeriksaan (bukan sumber runtime).
@@ -92,11 +92,11 @@ hash dunia sama seperti sebelum simpan.
 Protokol lengkap ada di `AI-TEST.md`. Singkatnya: AI browser membuka
 `?m0test=1` dan membaca panel JSON; AI sandbox menjalankan satu file
 `ai/m0-test-bundle.js`; AI teks memverifikasi tempelan JSON terhadap
-`ai/m0-golden.json` (m2.1.1: 231/231 tes, skenario finalHash `32c31f71fe07a438`, tick 43650, integrasi A/B `35ed6058a4c17d20`).
+`ai/m0-golden.json` (m2.1.1: 234/234 tes, skenario finalHash `32c31f71fe07a438`, tick 43650, integrasi A/B `35ed6058a4c17d20`).
 
 Untuk pembaca web yang tidak bisa menjalankan JavaScript di iframe (parameter
 top-level `?m0test=1` terbukti tidak diteruskan ke iframe), ada jalur publik
-tanpa JS: laporan `https://user.uploads.dev/file/46c6d66de44b1bf2c5ca74f1d5bae670.json`,
-bundle `https://user.uploads.dev/file/33ea2afe042682b46d64f7c4b4cf2ba9.js`, dan salinan teksnya
-`https://user.uploads.dev/file/9eee9ae419ad312c960d9b034ff7bd39.txt`
+tanpa JS: laporan `https://user.uploads.dev/file/1630e9a19ab0960f8117b87f96f21fbb.json`,
+bundle `https://user.uploads.dev/file/c1e23bd87d9aff95cc9a44b0205bd31d.js`, dan salinan teksnya
+`https://user.uploads.dev/file/84d0ba656e949c5695973aca9d062da6.txt`
 — semuanya terverifikasi bisa di-fetch langsung (HTTP 200).

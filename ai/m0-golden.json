@@ -2,8 +2,8 @@
   "kind": "living-world-m0-golden",
   "engineVersion": "m2.1.1",
   "tests": {
-    "total": 231,
-    "passed": 231,
+    "total": 234,
+    "passed": 234,
     "ok": true,
     "categories": {
       "existing": {
@@ -67,13 +67,13 @@
         "passed": 16
       },
       "personality": {
-        "total": 36,
-        "passed": 36
+        "total": 39,
+        "passed": 39
       }
     },
     "regressionSecondRun": {
-      "total": 231,
-      "passed": 231,
+      "total": 234,
+      "passed": 234,
       "ok": true
     }
   },
@@ -183,8 +183,8 @@
     }
   },
   "verifiedIn": [
-    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (231/231) + tombol Jalankan Tes Engine di UI (231/231) + UI smoke Create/Generate/Simulate/Save/Refresh/Load",
-    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.1), dua run penuh identik (231/231)"
+    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (234/234) + tombol Jalankan Tes Engine di UI (234/234) + UI smoke Create/Generate/Simulate/Save/Refresh/Load",
+    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.1), dua run penuh identik (234/234)"
   ],
   "characterM102": {
     "stage": "M1.0.2 — World Ruleset Adoption & Constructor Safety",
@@ -227,10 +227,10 @@
     "scheduler": "Tidak berubah — personality belum memengaruhi selectAction/aksi/rate M1.1 (batasan wajib M2.1).",
     "compatibility": "ENGINE_VERSION m1.1.0 -> m2.1.0; kebijakan snapshot diperluas ke m2.*; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah.",
     "tests": {
-      "total": 231,
+      "total": 234,
       "personalitySuite": {
-        "total": 36,
-        "passed": 36,
+        "total": 39,
+        "passed": 39,
         "failed": 0
       }
     }
@@ -241,10 +241,10 @@
     "ownership": "WorldState.personalities = sumber kebenaran personality aktif M2.1; CharacterState.psychology.personality.traits = legacy M1.0 yang tidak dibaca/ditulis M2.1 dan tidak bersaing sebagai sumber kebenaran; field legacy & schema v1 tidak diubah.",
     "compatibility": "ENGINE_VERSION m2.1.0 -> m2.1.1; format snapshot tidak berubah; snapshot lama tetap dimuat (migrasi M2.1); event historis tak lengkap gagal replay eksplisit.",
     "tests": {
-      "total": 231,
+      "total": 234,
       "personalitySuite": {
-        "total": 36,
-        "passed": 36,
+        "total": 39,
+        "passed": 39,
         "failed": 0
       }
     }

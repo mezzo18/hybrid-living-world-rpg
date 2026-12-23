@@ -1,10 +1,10 @@
-HYBRID LIVING WORLD RPG — REVIEW COPY M2.1.1 (Replay Integrity Hardening)
+HYBRID LIVING WORLD RPG — REVIEW COPY M2.1.1 FINAL (Replay Integrity Hardening + 3 tes cakupan tambahan)
 Tanggal: 2026-12-23
 Sumber: proyek aktif Perchance (generator 2o1d4c4uaf), BUKAN sumber runtime.
-Engine yang diuji: m2.1.1 (TEST_SUITE_VERSION M2.1.1), 231/231 PASS di browser preview (termasuk tombol UI), bundle Worker 2 run identik, runner publik --twice goldenMatch.
+Engine yang diuji: m2.1.1 (TEST_SUITE_VERSION M2.1.1), 234/234 PASS di browser preview (termasuk tombol UI, 2 run identik), bundle Worker 2 run identik, runner publik --twice goldenMatch.
 Golden M0: 32c31f71fe07a438 (tick 43650); integrasi A/B: 35ed6058a4c17d20 — tidak berubah.
-Perubahan M2.1.1: reducer replay NPC_POPULATION_CREATED diperketat (payload lengkap wajib, bijeksi karakter/lifeState/personality, validasi trait, konsistensi count/characterIds/targetIds, atomik tanpa fallback personality). Generation/RNG/scheduler/format snapshot TIDAK berubah.
-Isi zip ini disalin byte-per-byte dari file proyek Perchance yang diuji (living-world/, ai/, perchance/index.html+main.pjs, docs/).
-Identitas versi lokal: m2111-review-copy-2026-12-23. Commit GitHub sebelumnya: 1b9c435 (M2.1).
-Artefak publik M2.1.1: bundle https://user.uploads.dev/file/33ea2afe042682b46d64f7c4b4cf2ba9.js ; report https://user.uploads.dev/file/46c6d66de44b1bf2c5ca74f1d5bae670.json ; runner https://user.uploads.dev/file/2e01f90db01400b037079ed5d700ad89.js
-Push yang disarankan: tarik dulu (git pull --rebase origin main), unzip timpa repo, git add -A, commit "fix: M2.1.1 replay integrity hardening", git push.
+M2.1.1: reducer replay NPC_POPULATION_CREATED diperketat (payload lengkap wajib, bijeksi karakter/lifeState/personality, validasi trait, konsistensi count/characterIds/targetIds, atomik tanpa fallback). Tes tambahan penutup: karakter duplikat dalam payload, life state duplikat, ID bentrok state sebelumnya (karakter/lifeState/personality).
+Generation/RNG/scheduler/format snapshot/TIDAK berubah dari M2.1.
+Isi zip = byte-per-byte file proyek Perchance yang diuji. Identitas lokal: m2111-final-review-2026-12-23. Commit GitHub sebelumnya: 1b9c435 (M2.1).
+Artefak publik: bundle https://user.uploads.dev/file/c1e23bd87d9aff95cc9a44b0205bd31d.js ; report https://user.uploads.dev/file/1630e9a19ab0960f8117b87f96f21fbb.json ; runner https://user.uploads.dev/file/03ec4e8b3ddc0aa253df82f9a38fab1d.js
+Push: git pull --rebase origin main dulu, unzip timpa repo, git add -A, commit "fix: M2.1.1 replay integrity hardening", git push. Bila konflik: checkout --theirs file konflik lalu rebase --continue.

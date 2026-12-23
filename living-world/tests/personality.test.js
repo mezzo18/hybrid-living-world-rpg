@@ -476,5 +476,74 @@ export function getPersonalityTests() {
         assert(res.firstFailure.message.includes('PAYLOAD_MISSING'), res.firstFailure.message);
       },
     },
+    {
+      name: 'M2.1.1 §replay: karakter duplikat dalam payload.characters ditolak (NPC_DUPLICATE)',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => {
+          ev.payload.characters[1] = canonicalClone(ev.payload.characters[0]);
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('NPC_DUPLICATE'), res.firstFailure.message);
+        assert(res.firstFailure.message.includes('duplikat'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: life state duplikat untuk characterId yang sama ditolak (LIFE_STATE_DUPLICATE)',
+      run() {
+        const { res, finalHash } = tamperedReplay(ev => {
+          ev.payload.lifeStates[1] = canonicalClone(ev.payload.lifeStates[0]);
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes('LIFE_STATE_DUPLICATE'), res.firstFailure.message);
+      },
+    },
+    {
+      name: 'M2.1.1 §replay: ID yang sudah dipakai state sebelumnya ditolak (benturan karakter, lifeState, personality)',
+      run() {
+        // State awal replay SUDAH berisi 5 NPC (npc_000001..npc_000005);
+        // event populasi berikutnya membawa npc_000006..npc_000008.
+        const w = manager(2468);
+        assert(generatePopulation(w, 5).ok);
+        const midSnap = w.snapshot();
+        const prior = w.getState();
+        assert(generatePopulation(w, 3, { startSequence: 6 }).ok);
+        const finalState = w.getState();
+        const goodEvents = finalState.eventLog.slice(midSnap.state.eventLog.length);
+        assertEqual(goodEvents.length, 1);
+        assertEqual(goodEvents[0].type, 'NPC_POPULATION_CREATED');
+
+        const reject = (mutator, expectedCode) => {
+          const evs = JSON.parse(JSON.stringify(goodEvents));
+          mutator(evs[0]);
+          const res = replayEvents(midSnap, evs, { expectedState: finalState });
+          assert(!res.ok, 'payload bentrok state sebelumnya harus gagal: ' + expectedCode);
+          assertEqual(res.firstFailure.code, 'REPLAY_REDUCER_FAILED');
+          assert(res.firstFailure.message.includes(expectedCode),
+            expectedCode + ' — dapat: ' + res.firstFailure.message);
+          assertEqual(res.applied, 0, 'event populasi gagal utuh, tidak ada yang teraplikasi');
+          assertEqual(res.state.characters.length, 5, 'state yang dilaporkan tetap state awal (5 NPC lama), tanpa tambahan parsial');
+          assertEqual((res.state.personalities ?? []).length, 5);
+        };
+
+        // (a) Benturan karakter: payload membawa kembali npc_000001 yang sudah ada.
+        reject(ev => {
+          ev.payload.characters[0] = canonicalClone(prior.characters[0]);
+          ev.payload.lifeStates[0].characterId = 'npc_000001';
+          ev.payload.personalities[0].characterId = 'npc_000001';
+          ev.payload.characterIds[0] = 'npc_000001';
+          ev.targetIds[0] = 'npc_000001';
+        }, 'NPC_DUPLICATE');
+
+        // (b) Benturan lifeState: characterId menunjuk NPC lama yang tidak ada di payload.
+        reject(ev => {
+          ev.payload.lifeStates[0].characterId = 'npc_000001';
+        }, 'LIFE_STATE_CHARACTER_MISMATCH');
+
+        // (c) Benturan personality: characterId menunjuk NPC lama yang tidak ada di payload.
+        reject(ev => {
+          ev.payload.personalities[0].characterId = 'npc_000001';
+        }, 'PERSONALITY_CHARACTER_MISMATCH');
+      },
+    },
   ];
 }

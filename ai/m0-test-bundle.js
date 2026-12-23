@@ -1,7 +1,7 @@
 // m0-test-bundle.js — Hybrid Living World RPG, engine M2.1.1 (M2.1.1 Replay Integrity Hardening) SATU FILE.
 // Untuk AI/runtime JS lain (Node, Deno, Bun, Worker, browser) TANPA Perchance:
 //   import { runM0Tests, runDeterministicScenario, runIntegratedScenario, replayEvents, createCharacter, validateCharacter, registerCharacter, generatePopulation, advanceLifeSimulation } from "./m0-test-bundle.js";
-//   const tests = await runM0Tests();            // harus: ok=true, 231/231
+//   const tests = await runM0Tests();            // harus: ok=true, 234/234
 //   const s = runDeterministicScenario(12345);   // harus: finalHash 32c31f71fe07a438, finalTick 43650
 //   const i = await runIntegratedScenario(12345);// harus: allEqual=true, finalHash 35ed6058a4c17d20
 // Dibangkitkan dari src/living-world/ dengan esbuild. Jangan edit manual —
@@ -6494,6 +6494,68 @@ function getPersonalityTests() {
         });
         assertReplayRejected(res, finalHash);
         assert(res.firstFailure.message.includes("PAYLOAD_MISSING"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: karakter duplikat dalam payload.characters ditolak (NPC_DUPLICATE)",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.characters[1] = canonicalClone(ev2.payload.characters[0]);
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("NPC_DUPLICATE"), res.firstFailure.message);
+        assert(res.firstFailure.message.includes("duplikat"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: life state duplikat untuk characterId yang sama ditolak (LIFE_STATE_DUPLICATE)",
+      run() {
+        const { res, finalHash } = tamperedReplay((ev2) => {
+          ev2.payload.lifeStates[1] = canonicalClone(ev2.payload.lifeStates[0]);
+        });
+        assertReplayRejected(res, finalHash);
+        assert(res.firstFailure.message.includes("LIFE_STATE_DUPLICATE"), res.firstFailure.message);
+      }
+    },
+    {
+      name: "M2.1.1 \xA7replay: ID yang sudah dipakai state sebelumnya ditolak (benturan karakter, lifeState, personality)",
+      run() {
+        const w = manager2(2468);
+        assert(generatePopulation(w, 5).ok);
+        const midSnap = w.snapshot();
+        const prior = w.getState();
+        assert(generatePopulation(w, 3, { startSequence: 6 }).ok);
+        const finalState = w.getState();
+        const goodEvents = finalState.eventLog.slice(midSnap.state.eventLog.length);
+        assertEqual(goodEvents.length, 1);
+        assertEqual(goodEvents[0].type, "NPC_POPULATION_CREATED");
+        const reject = (mutator, expectedCode) => {
+          const evs = JSON.parse(JSON.stringify(goodEvents));
+          mutator(evs[0]);
+          const res = replayEvents(midSnap, evs, { expectedState: finalState });
+          assert(!res.ok, "payload bentrok state sebelumnya harus gagal: " + expectedCode);
+          assertEqual(res.firstFailure.code, "REPLAY_REDUCER_FAILED");
+          assert(
+            res.firstFailure.message.includes(expectedCode),
+            expectedCode + " \u2014 dapat: " + res.firstFailure.message
+          );
+          assertEqual(res.applied, 0, "event populasi gagal utuh, tidak ada yang teraplikasi");
+          assertEqual(res.state.characters.length, 5, "state yang dilaporkan tetap state awal (5 NPC lama), tanpa tambahan parsial");
+          assertEqual((res.state.personalities ?? []).length, 5);
+        };
+        reject((ev2) => {
+          ev2.payload.characters[0] = canonicalClone(prior.characters[0]);
+          ev2.payload.lifeStates[0].characterId = "npc_000001";
+          ev2.payload.personalities[0].characterId = "npc_000001";
+          ev2.payload.characterIds[0] = "npc_000001";
+          ev2.targetIds[0] = "npc_000001";
+        }, "NPC_DUPLICATE");
+        reject((ev2) => {
+          ev2.payload.lifeStates[0].characterId = "npc_000001";
+        }, "LIFE_STATE_CHARACTER_MISMATCH");
+        reject((ev2) => {
+          ev2.payload.personalities[0].characterId = "npc_000001";
+        }, "PERSONALITY_CHARACTER_MISMATCH");
       }
     }
   ];
