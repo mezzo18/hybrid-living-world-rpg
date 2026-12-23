@@ -253,14 +253,43 @@ export function applyEmotionMigration(state) {
 }
 
 /**
- * Snapshot disebut "pra-emotion" bila engineVersion-nya absen (legacy M0)
- * atau dari lini sebelum m2.2.0 (m0.*, m1.*, m2.0.*, m2.1.*). Snapshot
- * m2.2+ sudah membawa kebijakan emosi M2.2 dan diterima apa adanya.
+ * Uraikan engineVersion numerik format `m<major>.<minor>.<patch>`
+ * (semua format historis proyek berbentuk ini: m0.1.0, m1.0.0, m1.1.0,
+ * m2.1.0, m2.1.1, m2.2.0). Mengembalikan {major, minor, patch} sebagai
+ * ANGKA, atau null bila format tidak valid (bukan string, komponen
+ * non-numerik, jumlah komponen selain tiga, dsb.). Perbandingan versi
+ * wajib numerik — pemeriksaan berbasis karakter/prefix salah
+ * mengklasifikasi misalnya m2.10.0 (review fix M2.2.1).
+ */
+export function parseEngineVersion(engineVersion) {
+  if (typeof engineVersion !== 'string') return null;
+  const m = /^m(\d+)\.(\d+)\.(\d+)$/.exec(engineVersion);
+  if (!m) return null;
+  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) };
+}
+
+/** Batas migrasi emosi: versi pertama yang sudah membawa kebijakan emosi M2.2. */
+export const EMOTION_MIGRATION_BOUNDARY = Object.freeze({ major: 2, minor: 2, patch: 0 });
+
+function compareEngineVersion(a, b) {
+  if (a.major !== b.major) return a.major < b.major ? -1 : 1;
+  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
+  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
+  return 0;
+}
+
+/**
+ * Snapshot disebut "pra-emotion" bila engineVersion-nya absen (legacy M0,
+ * mengikuti kebijakan legacy yang berlaku) atau secara numerik LEBIH
+ * KECIL dari m2.2.0 (m0.*, m1.*, m2.0.*, m2.1.* — termasuk m2.1.1).
+ * Versi m2.2.0 atau lebih baru dalam lini yang didukung (m2.2.0, m2.9.0,
+ * m2.10.0, m2.20.0, …) BUKAN pra-emotion. Format malformed menghasilkan
+ * false di sini (tidak dimigrasi); penolakannya adalah tugas
+ * validateSnapshot, yang berjalan sebelum jalur migrasi mana pun.
  */
 export function isPreEmotionSnapshot(engineVersion) {
   if (engineVersion === undefined || engineVersion === null) return true;
-  const v = String(engineVersion);
-  if (/^m2\.[2-9]/.test(v)) return false;
-  if (/^m[012]\./.test(v)) return true;
-  return false;
+  const parsed = parseEngineVersion(engineVersion);
+  if (!parsed) return false;
+  return compareEngineVersion(parsed, EMOTION_MIGRATION_BOUNDARY) < 0;
 }

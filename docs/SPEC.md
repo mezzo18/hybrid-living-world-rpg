@@ -433,6 +433,13 @@ atau pengaruh emosi terhadap scheduler/action selection (dilarang pada tahap ini
 - **Scheduler tidak berubah:** emosi tidak dibaca selectAction/aksi/rate M1.1; hasil
   10 NPC × 30 hari tetap 7200 tindakan, tick 43200, outcome identik baseline M2.1.1,
   dan entri emosi tetap baseline sesudah simulasi.
+- **Review fix klasifikasi versi (M2.2.1):** klasifikasi pra-emotion kini memakai
+  parsing numerik `parseEngineVersion` (`m<major>.<minor>.<patch>`) dengan batas
+  numerik m2.2.0 — regex prefix lama salah mengklasifikasi `m2.10.0`. `validateSnapshot`
+  menolak format engineVersion malformed (mis. `m2.invalid`, pesan "format tidak valid")
+  sebelum jalur migrasi mana pun; format historis sah dan penolakan lineage `m9.*`
+  ("tidak kompatibel") tidak berubah. Snapshot m2.9.0/m2.10.0/m2.20.0 ter-restore tanpa
+  migrasi emosi (hash identik). ENGINE_VERSION tetap m2.2.0.
 
 ## Milestone berikutnya (urutan blueprint §20)
 

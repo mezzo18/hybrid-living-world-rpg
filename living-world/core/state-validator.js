@@ -329,9 +329,11 @@ function validateRngState(rngState, errors) {
  * Validasi snapshot secara utuh sebelum restore (§3.4): VALIDATE → PREPARE → COMMIT.
  * Kompatibel dengan snapshot M0.1.0 yang belum memiliki schemaVersion/engineVersion
  * (field `version` lama tetap diterima; stateHash lama tetap diverifikasi).
- * Kebijakan engineVersion (Addendum M1.0 §4, diperluas M2.1): lini `m0.*`,
- * `m1.*`, dan `m2.*` yang didukung diterima; lini masa depan tak dikenal
- * (mis. `m9.*`) ditolak.
+ * Kebijakan engineVersion (Addendum M1.0 §4, diperluas M2.1, format numerik
+ * ditegakkan review fix M2.2.1): format wajib `m<major>.<minor>.<patch>`
+ * numerik; lini `m0.*`, `m1.*`, dan `m2.*` yang didukung diterima; lini masa
+ * depan tak dikenal (mis. `m9.*`) ditolak sebagai tidak kompatibel, dan
+ * format malformed (mis. `m2.invalid`) ditolak sebagai format tidak valid.
  * engineVersion ≠ metadata.schemaVersion karakter — keduanya versi terpisah.
  * @param {Object} snapshot
  * @param {Object} [options] { characterRules? } diteruskan ke validasi state
@@ -356,7 +358,13 @@ export function validateSnapshot(snapshot, options = {}) {
   }
 
   if (snapshot.engineVersion !== undefined) {
-    if (typeof snapshot.engineVersion !== 'string' || !/^m[012]\./.test(snapshot.engineVersion)) {
+    // Review fix M2.2.1: format wajib numerik m<major>.<minor>.<patch>
+    // (semua format historis proyek berbentuk ini). Format malformed
+    // (mis. m2.invalid, m2.2, angka) ditolak eksplisit di sini — tidak
+    // pernah diam-diam diperlakukan sebagai versi lama oleh jalur migrasi.
+    if (typeof snapshot.engineVersion !== 'string' || !/^m\d+\.\d+\.\d+$/.test(snapshot.engineVersion)) {
+      errors.push('snapshot.engineVersion format tidak valid: ' + String(snapshot.engineVersion) + ' (format wajib: m<major>.<minor>.<patch> numerik)');
+    } else if (!/^m[012]\./.test(snapshot.engineVersion)) {
       errors.push('snapshot.engineVersion tidak kompatibel: ' + String(snapshot.engineVersion) + ' (kebijakan: hanya lini m0.*, m1.*, dan m2.* yang didukung)');
     }
   }

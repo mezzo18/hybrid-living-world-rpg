@@ -2,8 +2,8 @@
   "kind": "living-world-m0-golden",
   "engineVersion": "m2.2.0",
   "tests": {
-    "total": 272,
-    "passed": 272,
+    "total": 277,
+    "passed": 277,
     "ok": true,
     "categories": {
       "existing": {
@@ -71,13 +71,13 @@
         "passed": 39
       },
       "emotion": {
-        "total": 38,
-        "passed": 38
+        "total": 43,
+        "passed": 43
       }
     },
     "regressionSecondRun": {
-      "total": 272,
-      "passed": 272,
+      "total": 277,
+      "passed": 277,
       "ok": true
     }
   },
@@ -187,8 +187,8 @@
     }
   },
   "verifiedIn": [
-    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (272/272 x2 identik) + tombol Jalankan Tes Engine di UI (272/272) + UI smoke Create/Generate/Simulate/Save/Refresh/Load (snapshot kv lama termigrasi: 10 emosi baseline, personality utuh)",
-    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.2.1), dua run penuh identik (272/272)"
+    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (277/277 x2 identik) + tombol Jalankan Tes Engine di UI (277/277) + UI smoke Create/Generate/Simulate/Save/Refresh/Load (snapshot kv lama termigrasi: 10 emosi baseline, personality utuh)",
+    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.2.1), dua run penuh identik (277/277)"
   ],
   "characterM102": {
     "stage": "M1.0.2 — World Ruleset Adoption & Constructor Safety",
@@ -231,7 +231,7 @@
     "scheduler": "Tidak berubah — personality belum memengaruhi selectAction/aksi/rate M1.1 (batasan wajib M2.1).",
     "compatibility": "ENGINE_VERSION m1.1.0 -> m2.1.0; kebijakan snapshot diperluas ke m2.*; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah.",
     "tests": {
-      "total": 272,
+      "total": 277,
       "personalitySuite": {
         "total": 39,
         "passed": 39,
@@ -245,7 +245,7 @@
     "ownership": "WorldState.personalities = sumber kebenaran personality aktif M2.1; CharacterState.psychology.personality.traits = legacy M1.0 yang tidak dibaca/ditulis M2.1 dan tidak bersaing sebagai sumber kebenaran; field legacy & schema v1 tidak diubah.",
     "compatibility": "ENGINE_VERSION m2.1.0 -> m2.1.1; format snapshot tidak berubah; snapshot lama tetap dimuat (migrasi M2.1); event historis tak lengkap gagal replay eksplisit.",
     "tests": {
-      "total": 272,
+      "total": 277,
       "personalitySuite": {
         "total": 39,
         "passed": 39,
@@ -264,10 +264,24 @@
     "readApi": "WorldManager.getEmotion(characterId) clone entri / baseline default untuk karakter terdaftar tanpa entri / null untuk tak dikenal; getEmotions() clone collection urutan tersimpan. Tanpa API mutasi publik.",
     "compatibility": "ENGINE_VERSION m2.1.1 -> m2.2.0; TEST_SUITE_VERSION M2.1.1 -> M2.2.0; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; scheduler M1.1 tetap 7200 aksi/30 hari untuk 10 NPC.",
     "tests": {
-      "total": 272,
+      "total": 277,
       "emotionSuite": {
-        "total": 38,
-        "passed": 38,
+        "total": 43,
+        "passed": 43,
+        "failed": 0
+      }
+    }
+  },
+  "emotionReviewFixM221": {
+    "stage": "M2.2.1 review fix — klasifikasi versi snapshot migrasi emosi (bukan milestone/schema baru)",
+    "finding": "isPreEmotionSnapshot semula memakai regex prefix /^m2.[2-9]/ sehingga m2.10.0 salah terklasifikasi pra-emotion.",
+    "fix": "parseEngineVersion numerik m<major>.<minor>.<patch>; pra-emotion iff versi < m2.2.0 secara numerik (absen = legacy pra-emotion; malformed = bukan pra-emotion di fungsi klasifikasi). validateSnapshot menolak format malformed (pesan format tidak valid) sambil mempertahankan penolakan lineage m9 sebagai tidak kompatibel. Format historis sah (m0.1.0, m1.0.0, m1.1.0, m2.0.0, m2.1.x, m2.2.0) tidak berubah.",
+    "compatibility": "ENGINE_VERSION tetap m2.2.0, TEST_SUITE_VERSION tetap M2.2.0; schema emosi/personality/scheduler/RNG/replay tidak berubah; snapshot m2.1.1 tetap termigrasi, snapshot m2.2.0+ (termasuk m2.10.0/m2.20.0) tetap tanpa migrasi.",
+    "tests": {
+      "total": 277,
+      "emotionSuite": {
+        "total": 43,
+        "passed": 43,
         "failed": 0
       }
     }

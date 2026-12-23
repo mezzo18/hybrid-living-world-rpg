@@ -48,6 +48,8 @@ export {
   createDefaultEmotions,
   applyEmotionMigration,
   isPreEmotionSnapshot,
+  parseEngineVersion,
+  EMOTION_MIGRATION_BOUNDARY,
 } from './character/emotion.js';
 export { CharacterRepository } from './character/character-repository.js';
 export { registerCharacter } from './character/register-character.js';

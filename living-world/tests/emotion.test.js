@@ -3,7 +3,7 @@
 // dan API baca. Emosi belum memengaruhi scheduler (batasan wajib §11).
 import { WorldManager } from '../core/world-manager.js';
 import { replayEvents } from '../core/event-replay.js';
-import { validateWorldState } from '../core/state-validator.js';
+import { validateWorldState, validateSnapshot } from '../core/state-validator.js';
 import { computeHash } from '../shared/utilities/hash.js';
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
 import { generatePopulation, advanceLifeSimulation } from '../character/character-simulation.js';
@@ -18,6 +18,7 @@ import {
   createDefaultEmotions,
   applyEmotionMigration,
   isPreEmotionSnapshot,
+  parseEngineVersion,
 } from '../character/emotion.js';
 import { generatePersonalityTraits } from '../character/personality.js';
 import { runDeterministicScenario } from './run-tests.js';
@@ -601,6 +602,96 @@ export function getEmotionTests() {
         const restored = WorldManager.restore(JSON.parse(JSON.stringify(w.snapshot())));
         assertEqual(restored.hash(), w.hash());
         assertNotDeepEqual(restored.getState().emotions, []);
+      },
+    },
+    {
+      name: 'M2.2.1 review-fix §klasifikasi: perbandingan versi NUMERIK terhadap batas m2.2.0 (tabel wajib review)',
+      run() {
+        const table = [
+          ['m0.1.0', true], ['m1.1.0', true], ['m2.0.0', true], ['m2.1.1', true],
+          ['m2.1.99', true], ['m2.2.0', false], ['m2.2.1', false], ['m2.9.0', false],
+          ['m2.10.0', false], ['m2.20.0', false], ['m2.10.99', false],
+        ];
+        for (const [version, expected] of table) {
+          assertEqual(isPreEmotionSnapshot(version), expected, version + ' -> pra-emotion=' + expected);
+        }
+        // Absen mengikuti kebijakan legacy yang berlaku: pra-emotion.
+        assertEqual(isPreEmotionSnapshot(undefined), true);
+        assertEqual(isPreEmotionSnapshot(null), true);
+        // Parsing numerik itu sendiri: komponen menjadi angka, bukan karakter.
+        assertDeepEqual(parseEngineVersion('m2.10.0'), { major: 2, minor: 10, patch: 0 });
+        assertDeepEqual(parseEngineVersion('m2.20.7'), { major: 2, minor: 20, patch: 7 });
+        assertDeepEqual(parseEngineVersion('m0.1.0'), { major: 0, minor: 1, patch: 0 });
+      },
+    },
+    {
+      name: 'M2.2.1 review-fix §malformed: parseEngineVersion/migrasi tidak diam-diam menerima format rusak',
+      run() {
+        for (const bad of ['m2.invalid', 'm2.2', 'm2', '2.2.0', 'v2.2.0', 'm2.2.0-beta', 'M2.2.0', 'm2..0', '', 220, {}, []]) {
+          assertEqual(parseEngineVersion(bad), null, 'parse ' + JSON.stringify(bad) + ' harus null');
+          // Malformed TIDAK diperlakukan sebagai versi lama (validator menolaknya sebelum migrasi).
+          assertEqual(isPreEmotionSnapshot(bad), false, 'malformed ' + JSON.stringify(bad) + ' bukan pra-emotion');
+        }
+        assertEqual(parseEngineVersion(undefined), null);
+        assertEqual(parseEngineVersion(null), null);
+      },
+    },
+    {
+      name: 'M2.2.1 review-fix §validateSnapshot: format malformed ditolak; historis sah & lineage m9 tetap seperti semula',
+      run() {
+        const base = (() => {
+          const w = manager(12345);
+          assert(generatePopulation(w, 2).ok);
+          return JSON.parse(JSON.stringify(w.snapshot()));
+        })();
+        const withVersion = (v) => { const s = JSON.parse(JSON.stringify(base)); s.engineVersion = v; return s; };
+        // Format historis sah (3 komponen numerik, lini didukung) diterima.
+        for (const ok of ['m0.1.0', 'm1.0.0', 'm1.1.0', 'm2.0.0', 'm2.1.0', 'm2.1.1', 'm2.2.0', 'm2.9.0', 'm2.10.0', 'm2.20.0']) {
+          const errs = validateSnapshot(withVersion(ok));
+          assert(!errs.some(e => e.includes('engineVersion')), ok + ' harus diterima: ' + errs.join('; '));
+        }
+        // Absen tetap diterima (legacy M0.1.0).
+        const noVer = JSON.parse(JSON.stringify(base));
+        delete noVer.engineVersion;
+        assert(!validateSnapshot(noVer).some(e => e.includes('engineVersion')), 'tanpa engineVersion tetap diterima');
+        // Malformed ditolak sebagai format tidak valid.
+        for (const bad of ['m2.invalid', 'm2.2', 'm2', '2.2.0', 'v2.2.0', 'm2.2.0-beta', '', 220]) {
+          const errs = validateSnapshot(withVersion(bad));
+          assert(errs.some(e => e.includes('engineVersion') && e.includes('format tidak valid')),
+            JSON.stringify(bad) + ' harus ditolak malformed: ' + errs.join('; '));
+        }
+        // Lineage masa depan tak dikenal tetap ditolak dengan pesan kompatibilitas lama.
+        const future = validateSnapshot(withVersion('m9.9.9'));
+        assert(future.some(e => e.includes('engineVersion tidak kompatibel')), 'm9.9.9 tidak kompatibel: ' + future.join('; '));
+      },
+    },
+    {
+      name: 'M2.2.1 review-fix §restore: snapshot m2.9.0/m2.10.0/m2.20.0 TIDAK memperoleh migrasi emosi (state identik)',
+      run() {
+        for (const version of ['m2.9.0', 'm2.10.0', 'm2.20.0']) {
+          const { before, legacy } = legacySnapshot(() => {}, version);
+          const restored = WorldManager.restore(legacy);
+          assertEqual(restored.hash(), legacy.stateHash, version + ': hash restore harus identik (tanpa migrasi)');
+          assertDeepEqual(restored.getState().emotions, before.emotions, version + ': emotions utuh apa adanya');
+          assertDeepEqual(restored.getState().personalities, before.personalities, version + ': personalities utuh');
+          assertDeepEqual(restored.getState().lifeStates, before.lifeStates, version + ': lifeStates utuh');
+        }
+        // Kontras: m2.1.1 tetap ter-migrasi (baseline ditambahkan) — batasnya perilaku yang benar.
+        const legacy211 = legacySnapshot(snap => { delete snap.state.emotions; }, 'm2.1.1');
+        const migrated = WorldManager.restore(legacy211.legacy);
+        assertEqual(migrated.getState().emotions.length, 10, 'm2.1.1 tetap memperoleh baseline emosi');
+      },
+    },
+    {
+      name: 'M2.2.1 review-fix §restore malformed: snapshot m2.invalid ditolak utuh, manager aktif tidak berubah',
+      run() {
+        const host = manager(4242);
+        assert(generatePopulation(host, 3).ok);
+        const hashBefore = host.hash();
+        const { legacy } = legacySnapshot(() => {}, 'm2.invalid');
+        assertThrows(() => WorldManager.restore(legacy), 'format tidak valid');
+        assertThrows(() => host.loadSnapshot(legacy), 'format tidak valid');
+        assertEqual(host.hash(), hashBefore, 'state aktif tidak berubah setelah penolakan malformed');
       },
     },
   ];
