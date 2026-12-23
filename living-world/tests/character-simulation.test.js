@@ -188,6 +188,7 @@ export function getCharacterSimulationTests() {
       run() {
         const { report, state } = runThirtyDays();
         assertEqual(report.hours, 720);
+        assertEqual(report.actionCount, 7200);
         assertEqual(report.tick, 720 * 60);
         assertEqual(report.characterCount, 10);
         assertEqual(report.activeCount, 10);
@@ -212,11 +213,14 @@ export function getCharacterSimulationTests() {
       },
     },
     {
-      name: 'M1 §simulasi 30 hari mencatat setiap jam sebagai waktu dan scheduler event',
+      name: 'M1 §simulasi 30 hari mengikat time advance dan 7.200 hasil tindakan dalam satu transaksi',
       run() {
-        const { state } = runThirtyDays();
-        assertEqual(state.eventLog.filter(x => x.type === 'TIME_ADVANCED').length, 720);
-        assertEqual(state.eventLog.filter(x => x.type === 'NPC_SCHEDULE_TICK').length, 720);
+        const { state, report } = runThirtyDays();
+        const timeEvents = state.eventLog.filter(x => x.type === 'TIME_ADVANCED');
+        assertEqual(timeEvents.length, 1);
+        assertEqual(timeEvents[0].payload.simulatedHours, 720);
+        assertEqual(timeEvents[0].payload.npcOutcomes.length, 7200);
+        assertEqual(report.eventCount, 3, 'lokasi + populasi + satu commit simulasi');
         assert(state.eventLog.every((x, i) => i === 0 || x.id !== state.eventLog[i - 1].id));
       },
     },
