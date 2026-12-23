@@ -51,6 +51,7 @@ export function createDefaultLocations(manager, locations = DEFAULT_VILLAGE_LOCA
       const known = new Set(draft.locations.map(x => x.id));
       for (const location of additions) {
         if (!location || typeof location.id !== 'string' || !location.id.trim()) throw new Error('LOCATION_INVALID: id wajib');
+        if (typeof location.name !== 'string' || !location.name.trim() || typeof location.kind !== 'string' || !location.kind.trim()) throw new Error('LOCATION_INVALID: name dan kind wajib');
         if (known.has(location.id)) throw new Error('LOCATION_DUPLICATE: ' + location.id);
         if (!Number.isInteger(location.capacity) || location.capacity < 1) throw new Error('LOCATION_INVALID: capacity');
         known.add(location.id);
@@ -98,15 +99,21 @@ export function buildGeneratedNpc(manager, sequence, options = {}) {
 
 /** Atomically create a generated population: characters and life records commit together. */
 export function generatePopulation(manager, count, options = {}) {
-  if (!Number.isInteger(count) || count < 1 || count > 1000) throw new RangeError('count harus integer 1..1000');
-  const locationResult = createDefaultLocations(manager);
+  if (!Number.isInteger(count) || count < 1 || count > 100) throw new RangeError('count harus integer 1..100 (kapasitas lokasi awal)');
+  const locations = options.locations ?? DEFAULT_VILLAGE_LOCATIONS;
+  const homeLocationId = options.homeLocationId ?? 'village-home';
+  const workLocationId = options.workLocationId ?? 'village-workshop';
+  if (!locations.some(x => x.id === homeLocationId) || !locations.some(x => x.id === workLocationId)) {
+    throw new Error('LOCATION_CONFIGURATION_INVALID: home/work location harus tersedia dalam locations');
+  }
+  const locationResult = createDefaultLocations(manager, locations);
   if (!locationResult.ok) return locationResult;
   const state = manager.getState();
   const existing = new Set(state.characters.map(characterIdOf));
   const generated = [];
   for (let i = 0; i < count; i++) {
     const sequence = (options.startSequence ?? 1) + i;
-    const item = buildGeneratedNpc(manager, sequence, options);
+    const item = buildGeneratedNpc(manager, sequence, { ...options, homeLocationId, workLocationId });
     if (existing.has(characterIdOf(item.character))) throw new Error('NPC_DUPLICATE: ' + characterIdOf(item.character));
     existing.add(characterIdOf(item.character));
     generated.push(item);
