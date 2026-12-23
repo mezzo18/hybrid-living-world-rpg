@@ -1,5 +1,5 @@
 // M0.1.1 §3.6 — Snapshot and Restore Integrity acceptance tests.
-import { WorldManager } from '../core/world-manager.js';
+import { WorldManager, ENGINE_VERSION } from '../core/world-manager.js';
 import { computeHash } from '../shared/utilities/hash.js';
 import { stableStringify } from '../shared/utilities/stable-stringify.js';
 import { assert, assertDeepEqual, assertEqual, assertThrows } from './assert.js';
@@ -18,7 +18,7 @@ export function getSnapshotIntegrityTests() {
         const snap = m.snapshot();
         assertEqual(snap.schemaVersion, 1);
         assertEqual(snap.version, 1);
-        assertEqual(snap.engineVersion, 'm1.0.0');
+        assertEqual(snap.engineVersion, ENGINE_VERSION);
         assertEqual(snap.savedAtTick, 45);
         assertEqual(typeof snap.stateHash, 'string');
         assertEqual(snap.stateHash.length, 16);

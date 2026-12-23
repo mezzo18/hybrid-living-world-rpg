@@ -37,9 +37,9 @@
 <div class="wrap">
   <h1>Hybrid Living World RPG</h1>
   <p class="sub">
-    M0 &mdash; Technical Foundation. Dunia deterministik dengan World Core, World Clock,
+    M1.1 &mdash; Character Foundation. Dunia deterministik dengan World Core, World Clock,
     Seeded RNG, Event Bus, dan Transaction Manager — persis blueprint Tahap 0.
-    NPC dan sistem kehidupan datang di M1 ke atas (lihat SPEC).
+    M1.1 menambahkan NPC deterministik, kebutuhan dasar, aktivitas, dan simulasi kehidupan 30 hari (lihat SPEC).
   </p>
 
   <section class="panel">
@@ -54,7 +54,7 @@
       <div><dt>Hash Snapshot</dt><dd><code class="hash" id="hashStatEl">&mdash;</code></dd></div>
       <div><dt>Penyimpanan</dt><dd id="storageStatEl">&mdash;</dd></div>
     </dl>
-    <p class="status" id="statusEl" role="status">Memuat engine M0&hellip;</p>
+    <p class="status" id="statusEl" role="status">Memuat engine M1.1&hellip;</p>
   </section>
 
   <section class="panel">
@@ -79,6 +79,28 @@
   </section>
 
   <section class="panel">
+    <h2>Simulasi Kehidupan NPC (M1.1)</h2>
+    <p class="note">Buat populasi NPC deterministik, lalu jalankan 30 hari dunia. Kebutuhan makan, minum, istirahat, lokasi, aktivitas, dan penuaan diproses engine — bukan narasi AI.</p>
+    <div class="controls">
+      <label class="field">Jumlah NPC
+        <input type="number" id="npcCountInput" min="1" max="100" value="10">
+      </label>
+      <button type="button" id="generateNpcsBtn">Buat Populasi NPC</button>
+      <button type="button" id="simulate30DaysBtn">Simulasikan 30 Hari</button>
+    </div>
+    <dl class="stats">
+      <div><dt>Jumlah NPC</dt><dd id="npcCountStatEl">0</dd></div>
+      <div><dt>NPC Aktif</dt><dd id="npcActiveStatEl">0</dd></div>
+      <div><dt>Jam Kerja Total</dt><dd id="npcWorkStatEl">0</dd></div>
+      <div><dt>Hasil Aksi Terakhir</dt><dd id="npcActionStatEl">—</dd></div>
+    </dl>
+    <details>
+      <summary>Detail kebutuhan dan aktivitas NPC</summary>
+      <pre class="json" id="npcLifeEl">Belum ada populasi.</pre>
+    </details>
+  </section>
+
+  <section class="panel">
     <h2>Penyimpanan Snapshot</h2>
     <p class="note">Snapshot disimpan di IndexedDB browser kamu sendiri lewat kv-plugin
       (tidak dikirim ke server mana pun). Ekspor/impor JSON di bawah memakai kotak teks yang sama.</p>
@@ -97,10 +119,10 @@
   </section>
 
   <section class="panel">
-    <h2>Tes Otomatis M0</h2>
-    <p class="note">Clock test, world test, dan determinism test (replay: seed + urutan operasi
+    <h2>Tes Otomatis Engine (M0 + M1.1)</h2>
+    <p class="note">Clock, world, karakter, simulasi NPC 30 hari, dan determinism test (replay: seed + urutan operasi
       yang sama wajib menghasilkan hash yang sama persis).</p>
-    <button type="button" id="runTestsBtn">Jalankan Tes M0</button>
+    <button type="button" id="runTestsBtn">Jalankan Tes Engine</button>
     <p class="status" id="testSummaryEl"></p>
     <ul class="tests" id="testResultsEl"></ul>
   </section>
@@ -125,7 +147,7 @@
   </section>
 
   <section class="panel">
-    <h2>World Inspector (M0)</h2>
+    <h2>World Inspector (M1.1)</h2>
     <details open>
       <summary>State dunia saat ini (JSON kanonik)</summary>
       <pre class="json" id="inspectorEl">&mdash;</pre>
@@ -151,7 +173,10 @@ import {
   registerCharacter,
   CharacterRepository,
   ENGINE_VERSION,
-} from './src/living-world/index.js';
+  TEST_SUITE_VERSION,
+  generatePopulation,
+  advanceLifeSimulation,
+} from '../living-world/index.js';
 
 const $ = id => document.getElementById(id);
 const els = {
@@ -192,6 +217,28 @@ function render() {
     li.textContent = ev.id + '  •  ' + ev.type + '  •  ' + manager.clock.format(ev.timestamp) + '  •  ' + (ev.effects[0]?.description ?? '');
     els.eventLog.appendChild(li);
   });
+  const lives = s.lifeStates ?? [];
+  els.npcCountStat.textContent = String(s.characters.length);
+  els.npcActiveStat.textContent = String(lives.filter(x => x.status === 'active').length);
+  els.npcWorkStat.textContent = String(lives.reduce((sum, x) => sum + x.workHours, 0));
+  const latestAdvance = [...s.eventLog].reverse().find(x => x.type === 'TIME_ADVANCED' && Array.isArray(x.payload.npcOutcomes));
+  els.npcActionStat.textContent = latestAdvance ? String(latestAdvance.payload.npcOutcomes.length) + ' tindakan' : '—';
+  const characters = new Map(s.characters.map(x => [x.identity.id, x]));
+  els.npcLife.textContent = lives.length
+    ? JSON.stringify(lives.map(x => ({
+        id: x.characterId,
+        name: characters.get(x.characterId)?.identity.name ?? '(unknown)',
+        ageTicks: characters.get(x.characterId)?.biological.ageTicks ?? null,
+        needs: x.needs,
+        inventory: x.inventory,
+        health: x.health,
+        locationId: x.locationId,
+        activity: x.activity.id,
+        workHours: x.workHours,
+        status: x.status,
+      })), null, 2)
+    : 'Belum ada populasi NPC.';
+
 }
 
 function readSeed() {
@@ -237,9 +284,29 @@ async function init() {
     setStatus('Simpanan dunia dimuat dari ' + storageKind + '. Hash: ' + manager.hash());
   } else {
     createWorldFromInputs(false);
-    setStatus('Engine M0 siap. Dunia awal living-village-01 (seed 12345) dibuat di memori — majukan waktu, simpan, lalu muat ulang halaman untuk membuktikan persistence.');
+    setStatus('Engine M1.1 siap. Dunia awal living-village-01 (seed 12345) dibuat di memori — majukan waktu, simpan, lalu muat ulang halaman untuk membuktikan persistence.');
   }
 }
+
+$('generateNpcsBtn').addEventListener('click', () => {
+  try {
+    const raw = Number($('npcCountInput').value);
+    const count = Number.isInteger(raw) ? Math.max(1, Math.min(100, raw)) : 10;
+    const result = generatePopulation(manager, count);
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    render();
+    setStatus('Berhasil membuat ' + count + ' NPC secara deterministik. Seed dunia: ' + manager.getState().seed + '.');
+  } catch (err) { setStatus('Gagal membuat populasi: ' + err.message, true); }
+});
+
+$('simulate30DaysBtn').addEventListener('click', () => {
+  try {
+    const result = advanceLifeSimulation(manager, 30 * 24);
+    render();
+    setStatus('Simulasi 30 hari selesai: ' + result.activeCount + '/' + result.characterCount +
+      ' NPC aktif, ' + result.actionCount + ' tindakan tercatat, tick ' + result.tick + ', hash ' + result.worldHash + '.');
+  } catch (err) { setStatus('Simulasi NPC gagal: ' + err.message, true); }
+});
 
 $('createWorldBtn').addEventListener('click', () => {
   try { createWorldFromInputs(true); }
@@ -302,13 +369,14 @@ $('importBtn').addEventListener('click', () => {
 
 els.runTestsBtn.addEventListener('click', async () => {
   els.runTestsBtn.disabled = true;
-  els.testSummary.textContent = 'Menjalankan tes M0…';
+  els.testSummary.textContent = 'Menjalankan tes M0 + M1.1…';
   els.testResults.replaceChildren();
   try {
     const res = await runM0Tests();
     lastTestReport = {
-      kind: 'living-world-m0-test-report',
+      kind: 'living-world-engine-test-report',
       engineVersion: ENGINE_VERSION,
+      testSuiteVersion: TEST_SUITE_VERSION,
       ok: res.ok,
       total: res.total,
       passed: res.passed,
@@ -319,8 +387,8 @@ els.runTestsBtn.addEventListener('click', async () => {
     els.m0JsonPanel.hidden = false;
     els.m0TestJson.textContent = JSON.stringify(lastTestReport, null, 2);
     els.testSummary.textContent = res.ok
-      ? 'Hasil M0: ' + res.passed + '/' + res.total + ' tes lulus. Fondasi M0 memenuhi Definition of Done.'
-      : 'Hasil M0: ' + res.passed + '/' + res.total + ' lulus, ' + res.failed + ' gagal — lihat rincian di bawah.';
+      ? 'Hasil Engine: ' + res.passed + '/' + res.total + ' tes lulus.'
+      : 'Hasil Engine: ' + res.passed + '/' + res.total + ' lulus, ' + res.failed + ' gagal — lihat rincian di bawah.';
     els.testSummary.classList.toggle('err', !res.ok);
     for (const r of res.results) {
       const li = document.createElement('li');
@@ -372,7 +440,7 @@ function currentTestLink() {
 }
 
 $('copyTestJsonBtn').addEventListener('click', () => {
-  if (!lastTestReport) { setStatus('Belum ada hasil tes — klik Jalankan Tes M0 dulu.', true); return; }
+  if (!lastTestReport) { setStatus('Belum ada hasil tes — klik Jalankan Tes Engine dulu.', true); return; }
   copyText(JSON.stringify(lastTestReport, null, 2), 'JSON hasil tes disalin — tempelkan ke AI lain untuk diperiksa / dibandingkan.');
 });
 
@@ -395,6 +463,9 @@ window.LivingWorldM0 = {
   registerCharacter,
   CharacterRepository,
   ENGINE_VERSION,
+  TEST_SUITE_VERSION,
+  generatePopulation,
+  advanceLifeSimulation,
   getTestReport() { return lastTestReport; },
   get manager() { return manager; },
   get repo() { return repo; },
@@ -404,9 +475,10 @@ window.LivingWorldM0 = {
 
 const readyPromise = init().catch(err => {
   console.error(err);
-  setStatus('Gagal memulai M0: ' + err.message, true);
+  setStatus('Gagal memulai engine: ' + err.message, true);
 });
 window.LivingWorldM0.ready = readyPromise;
+window.LivingWorldEngine = window.LivingWorldM0;
 
 // Mode tes untuk AI lain: buka generator dengan ?m0test=1 (atau #m0test=1) → tes jalan otomatis
 // dan JSON hasilnya tampil di panel "Hasil Tes JSON".

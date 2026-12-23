@@ -31,3 +31,17 @@ export { createMemoryDatabase, createKvDatabase } from './persistence/database.j
 export { WorldRepository, InMemoryWorldRepository, KvWorldRepository } from './persistence/world-repository.js';
 export { runM0Tests, runDeterministicScenario, runIntegratedScenario } from './tests/run-tests.js';
 export { TEST_SUITE_VERSION } from './tests/run-tests.js';
+
+export {
+  LIFE_NEED_IDS,
+  LIFE_ACTION_IDS,
+  DEFAULT_VILLAGE_LOCATIONS,
+  ActionRegistry,
+  createInitialLifeState,
+  createDefaultLocations,
+  buildGeneratedNpc,
+  generatePopulation,
+  createDefaultActionRegistry,
+  tickCharacterScheduler,
+  advanceLifeSimulation,
+} from './character/character-simulation.js';

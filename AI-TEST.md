@@ -8,6 +8,27 @@ Fakta kunci: engine di `living-world/` adalah ES modules murni tanpa dependensi
 Perchance/DOM/browser. Satu-satunya kode yang menyentuh Perchance adalah UI
 (`index.html`, kv-plugin) — tes dan skenario tidak membutuhkannya.
 
+## Status source saat ini — M1.1.0
+
+Engine source terbaru adalah `m1.1.0`, test suite `M1.1.0`, dan saat ini
+mencakup 195 tes (179 regresi M0/M1.0 + 16 tes Character Foundation).
+Jalur yang menguji source aktual, bukan bundle historis:
+
+```bash
+node ai/run-source-tests.mjs
+```
+
+Perintah tersebut mengimpor modul langsung dari `living-world/`, menjalankan
+seluruh suite dua kali, membandingkan hasilnya, dan memverifikasi skenario
+golden M0 tetap menghasilkan hash `32c31f71fe07a438` pada tick `43650`.
+Workflow GitHub Actions juga membangun `ai/m1-test-bundle.js` dari source
+dengan esbuild, mengujinya dua kali, dan menyimpan bundle + report sebagai
+artifact. Pada push branch, bundle yang berubah dikomit otomatis.
+
+**Penting:** URL publik dan bundle `m0-test-bundle.js` pada bagian berikut
+adalah artefak historis M1.0.2 (179 tes), bukan representasi source M1.1.0.
+Gunakan workflow dan `ai/m1-test-bundle.js` untuk memeriksa implementasi M1.1.
+
 ## Jalur Publik — web reader / AI teks (tanpa menjalankan JavaScript)
 
 Dua file ini ter-host di URL publik yang bisa di-fetch langsung oleh pembaca

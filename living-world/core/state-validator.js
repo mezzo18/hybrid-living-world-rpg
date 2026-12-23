@@ -104,6 +104,55 @@ function checkCharacters(entries, errors, state, characterRules) {
 }
 
 /**
+ * M1 Character Foundation: dynamic life state is separate from the closed M1.0
+ * identity/schema contract. It is optional for old snapshots and strictly
+ * validated whenever present.
+ */
+function checkLifeStates(entries, state, errors) {
+  if (!Array.isArray(entries)) {
+    errors.push('state.lifeStates harus berupa array bila tersedia');
+    return;
+  }
+  const characterIds = new Set((Array.isArray(state.characters) ? state.characters : [])
+    .map(x => x && x.identity && x.identity.id).filter(x => typeof x === 'string'));
+  const locationIds = new Set((Array.isArray(state.locations) ? state.locations : [])
+    .map(x => x && x.id).filter(x => typeof x === 'string'));
+  const seen = new Set();
+  const needIds = ['hunger', 'thirst', 'fatigue'];
+  entries.forEach((life, i) => {
+    const p = 'state.lifeStates[' + i + ']';
+    if (!isPlainObject(life)) { errors.push(p + ' harus berupa objek'); return; }
+    if (typeof life.characterId !== 'string' || !characterIds.has(life.characterId)) {
+      errors.push(p + '.characterId harus merujuk karakter yang terdaftar');
+    } else if (seen.has(life.characterId)) {
+      errors.push(p + '.characterId duplikat: ' + life.characterId);
+    } else seen.add(life.characterId);
+    if (!isPlainObject(life.needs)) errors.push(p + '.needs harus berupa objek');
+    else for (const id of needIds) {
+      const value = life.needs[id];
+      if (!Number.isFinite(value) || value < 0 || value > 100) errors.push(p + '.needs.' + id + ' harus finite dalam rentang 0..100');
+    }
+    if (!isPlainObject(life.inventory)) errors.push(p + '.inventory harus berupa objek');
+    else for (const key of ['foodUnits', 'waterUnits']) {
+      if (!Number.isInteger(life.inventory[key]) || life.inventory[key] < 0) errors.push(p + '.inventory.' + key + ' harus integer >= 0');
+    }
+    if (!Number.isFinite(life.health) || life.health < 0 || life.health > 100) errors.push(p + '.health harus finite dalam rentang 0..100');
+    if (!['active', 'deceased'].includes(life.status)) errors.push(p + '.status harus active atau deceased');
+    for (const key of ['locationId', 'homeLocationId', 'workLocationId']) {
+      if (typeof life[key] !== 'string' || !locationIds.has(life[key])) errors.push(p + '.' + key + ' harus merujuk lokasi yang tersedia');
+    }
+    if (typeof life.jobId !== 'string' || !life.jobId) errors.push(p + '.jobId harus string tidak kosong');
+    if (!isPlainObject(life.activity) || !['IDLE', 'EAT', 'DRINK', 'SLEEP', 'WORK', 'REST'].includes(life.activity.id)
+      || !Number.isInteger(life.activity.startedTick) || life.activity.startedTick < 0
+      || !Number.isInteger(life.activity.lastTick) || life.activity.lastTick < life.activity.startedTick) {
+      errors.push(p + '.activity tidak valid');
+    }
+    if (!Number.isInteger(life.workHours) || life.workHours < 0) errors.push(p + '.workHours harus integer >= 0');
+    if (!Number.isInteger(life.lastUpdatedTick) || life.lastUpdatedTick < 0) errors.push(p + '.lastUpdatedTick harus integer >= 0');
+  });
+}
+
+/**
  * Validasi invariant WorldState secara utuh (§2.2).
  * Field tambahan di luar daftar wajib diizinkan (kompatibilitas ke depan),
  * tetapi seluruh nilai tetap harus finite, JSON-safe, dan tidak melingkar.
@@ -162,6 +211,7 @@ export function validateWorldState(state, clock = null, options = {}) {
   }
   if (Array.isArray(state.locations)) checkIdList(state.locations, 'locations', errors);
   if (Array.isArray(state.characters)) checkCharacters(state.characters, errors, state, options.characterRules);
+  if (state.lifeStates !== undefined) checkLifeStates(state.lifeStates, state, errors);
   for (const field of ['resources', 'factions', 'activeEvents']) {
     if (Array.isArray(state[field])) {
       state[field].forEach((entry, i) => {

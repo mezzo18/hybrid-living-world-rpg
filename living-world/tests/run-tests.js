@@ -17,6 +17,7 @@ import { getCharacterFactoryTests } from './character-factory.test.js';
 import { getCharacterIntegrationTests } from './character-integration.test.js';
 import { getCharacterRulesTests } from './character-rules.test.js';
 import { getCharacterRulesHardeningTests } from './character-rules-hardening.test.js';
+import { getCharacterSimulationTests } from './character-simulation.test.js';
 import { WorldManager, ENGINE_VERSION } from '../core/world-manager.js';
 
 export { runIntegratedScenario } from './integration-scenario.js';
@@ -26,7 +27,7 @@ export { runIntegratedScenario } from './integration-scenario.js';
  * runner independen melaporkan testSuiteVersion dari kode aktual yang dijalankan,
  * bukan dari konstanta yang disalin. Stage engine tetap ENGINE_VERSION m1.0.0.
  */
-export const TEST_SUITE_VERSION = 'M1.0.2';
+export const TEST_SUITE_VERSION = 'M1.1.0';
 
 const SUITES = [
   ['clock', getClockTests],
@@ -45,6 +46,7 @@ const SUITES = [
   ['character-integration', getCharacterIntegrationTests],
   ['character-rules', getCharacterRulesTests],
   ['character-rules-hardening', getCharacterRulesHardeningTests],
+  ['character-simulation', getCharacterSimulationTests],
 ];
 
 export async function runM0Tests() {
