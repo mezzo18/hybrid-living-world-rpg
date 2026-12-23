@@ -27,7 +27,7 @@ export { runIntegratedScenario } from './integration-scenario.js';
  * runner independen melaporkan testSuiteVersion dari kode aktual yang dijalankan,
  * bukan dari konstanta yang disalin. Stage engine tetap ENGINE_VERSION m1.0.0.
  */
-export const TEST_SUITE_VERSION = 'M1.0.2';
+export const TEST_SUITE_VERSION = 'M1.1.0';
 
 const SUITES = [
   ['clock', getClockTests],
