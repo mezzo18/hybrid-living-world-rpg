@@ -1,5 +1,6 @@
 // M0.1.1 §5 — Integrated Deterministic Testing acceptance tests.
 import { runIntegratedScenario } from './integration-scenario.js';
+import { ENGINE_VERSION } from '../core/world-manager.js';
 import { assert, assertDeepEqual, assertEqual } from './assert.js';
 
 export function getIntegrationTests() {
@@ -8,7 +9,7 @@ export function getIntegrationTests() {
       name: 'skenario integrasi: jalur terus vs restore-and-continue berakhir identik di semua komponen',
       async run() {
         const s = await runIntegratedScenario(12345);
-        assertEqual(s.engineVersion, 'm1.0.0');
+        assertEqual(s.engineVersion, ENGINE_VERSION);
         assert(s.allEqual, 'semua komponen harus sama; firstDifference=' + String(s.firstDifference) + ' comparisons=' + JSON.stringify(s.comparisons));
         assertEqual(s.firstDifference, null);
         assertEqual(s.a.finalHash, s.b.finalHash);
