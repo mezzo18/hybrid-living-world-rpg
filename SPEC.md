@@ -246,6 +246,52 @@ Fondasi data karakter saja — tanpa autonomy/needs/emosi dinamis/dialog/simulas
   golden M0 tetap `32c31f71fe07a438` / integrasi `35ed6058a4c17d20`.
   Tanpa refactor besar, tanpa perubahan kontrak Character Schema v1.
 
+## M1.1.0 — Character Foundation / Basic Life Simulation (sedang dikerjakan)
+
+Tujuan mengikuti Blueprint §5 dan §20: NPC dapat dibuat secara deterministik dan
+menjalankan rutinitas dasar selama simulasi dunia tanpa pemain. Ini belum M2
+Psychology/Memory dan belum M3 Cognition/Autonomy.
+
+Keputusan implementasi:
+- Kontrak identitas CharacterState M1.0 tetap tertutup dan tidak dicampur dengan
+  data simulasi yang berubah setiap jam. Data dinamis disimpan sebagai ekstensi
+  WorldState.lifeStates, satu record per characterId; snapshot lama yang belum
+  memiliki field ini tetap valid.
+- Generator memakai SeededRNG.fork('m1-npc-' + sequence). Nama, umur, jenis
+  kelamin, tinggi, dan massa berasal dari seed + nomor urut; stream RNG utama
+  tidak bergeser hanya karena NPC dibuat.
+- Populasi dibuat atomik: karakter dan life state didaftarkan dalam satu event
+  NPC_POPULATION_CREATED. Lokasi dasar (village-home, village-workshop)
+  dibuat melalui transaksi tersendiri.
+- Kebutuhan tahap awal: hunger, thirst, fatigue (skala 0–100; makin tinggi =
+  makin mendesak). Laju awal adalah parameter simulasi untuk dikalibrasi, bukan
+  klaim angka fisiologi universal.
+- Persediaan makanan dan air terbatas. EAT/DRINK hanya memulihkan kebutuhan bila
+  unit persediaan tersedia. SLEEP dan REST memulihkan fatigue; WORK memerlukan
+  job dan lokasi kerja valid.
+- Scheduler berjalan per jam dunia. Setiap jam menghasilkan TIME_ADVANCED dan
+  NPC_SCHEDULE_TICK; perubahan semua NPC pada tick scheduler dikomit sebagai
+  satu transaksi. Event scheduler menyimpan outcome tindakan aktual.
+- Action Registry hanya menjalankan handler mutasi draft; WorldManager tetap
+  menjadi pemilik commit, validasi, dan event publication. Tidak ada AI atau
+  Math.random() dalam simulasi.
+
+Batas scope yang disengaja:
+- Belum ada pathfinding/perjalanan, jadwal kompleks, produksi upah, ekonomi,
+  inventori umum, relasi sosial dinamis, penyakit, psikologi, memori, goal
+  planning, maupun LLM. WORK adalah aktivitas dasar dan belum menciptakan uang
+  atau barang. Lokasi berubah langsung sebagai abstraksi tahap awal.
+- Angka kebutuhan, persediaan awal, dan prioritas scheduler adalah baseline
+  teknis yang perlu diuji/kalibrasi; bukan model biologis realistis final.
+
+Acceptance target:
+- Generator deterministik dan tidak menggeser RNG global.
+- 10 NPC berhasil hidup selama 30 hari dunia (720 jam), dengan state valid,
+  kebutuhan terikat pada 0..100, kegiatan dan jam kerja berjalan.
+- Dua simulasi seed sama menghasilkan hash/event log sama; seed berbeda
+  menghasilkan dunia berbeda.
+- Seluruh tes M0/M1 sebelumnya tetap lulus, plus tes source-native M1.1.0.
+
 ## Milestone berikutnya (urutan blueprint §20)
 
 - M1 Character Foundation: skema+generator NPC berbasis seed, biology, needs dasar,
