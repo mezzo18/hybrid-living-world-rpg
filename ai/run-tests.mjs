@@ -17,7 +17,7 @@
 //   node run-tests.mjs [bundleUrl|bundlePath] [--twice] [--seed=12345]
 // Contoh:
 //   node run-tests.mjs
-//   node run-tests.mjs https://user.uploads.dev/file/7dcb527f406798d18e69cd5160bc030b.js
+//   node run-tests.mjs https://user.uploads.dev/file/26a3c681a627726669e2800e57bec926.js
 //   node run-tests.mjs ./m0-test-bundle.js --twice
 //
 // Exit code (Node): 0 bila ok, 1 bila ada tes gagal / bundle tidak dapat dimuat.
@@ -35,7 +35,7 @@
 // Field tambahan: kind, source, seed, ok, goldenMatch (null bila seed != 12345),
 // secondRun (bila --twice: ringkasan run kedua + identical berbanding run pertama).
 
-export const DEFAULT_BUNDLE_URL = 'https://user.uploads.dev/file/7dcb527f406798d18e69cd5160bc030b.js';
+export const DEFAULT_BUNDLE_URL = 'https://user.uploads.dev/file/26a3c681a627726669e2800e57bec926.js';
 
 function detectRuntime() {
   if (typeof process !== 'undefined' && process.versions && process.versions.node) {

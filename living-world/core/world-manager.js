@@ -22,7 +22,7 @@ import {
 } from '../character/emotion.js';
 
 export { SNAPSHOT_KIND, SNAPSHOT_VERSION };
-export const ENGINE_VERSION = 'm2.2.0';
+export const ENGINE_VERSION = 'm2.2.2';
 
 function assertPositiveInt(value, label) {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + ' harus integer positif');

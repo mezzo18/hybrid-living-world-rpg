@@ -1,21 +1,21 @@
-HYBRID LIVING WORLD RPG — REVIEW COPY untuk M2.2.1 REVIEW FIX (klasifikasi versi snapshot emosi)
-Engine m2.2.0 / Test suite M2.2.0 (versi TIDAK berubah; fix di dalam rilis m2.2.0 yang sama).
+HYBRID LIVING WORLD RPG — REVIEW COPY untuk M2.2.2 Emotion Dynamics Foundation
+Engine m2.2.2 / Test suite M2.2.2 (di atas M2.2.1 terverifikasi GitHub 7ce94d2).
 
-Temuan yang diperbaiki:
-- isPreEmotionSnapshot semula memakai regex prefix /^m2\.[2-9]/ sehingga m2.10.0 salah menjadi pra-emotion.
-- Kini parseEngineVersion numerik m<major>.<minor>.<patch>; pra-emotion iff versi < m2.2.0 secara numerik; absen = legacy pra-emotion; malformed = bukan pra-emotion pada fungsi klasifikasi.
-- validateSnapshot menolak format engineVersion malformed (mis. m2.invalid) dengan pesan "format tidak valid" SEBELUM jalur migrasi; lineage tak dikenal (m9.9.9) tetap "tidak kompatibel"; format historis sah tidak berubah.
+Isi perubahan M2.2.2:
+- Baru: living-world/character/emotion-simulation.js (stimulus + decay murni bersama service & reducer) dan tests/emotion-simulation.test.js (27 tes).
+- event-replay.js: reducer EMOTION_STIMULUS_APPLIED & EMOTION_DECAY_APPLIED di DEFAULT_REPLAY_REDUCERS (validasi penuh sebelum draft disentuh; target/timestamp/targetTick wajib cocok; event decay no-op ditolak).
+- world-manager ENGINE_VERSION m2.2.2; run-tests TEST_SUITE_VERSION M2.2.2; barrel exports baru.
+- Schema entri emosi & snapshot TIDAK berubah (tanpa migrasi baru). Scheduler TIDAK disentuh.
 
-Verifikasi (dijalankan): browser 277/277 x2 identik + UI; Worker bundle 277/277 x2 identik; runner publik --twice goldenMatch.
-Golden 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 tidak berubah. Scheduler tetap 7200 aksi/30 hari.
-Snapshot m2.10.0/m2.20.0 terbukti ter-restore tanpa migrasi (hash identik); m2.1.1 tetap termigrasi; m2.invalid ditolak utuh.
+Verifikasi (semua dijalankan): browser 304/304 x2 identik + UI; Worker bundle x2 identik; runner publik --twice goldenMatch.
+Golden 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 tidak berubah. 277 tes lama tetap lulus. Scheduler 7200 aksi identik dgn/tanpa stimulus.
 
-Artefak publik review-fix:
-- bundle : https://user.uploads.dev/file/7dcb527f406798d18e69cd5160bc030b.js
-- txt    : https://user.uploads.dev/file/146b43a68f07583a6f9498c3c9dbc580.txt
-- report : https://user.uploads.dev/file/1039120c1875c79b35bcf58f82d6409c.json
-- runner : https://user.uploads.dev/file/ef3ccdf27682676291c49266b9a64dc5.js
+Artefak publik M2.2.2:
+- bundle : https://user.uploads.dev/file/26a3c681a627726669e2800e57bec926.js
+- txt    : https://user.uploads.dev/file/b50d6442bc0651ee46875c5d1048b789.txt
+- report : https://user.uploads.dev/file/b3760f8f35df8825bdcd7030119b585b.json
+- runner : https://user.uploads.dev/file/b43a2e0fba9b0e0e14ef956f4ef7f9aa.js
 
-Catatan: HEAD GitHub saat zip dibuat = d3692ae (commit CI refresh bundle M1.1 di atas 8ff3184).
-Unzip zip ini menimpa file source dgn versi review-fix; commit yang disarankan: "fix: M2.2.1 numeric snapshot version classification".
-Batas: tanpa perubahan schema emosi/personality/scheduler/RNG/replay. Berhenti — jangan lanjut M2.2.2 tanpa review.
+Commit disarankan: "feat: M2.2.2 Emotion Dynamics Foundation".
+Catatan: HEAD main GitHub saat zip dibuat 4c14832 (CI setelah 7ce94d2). pull --rebase dulu; konflik file -> versi zip (--theirs saat rebase).
+Batas: emosi belum memengaruhi scheduler/selectAction; tanpa AI. Berhenti menunggu review ChatGPT.

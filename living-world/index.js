@@ -12,7 +12,7 @@ export { EventBus } from './core/event-bus.js';
 export { TransactionManager } from './core/transaction-manager.js';
 export { validateWorldState, validateSnapshot } from './core/state-validator.js';
 export { WorldManager, SNAPSHOT_KIND, SNAPSHOT_VERSION, ENGINE_VERSION } from './core/world-manager.js';
-export { replayEvents, DEFAULT_REPLAY_REDUCERS, timeAdvancedReducer, locationsCreatedReducer, npcPopulationCreatedReducer } from './core/event-replay.js';
+export { replayEvents, DEFAULT_REPLAY_REDUCERS, timeAdvancedReducer, locationsCreatedReducer, npcPopulationCreatedReducer, emotionStimulusAppliedReducer, emotionDecayAppliedReducer } from './core/event-replay.js';
 export {
   CHARACTER_SCHEMA_VERSION,
   SUPPORTED_CHARACTER_SCHEMA_VERSIONS,
@@ -51,6 +51,18 @@ export {
   parseEngineVersion,
   EMOTION_MIGRATION_BOUNDARY,
 } from './character/emotion.js';
+export {
+  EMOTION_BASELINE_VALENCE,
+  EMOTION_BASELINE_AROUSAL,
+  EMOTION_DECAY_POINTS_PER_WORLD_HOUR,
+  EMOTION_STIMULUS_DELTA_MIN,
+  EMOTION_STIMULUS_DELTA_MAX,
+  clampEmotionValue,
+  computeDecayedEmotion,
+  computeStimulusEmotion,
+  applyEmotionStimulus,
+  advanceEmotionDecay,
+} from './character/emotion-simulation.js';
 export { CharacterRepository } from './character/character-repository.js';
 export { registerCharacter } from './character/register-character.js';
 export { createMemoryDatabase, createKvDatabase } from './persistence/database.js';

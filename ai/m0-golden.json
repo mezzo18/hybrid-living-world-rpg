@@ -1,9 +1,9 @@
 {
   "kind": "living-world-m0-golden",
-  "engineVersion": "m2.2.0",
+  "engineVersion": "m2.2.2",
   "tests": {
-    "total": 277,
-    "passed": 277,
+    "total": 304,
+    "passed": 304,
     "ok": true,
     "categories": {
       "existing": {
@@ -73,11 +73,15 @@
       "emotion": {
         "total": 43,
         "passed": 43
+      },
+      "emotionSimulation": {
+        "total": 27,
+        "passed": 27
       }
     },
     "regressionSecondRun": {
-      "total": 277,
-      "passed": 277,
+      "total": 304,
+      "passed": 304,
       "ok": true
     }
   },
@@ -187,8 +191,8 @@
     }
   },
   "verifiedIn": [
-    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (277/277 x2 identik) + tombol Jalankan Tes Engine di UI (277/277) + UI smoke Create/Generate/Simulate/Save/Refresh/Load (snapshot kv lama termigrasi: 10 emosi baseline, personality utuh)",
-    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.2.1), dua run penuh identik (277/277)"
+    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (304/304 x2 identik) + tombol Jalankan Tes Engine di UI (304/304) + UI smoke Create/Generate/Simulate/Save/Refresh/Load (snapshot kv lama termigrasi: 10 emosi baseline, personality utuh)",
+    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.2.1), dua run penuh identik (304/304)"
   ],
   "characterM102": {
     "stage": "M1.0.2 — World Ruleset Adoption & Constructor Safety",
@@ -207,7 +211,7 @@
       "goldenHash": "32c31f71fe07a438"
     }
   },
-  "testSuiteVersion": "M2.2.0",
+  "testSuiteVersion": "M2.2.2",
   "characterM110": {
     "stage": "M1.1.0 — Character Foundation / Basic Life Simulation (integrasi dari GitHub mezzo18/hybrid-living-world-rpg commit 9781e2f)",
     "simulation": "character-simulation.js: generator NPC deterministik per-sequence (RNG induk tidak bergeser), lokasi awal, ActionRegistry EAT/DRINK/SLEEP/WORK/REST, scheduler kebutuhan, advanceLifeSimulation; life state di state.lifeStates (opsional) divalidasi state-validator; replay TIME_ADVANCED menerapkan payload.lifeStatesAfter bila ada.",
@@ -231,7 +235,7 @@
     "scheduler": "Tidak berubah — personality belum memengaruhi selectAction/aksi/rate M1.1 (batasan wajib M2.1).",
     "compatibility": "ENGINE_VERSION m1.1.0 -> m2.1.0; kebijakan snapshot diperluas ke m2.*; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah.",
     "tests": {
-      "total": 277,
+      "total": 304,
       "personalitySuite": {
         "total": 39,
         "passed": 39,
@@ -245,7 +249,7 @@
     "ownership": "WorldState.personalities = sumber kebenaran personality aktif M2.1; CharacterState.psychology.personality.traits = legacy M1.0 yang tidak dibaca/ditulis M2.1 dan tidak bersaing sebagai sumber kebenaran; field legacy & schema v1 tidak diubah.",
     "compatibility": "ENGINE_VERSION m2.1.0 -> m2.1.1; format snapshot tidak berubah; snapshot lama tetap dimuat (migrasi M2.1); event historis tak lengkap gagal replay eksplisit.",
     "tests": {
-      "total": 277,
+      "total": 304,
       "personalitySuite": {
         "total": 39,
         "passed": 39,
@@ -264,7 +268,7 @@
     "readApi": "WorldManager.getEmotion(characterId) clone entri / baseline default untuk karakter terdaftar tanpa entri / null untuk tak dikenal; getEmotions() clone collection urutan tersimpan. Tanpa API mutasi publik.",
     "compatibility": "ENGINE_VERSION m2.1.1 -> m2.2.0; TEST_SUITE_VERSION M2.1.1 -> M2.2.0; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; scheduler M1.1 tetap 7200 aksi/30 hari untuk 10 NPC.",
     "tests": {
-      "total": 277,
+      "total": 304,
       "emotionSuite": {
         "total": 43,
         "passed": 43,
@@ -278,10 +282,25 @@
     "fix": "parseEngineVersion numerik m<major>.<minor>.<patch>; pra-emotion iff versi < m2.2.0 secara numerik (absen = legacy pra-emotion; malformed = bukan pra-emotion di fungsi klasifikasi). validateSnapshot menolak format malformed (pesan format tidak valid) sambil mempertahankan penolakan lineage m9 sebagai tidak kompatibel. Format historis sah (m0.1.0, m1.0.0, m1.1.0, m2.0.0, m2.1.x, m2.2.0) tidak berubah.",
     "compatibility": "ENGINE_VERSION tetap m2.2.0, TEST_SUITE_VERSION tetap M2.2.0; schema emosi/personality/scheduler/RNG/replay tidak berubah; snapshot m2.1.1 tetap termigrasi, snapshot m2.2.0+ (termasuk m2.10.0/m2.20.0) tetap tanpa migrasi.",
     "tests": {
-      "total": 277,
+      "total": 304,
       "emotionSuite": {
         "total": 43,
         "passed": 43,
+        "failed": 0
+      }
+    }
+  },
+  "emotionDynamicsM222": {
+    "stage": "M2.2.2 — Emotion Dynamics Foundation (stimulus terstruktur + decay tick; tanpa pengaruh scheduler, tanpa AI)",
+    "stimulus": "applyEmotionStimulus(manager, {characterId, stimulusType(label), valenceDelta, arousalDelta integer -100..100, sourceEventId?, sourceCharacterId?}) — delta eksplisit dari caller (tanpa mapping label->efek otomatis); decay tertunda diterapkan dulu, lalu delta, clamp 0..100, tick=sekarang, lastStimulusType=label. Event EMOTION_STIMULUS_APPLIED: targetIds=[characterId], sourceEventId dicatat di cause.eventIds, payload tanpa sourceEventId.",
+    "decay": "advanceEmotionDecay(manager): 1 poin per jam dunia penuh (manager.clock.calendar.minutesPerHour) menuju valence 50 / arousal 20, tanpa melewati baseline; tick maju sebesar jam penuh yang diproses (ke target bila sudah baseline); lastStimulusType tetap; hanya entri tersimpan diproses; tanpa perubahan = tanpa event/revision/hash baru.",
+    "replay": "Reducer EMOTION_STIMULUS_APPLIED & EMOTION_DECAY_APPLIED memakai helper murni yang sama dengan service; validasi penuh sebelum draft disentuh (target/timestamp/payload); event decay no-op ditolak saat replay; event historis M0..M2.2.1 tidak rusak.",
+    "compatibility": "ENGINE_VERSION m2.2.0 -> m2.2.2; TEST_SUITE_VERSION M2.2.0 -> M2.2.2; schema snapshot tetap versi 1 & struktur entri emosi tidak berubah (tanpa migrasi baru); snapshot m2.2.0 & m2.2.2 termuat apa adanya bila emotions hadir; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; scheduler 7200 aksi/30 hari untuk 10 NPC tidak berubah oleh emosi.",
+    "tests": {
+      "total": 304,
+      "emotionSimulationSuite": {
+        "total": 27,
+        "passed": 27,
         "failed": 0
       }
     }

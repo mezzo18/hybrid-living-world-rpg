@@ -24,6 +24,11 @@ import { TransactionManager } from './transaction-manager.js';
 import { validateSnapshot, validateWorldState } from './state-validator.js';
 import { validatePersonalityEntry } from '../character/personality.js';
 import { validateEmotionEntry } from '../character/emotion.js';
+import {
+  EMOTION_STIMULUS_PAYLOAD_FIELDS,
+  applyEmotionStimulusToDraft,
+  computeDecayedEmotion,
+} from '../character/emotion-simulation.js';
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { computeHash } from '../shared/utilities/hash.js';
 
@@ -98,6 +103,8 @@ export const DEFAULT_REPLAY_REDUCERS = Object.freeze({
   TIME_ADVANCED: timeAdvancedReducer,
   LOCATIONS_CREATED: locationsCreatedReducer,
   NPC_POPULATION_CREATED: npcPopulationCreatedReducer,
+  EMOTION_STIMULUS_APPLIED: emotionStimulusAppliedReducer,
+  EMOTION_DECAY_APPLIED: emotionDecayAppliedReducer,
 });
 
 /**
@@ -283,6 +290,106 @@ export function npcPopulationCreatedReducer(draft, event) {
   for (const life of lifeStates) draft.lifeStates.push(canonicalClone(life));
   for (const entry of personalities) draft.personalities.push(canonicalClone(entry));
   if (hasEmotions) for (const entry of emotions) draft.emotions.push(canonicalClone(entry));
+}
+
+/**
+ * M2.2.2 replay EMOTION_STIMULUS_APPLIED — seluruh payload divalidasi
+ * SEBELUM draft diubah (atomik), lalu hasil dihitung memakai helper murni
+ * yang sama dengan service (decay tertunda -> delta -> clamp). Ketentuan:
+ * targetIds tepat [characterId]; karakter & sourceCharacterId (bila ada)
+ * harus terdaftar pada draft; delta integer -100..100; timestamp event
+ * harus sama dengan waktu dunia draft saat reducer dijalankan (tidak ada
+ * stimulus masa lalu/masa depan). sourceEventId dicatat di
+ * event.cause.eventIds oleh service (kontrak TM), bukan di payload.
+ */
+export function emotionStimulusAppliedReducer(draft, event, ctx) {
+  const clock = ctx && ctx.clock;
+  const payload = event.payload;
+  const fail = (code, message) => { throw new Error(code + ': ' + message); };
+  if (!clock || typeof clock.tickOf !== 'function') fail('EMOTION_CLOCK_MISSING', 'reducer emosi membutuhkan clock ruleset');
+  if (!isObject(payload)) fail('EMOTION_STIMULUS_PAYLOAD_INVALID', 'payload EMOTION_STIMULUS_APPLIED wajib objek');
+  for (const key of Object.keys(payload)) {
+    if (!EMOTION_STIMULUS_PAYLOAD_FIELDS.includes(key)) {
+      fail('EMOTION_STIMULUS_PAYLOAD_INVALID', 'field payload tidak dikenal: ' + key + ' (field diizinkan: ' + EMOTION_STIMULUS_PAYLOAD_FIELDS.join(', ') + ')');
+    }
+  }
+  const { characterId, stimulusType, valenceDelta, arousalDelta, sourceCharacterId } = payload;
+  if (typeof characterId !== 'string' || characterId.trim().length === 0) {
+    fail('EMOTION_STIMULUS_PAYLOAD_INVALID', 'payload.characterId wajib string tidak kosong');
+  }
+  if (typeof stimulusType !== 'string' || stimulusType.trim().length === 0) {
+    fail('EMOTION_STIMULUS_PAYLOAD_INVALID', 'payload.stimulusType wajib string tidak kosong');
+  }
+  for (const [field, value] of [['valenceDelta', valenceDelta], ['arousalDelta', arousalDelta]]) {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < -100 || value > 100) {
+      fail('EMOTION_DELTA_INVALID', 'payload.' + field + ' harus integer -100..100 (diterima: ' + String(value) + ')');
+    }
+  }
+  if (sourceCharacterId !== undefined && (typeof sourceCharacterId !== 'string' || sourceCharacterId.trim().length === 0)) {
+    fail('EMOTION_STIMULUS_PAYLOAD_INVALID', 'payload.sourceCharacterId bila tersedia harus string tidak kosong');
+  }
+  const charSet = new Set(draft.characters.map(x => x && x.identity && x.identity.id).filter(x => typeof x === 'string'));
+  if (!charSet.has(characterId)) fail('EMOTION_CHARACTER_NOT_FOUND', 'karakter tidak terdaftar pada draft: ' + characterId);
+  if (sourceCharacterId !== undefined && !charSet.has(sourceCharacterId)) {
+    fail('EMOTION_SOURCE_CHARACTER_NOT_FOUND', 'sourceCharacterId tidak merujuk karakter terdaftar pada draft: ' + sourceCharacterId);
+  }
+  if (!Array.isArray(event.targetIds) || event.targetIds.length !== 1 || event.targetIds[0] !== characterId) {
+    fail('EMOTION_TARGET_MISMATCH', 'event.targetIds harus tepat [characterId]');
+  }
+  const targetTick = clock.tickOf(draft.currentTime);
+  if (!clock.isValidTime(event.timestamp) || clock.tickOf(event.timestamp) !== targetTick) {
+    fail('EMOTION_TIMESTAMP_MISMATCH', 'timestamp event harus sama dengan waktu dunia draft saat reducer dijalankan (tick ' + targetTick + ')');
+  }
+  const existingEmotions = Array.isArray(draft.emotions) ? draft.emotions : [];
+  const existingIndex = existingEmotions.findIndex(x => x && x.characterId === characterId);
+  if (existingIndex >= 0) {
+    const res = validateEmotionEntry(existingEmotions[existingIndex], 'emotions[' + existingIndex + ']');
+    if (!res.valid) fail('EMOTION_ENTRY_INVALID', 'entri emosi tersimpan tidak valid pada ' + res.errors[0].path);
+  }
+  applyEmotionStimulusToDraft(draft, payload, targetTick, clock.calendar.minutesPerHour);
+}
+
+/**
+ * M2.2.2 replay EMOTION_DECAY_APPLIED — targetTick wajib sama dengan tick
+ * dunia draft; reducer menjalankan decay deterministik yang sama dengan
+ * service atas entri yang SUDAH ada (tidak pernah menciptakan entri baru).
+ * Event yang tidak akan mengubah apa pun ditolak (EMOTION_DECAY_NOOP):
+ * service tidak pernah menerbitkan event no-op, jadi replay jujur gagal
+ * pada payload semacam itu alih-alih pura-pura berhasil.
+ */
+export function emotionDecayAppliedReducer(draft, event, ctx) {
+  const clock = ctx && ctx.clock;
+  const payload = event.payload;
+  const fail = (code, message) => { throw new Error(code + ': ' + message); };
+  if (!clock || typeof clock.tickOf !== 'function') fail('EMOTION_CLOCK_MISSING', 'reducer emosi membutuhkan clock ruleset');
+  if (!isObject(payload)) fail('EMOTION_DECAY_PAYLOAD_INVALID', 'payload EMOTION_DECAY_APPLIED wajib objek {targetTick}');
+  for (const key of Object.keys(payload)) {
+    if (key !== 'targetTick') fail('EMOTION_DECAY_PAYLOAD_INVALID', 'field payload tidak dikenal: ' + key);
+  }
+  const { targetTick } = payload;
+  if (!Number.isInteger(targetTick) || targetTick < 0) {
+    fail('EMOTION_DECAY_PAYLOAD_INVALID', 'payload.targetTick harus integer >= 0');
+  }
+  const currentTick = clock.tickOf(draft.currentTime);
+  if (targetTick !== currentTick) {
+    fail('EMOTION_DECAY_TICK_MISMATCH', 'payload.targetTick (' + targetTick + ') harus sama dengan tick dunia draft (' + currentTick + ')');
+  }
+  if (!clock.isValidTime(event.timestamp) || clock.tickOf(event.timestamp) !== targetTick) {
+    fail('EMOTION_TIMESTAMP_MISMATCH', 'timestamp event harus sama dengan targetTick');
+  }
+  const minutesPerHour = clock.calendar.minutesPerHour;
+  const existing = Array.isArray(draft.emotions) ? draft.emotions : [];
+  // Fase validasi/hitung: tentukan hasil tiap entri SEBELUM draft diubah.
+  const planned = existing.map((entry, i) => {
+    const res = validateEmotionEntry(entry, 'emotions[' + i + ']');
+    if (!res.valid) fail('EMOTION_ENTRY_INVALID', 'entri emosi tersimpan tidak valid pada ' + res.errors[0].path);
+    return computeDecayedEmotion(entry, targetTick, minutesPerHour);
+  });
+  const anyChange = planned.some((entry, i) => entry.valence !== existing[i].valence
+    || entry.arousal !== existing[i].arousal || entry.lastUpdatedTick !== existing[i].lastUpdatedTick);
+  if (!anyChange) fail('EMOTION_DECAY_NOOP', 'event decay tidak mengubah entri mana pun; event no-op tidak boleh diterbitkan');
+  // Fase terapkan.
+  draft.emotions = planned;
 }
 
 const STATE_KEY_ORDER = ['worldId', 'rulesetVersion', 'currentTime', 'calendar', 'locations', 'characters', 'resources', 'factions', 'activeEvents', 'eventLog', 'revision', 'nextEventSeq', 'seed'];

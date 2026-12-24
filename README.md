@@ -4,9 +4,9 @@ Engine-first RPG dunia hidup deterministik, dibangun mengikuti **BLUEPRINT.md**
 (Blueprint Teknis Lengkap Hybrid Living World RPG v1.0). Keputusan platform dan
 scope per milestone ada di **SPEC.md** — baca SPEC dulu sebelum mengubah arsitektur.
 
-## Status: M2.2.1 — Emotion Data Foundation + review fix klasifikasi versi ✅ (277/277 browser x2, bundle Worker x2, runner publik --twice; golden tidak berubah)
+## Status: M2.2.2 — Emotion Dynamics Foundation ✅ (304/304 browser x2, bundle Worker x2, runner publik --twice; golden tidak berubah; emosi belum memengaruhi scheduler)
 
-M2.2.1: emosi per NPC sebagai fondasi data terpisah (detail di SPEC.md §M2.2.1 dan `living-world/character/emotion.js`). M2.1: personality lima trait per NPC (SPEC.md §M2.1.0, `living-world/character/personality.js`). M1.1.1 maintenance: teks status Buat Dunia Baru diperbaiki dan label Advance Time diperjelas.
+M2.2.2: dinamika emosi — stimulus terstruktur + decay deterministik (SPEC.md §M2.2.2, `living-world/character/emotion-simulation.js`). M2.2.1: emosi per NPC sebagai fondasi data terpisah (SPEC.md §M2.2.1, `living-world/character/emotion.js`). M2.1: personality lima trait per NPC (SPEC.md §M2.1.0, `living-world/character/personality.js`). M1.1.1 maintenance: teks status Buat Dunia Baru diperbaiki dan label Advance Time diperjelas.
 
 ## Status sebelumnya: M1.1.0 — Character Foundation / Basic Life Simulation ✅ terintegrasi ke Perchance (195/195 browser & Worker; panel preview NPC terverifikasi)
 
@@ -25,7 +25,7 @@ Sudah terimplementasi di `living-world/`:
 - `character/` — Character Schema M1.0: `character-schema.js` (kontrak + WorldRules), `character-validator.js` (satu sumber kebenaran validasi), `character-factory.js`, `character-repository.js` (adapter di atas persistence existing), `register-character.js` (integrasi transaksi). Typedef lama di `shared/types/character.js` kini arsip legacy Blueprint, bukan kontrak runtime.
 - `core/world-manager.js` — buat dunia, majukan waktu, dispatch event, snapshot/restore.
 - `persistence/` — repository snapshot di atas memori (tes, tidak durable) dan kv/IndexedDB (UI, durable dalam profil browser).
-- `tests/` — suites M0.1.2 (111 tes) + character-schema/factory/integration (41 tes) + character-rules M1.0.1 (10 tes) + character-rules-hardening M1.0.2 (17 tes) + character-simulation M1.1 (16 tes) + personality M2.1/M2.1.1 (39 tes) + emotion M2.2.1 (43 tes, termasuk 5 review-fix versi) = 277 tes;
+- `tests/` — suites M0.1.2 (111 tes) + character-schema/factory/integration (41 tes) + character-rules M1.0.1 (10 tes) + character-rules-hardening M1.0.2 (17 tes) + character-simulation M1.1 (16 tes) + personality M2.1/M2.1.1 (39 tes) + emotion M2.2.1 (43 tes) + emotion-simulation M2.2.2 (27 tes) = 304 tes;
   jalankan dari UI ("Jalankan Tes M0") atau `await LivingWorldM0.runM0Tests()` di console preview.
 
 UI di `index.html`: buat dunia (seed + worldId), maju 60 menit / 1 jam / 24 jam /
@@ -73,10 +73,18 @@ asumsi simulasi ada di SPEC.md.
 
 - Review fix klasifikasi versi (M2.2.1): batas migrasi emosi dibandingkan secara NUMERIK terhadap m2.2.0 (`parseEngineVersion`) — m2.10.0/m2.20.0 bukan lagi pra-emotion; `validateSnapshot` menolak format engineVersion malformed (mis. `m2.invalid`). Versi engine tetap m2.2.0; schema emosi/personality/scheduler/RNG/replay tidak berubah.
 
+
+### M2.2.2 — Emotion Dynamics Foundation
+
+- Stimulus: `applyEmotionStimulus(manager, {characterId, stimulusType, valenceDelta, arousalDelta, sourceEventId?, sourceCharacterId?})` — delta integer eksplisit dari caller (label stimulus tidak pernah dipetakan otomatis ke efek), decay tertunda diterapkan dulu, clamp 0..100, lewat transaksi `EMOTION_STIMULUS_APPLIED` (targetIds tepat satu; sourceEventId di `cause.eventIds`).
+- Decay: `advanceEmotionDecay(manager)` — 1 poin per jam dunia penuh (`clock.calendar.minutesPerHour`) menuju valence 50 / arousal 20 tanpa melewati baseline; hanya entri tersimpan; tanpa perubahan = tanpa event. Tidak ada perubahan struktur entri emosi.
+- Replay: kedua reducer memakai helper murni yang sama dengan service (validasi penuh sebelum draft disentuh); event historis tetap kompatibel. Snapshot tetap schema versi 1.
+- Emosi BELUM memengaruhi scheduler/selectAction (batasan M2.2.2).
+
 Pengujian source langsung:
 `node ai/run-source-tests.mjs`
 
-Bundle M2.2.1 terbaru (`ai/m0-test-bundle.js`, 277 tes) dibangun dari source
+Bundle M2.2.2 terbaru (`ai/m0-test-bundle.js`, 304 tes) dibangun dari source
 Perchance dengan esbuild dan terverifikasi di Worker dua run identik;
 salinan source untuk review ChatGPT dipublikasikan ke GitHub sebagai salinan
 pemeriksaan (bukan sumber runtime).
@@ -104,11 +112,11 @@ hash dunia sama seperti sebelum simpan.
 Protokol lengkap ada di `AI-TEST.md`. Singkatnya: AI browser membuka
 `?m0test=1` dan membaca panel JSON; AI sandbox menjalankan satu file
 `ai/m0-test-bundle.js`; AI teks memverifikasi tempelan JSON terhadap
-`ai/m0-golden.json` (m2.2.0: 277/277 tes, skenario finalHash `32c31f71fe07a438`, tick 43650, integrasi A/B `35ed6058a4c17d20`).
+`ai/m0-golden.json` (m2.2.2: 304/304 tes, skenario finalHash `32c31f71fe07a438`, tick 43650, integrasi A/B `35ed6058a4c17d20`).
 
 Untuk pembaca web yang tidak bisa menjalankan JavaScript di iframe (parameter
 top-level `?m0test=1` terbukti tidak diteruskan ke iframe), ada jalur publik
-tanpa JS: laporan `https://user.uploads.dev/file/1039120c1875c79b35bcf58f82d6409c.json`,
-bundle `https://user.uploads.dev/file/7dcb527f406798d18e69cd5160bc030b.js`, dan salinan teksnya
-`https://user.uploads.dev/file/146b43a68f07583a6f9498c3c9dbc580.txt`
+tanpa JS: laporan `https://user.uploads.dev/file/b3760f8f35df8825bdcd7030119b585b.json`,
+bundle `https://user.uploads.dev/file/26a3c681a627726669e2800e57bec926.js`, dan salinan teksnya
+`https://user.uploads.dev/file/b50d6442bc0651ee46875c5d1048b789.txt`
 — semuanya terverifikasi bisa di-fetch langsung (HTTP 200).
