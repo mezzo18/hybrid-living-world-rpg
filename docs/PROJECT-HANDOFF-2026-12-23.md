@@ -144,3 +144,12 @@ Code review:
 **Acceptance decision:** M2.2.2 is accepted for Emotion Dynamics Foundation only. This does not mean emotion affects NPC action selection, cognition, or scheduler; those remain future work.
 
 Changelog: `docs/changelog/M2.2.2-ACCEPTANCE.md` on `docs/project-documentation`. The documentation branch and PR #2 remain separate from `main` until deliberately merged.
+
+
+## 11. Next milestone design — M2.2.3 Emotion Replay Compatibility
+
+**Status: designed by ChatGPT; not implemented.** M2.2.2 has been accepted. SPEC M2.2.1 explicitly deferred full emotion replay compatibility to M2.2.3. The design is recorded at `docs/specs/M2.2.3-EMOTION-REPLAY-COMPATIBILITY.md` on `docs/project-documentation`.
+
+Core decision: preserve `replayEvents()` as raw, historically faithful event replay (no invented emotion records), and add a separate `replayEventsWithEmotionMigration()` API. The new API runs raw replay first, then applies the existing `applyEmotionMigration()` only when the initial snapshot version is pre-emotion according to `isPreEmotionSnapshot()`. It returns both `historicalReplayHash` (before migration) and `finalHash` (after migration), plus explicit migration metadata. m2.2.0+ snapshots are not silently migrated. Snapshot schema and event history remain unchanged.
+
+This is the next implementation task. ChatGPT owns this design and its acceptance criteria; Perchance only implements it, tests it, and reports/commits the result. Memory Foundation is deferred until this explicitly promised replay-compatibility gap is closed.
