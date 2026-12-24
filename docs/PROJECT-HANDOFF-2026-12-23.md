@@ -111,3 +111,36 @@ GitHub Actions menjalankan Node.js 22.24.0 dan menghasilkan 277/277 tes lulus pa
 
 ---
 Snapshot diperbarui setelah review M2.2.1 pada 2026-12-24. Perbarui lagi berdasarkan bukti baru; jangan menganggap status ini selalu terbaru.
+
+
+## 10. Status update — M2.2.2 Emotion Dynamics Foundation (2026-12-24)
+
+**Status: accepted for the defined M2.2.2 scope.** The implementation is on `main` at:
+- `8a065505b2a8781325ccdac6993f7a4d7c02381b` — `feat: M2.2.2 Emotion Dynamics Foundation`.
+- `a5ee4272d6b9b118cb4994eb6231dec16247d3e0` — CI-generated bundle refresh (`build: refresh M1.1 source bundle [skip ci]`).
+
+Implemented scope:
+- `living-world/character/emotion-simulation.js`: explicit-delta stimulus, delayed decay before stimulus, clamping, and deterministic world-tick decay using `clock.calendar.minutesPerHour`.
+- `living-world/core/event-replay.js`: `EMOTION_STIMULUS_APPLIED` and `EMOTION_DECAY_APPLIED` reducers; strict payload/target/timestamp/tick validation; no-op decay events rejected.
+- `living-world/tests/emotion-simulation.test.js`: 27 new tests; total suite is 304.
+- Engine/test suite versions are `m2.2.2` / `M2.2.2`; emotion-entry schema and snapshot schema version 1 are unchanged.
+- Scheduler, action selection, Character Schema, and RNG behavior remain outside this milestone's mutation scope.
+
+Independent CI evidence:
+- Workflow [51503382416](https://github.com/mezzo18/hybrid-living-world-rpg/actions/runs/51503382416), commit `8a065505b2a8781325ccdac6993f7a4d7c02381b`, completed successfully with three successful jobs.
+- Runtime: Node.js `22.24.0`.
+- Source engine: 304/304, zero failures, run twice identically; golden `32c31f71fe07a438`, final tick `43650`.
+- Published bundle: 304/304 on both runs, `goldenMatch=true`, second run identical.
+- CI-generated bundle: 304/304 on both runs, `goldenMatch=true`, second run identical.
+- CI generated the bundle from `living-world/index.js` using esbuild and pushed the resulting bundle refresh commit. This independently covers the Node execution that Perchance's original report marked NOT RUN locally.
+
+Additional Perchance-reported evidence (not independently reproduced in ChatGPT's environment): browser preview 304/304 twice and UI button 304/304; Worker bundle twice; integration A/B hash `35ed6058a4c17d20`; scheduler 7,200 outcomes unchanged with/without stimulus; m2.2.0 snapshot restore hash `99f42130875cc5d6`.
+
+Code review:
+- Reviewed the M2.2.2 implementation module, both replay reducers, tests, SPEC, and commit diff.
+- No blocking defect found within the defined milestone scope. Shared pure calculations are used by service/replay; stimulus input is closed and explicit; decay preserves fractional-hour remainder until baseline; state mutation occurs through the official transaction path; historical replay and snapshot compatibility are tested.
+- Follow-up hardening candidate: current emotion-entry validation checks `lastUpdatedTick >= 0` but does not cross-check it against `WorldState.currentTime.tick`. Public M2.2.2 APIs do not create future timestamps, so this is not a blocker for the present scope; consider a separate temporal-consistency validation task if snapshots or internal callers need that invariant.
+
+**Acceptance decision:** M2.2.2 is accepted for Emotion Dynamics Foundation only. This does not mean emotion affects NPC action selection, cognition, or scheduler; those remain future work.
+
+Changelog: `docs/changelog/M2.2.2-ACCEPTANCE.md` on `docs/project-documentation`. The documentation branch and PR #2 remain separate from `main` until deliberately merged.
