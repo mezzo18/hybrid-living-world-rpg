@@ -8,6 +8,10 @@ scope per milestone ada di **SPEC.md** — baca SPEC dulu sebelum mengubah arsit
 
 M2.3.0: Memory Core Foundation diterima — MemoryRecord append-only + Working Memory bounded (maks. 8), event/replay resmi, dan validasi snapshot dua arah record↔MEMORY_STORED. Snapshot schema tetap v1; snapshot lama tanpa memory tetap kompatibel. Rincian: `changelog/M2.3.0-ACCEPTANCE.md`. M2.2.3: Emotion Replay Compatibility; M2.2.2: Emotion Dynamics Foundation; M2.2.1: Emotion Data Foundation; M2.1: Personality Foundation. M1.1.1: maintenance UI.
 
+## Rancangan berikutnya — M2.3.1 Memory Retrieval (belum disetujui / belum diimplementasikan)
+
+Pegi telah menyiapkan rancangan retrieval memory yang terstruktur, deterministik, dan read-only. Scope, filter, ranking, batas hasil, kompatibilitas, dan tes wajib tercatat di [M2.3.1-MEMORY-RETRIEVAL-FOUNDATION.md](specs/M2.3.1-MEMORY-RETRIEVAL-FOUNDATION.md). Implementasi oleh Sane hanya dimulai setelah mezzo18 menyetujui rancangan.
+
 ## Status sebelumnya: M1.1.0 — Character Foundation / Basic Life Simulation ✅ terintegrasi ke Perchance (195/195 browser & Worker; panel preview NPC terverifikasi)
 
 Sudah terimplementasi di `living-world/`:
