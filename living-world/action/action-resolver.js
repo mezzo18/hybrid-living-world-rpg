@@ -12,15 +12,15 @@
 // reservasi held dilepas saat interrupt), dicatat untuk Pegi.
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
-import { isJsonSafeValue } from '../perception/observation.js';
-import { findMap, getTile, isInBounds } from '../spatial/map-schema.js';
+import { isJsonSafeValue } from '../perception/public-api.js';
+import { findMap, getTile, isInBounds } from '../spatial/public-api.js';
 import {
   activeReservationsFor,
   findOccupancy,
   findReservation,
   releaseReservation,
   reserveTile,
-} from '../spatial/occupancy.js';
+} from '../spatial/public-api.js';
 import {
   kindMatches,
   plannedDurationTicks,
@@ -35,6 +35,8 @@ import {
   findActionInstance,
   validateActionInstance,
 } from './action-instance.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const ACTION_RESERVATION_FIELDS = Object.freeze([
   'id', 'actionInstanceId', 'resourceId', 'quantityMilli', 'status',
@@ -65,6 +67,31 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition resolver dibaca lewat SystemReadView
+// action-system; partial state hanya berisi domain terdeklarasi yang
+// diminta pemanggil fungsi ini (hook pemanggil menerima clone partial
+// yang sama — kontrak baca hook kini dibatasi domain terdeklarasi).
+function actionView(manager, domains = ['character.identity', 'character.needs', 'action.instances', 'action.reservations', 'spatial.maps', 'spatial.occupancy', 'spatial.routes', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'action-system');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('character.needs')) {
+    const needs = view.read('character.needs');
+    state.lifeStates = needs.lifeStates;
+    state.lifeStatesV2 = needs.lifeStatesV2;
+  }
+  if (domains.includes('action.instances')) state.actionInstances = view.read('action.instances');
+  if (domains.includes('action.reservations')) state.actionReservations = view.read('action.reservations');
+  if (domains.includes('spatial.maps')) state.maps = view.read('spatial.maps');
+  if (domains.includes('spatial.occupancy')) state.occupancies = view.read('spatial.occupancy');
+  if (domains.includes('spatial.routes')) {
+    const routes = view.read('spatial.routes');
+    state.tileReservations = routes.tileReservations;
+    state.movements = routes.movements;
+  }
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 
 export function validateActionReservation(reservation, path = 'actionReservation') {
@@ -191,7 +218,7 @@ export function validateAction(manager, input, options = {}) {
   if (!isPlainObject(input) || !isNonEmptyString(input.actorId) || !isNonEmptyString(input.actionId)) {
     throw new TypeError(fn + ': input wajib {actorId, actionId string tidak kosong}');
   }
-  const readView = manager.getState();
+  const { state: readView } = actionView(manager, ['character.identity', 'character.needs', 'action.reservations']);
   const reasons = [];
   const character = characterOf(readView, input.actorId);
   if (!character) reasons.push('ACTOR_NOT_FOUND');
@@ -241,7 +268,7 @@ export function proposeAction(manager, input, options = {}) {
   if (!isPlainObject(input) || !isNonEmptyString(input.actorId) || !isNonEmptyString(input.actionId)) {
     throw new TypeError(fn + ': input wajib {actorId, actionId string tidak kosong}');
   }
-  const state = manager.getState();
+  const { state, revision } = actionView(manager, ['character.identity', 'action.instances', 'world.time']);
   const tick = options.tick ?? input.requestedTick ?? state.currentTime.tick;
   if (!Number.isSafeInteger(tick) || tick < 0) throw new RangeError(fn + ': tick wajib integer >= 0');
   const commandId = input.commandId ?? options.commandId ?? null;
@@ -258,12 +285,16 @@ export function proposeAction(manager, input, options = {}) {
       actorId: input.actorId, actionId: input.actionId,
       targetRef: input.targetRef ?? null, commandId, reasons: validation.reasons, tick,
     };
-    const result = manager.dispatchNew({
-      type: 'ACTION_REJECTED',
-      targetIds: characterOf(state, input.actorId) ? [input.actorId] : [],
-      causeType: 'SYSTEM', payload,
-      effects: [{ system: 'action-engine', description: 'Proposal ' + input.actionId + ' untuk ' + input.actorId + ' ditolak: ' + validation.reasons.join(',') }],
-    }, draft => { actionRejectedReducer(draft, { payload }); });
+    const result = dispatchSystemCommand(manager, {
+      systemId: 'action-system', reads: ['character.identity', 'action.instances', 'world.time'], expectedRevision: revision,
+      event: {
+        type: 'ACTION_REJECTED',
+        targetIds: characterOf(state, input.actorId) ? [input.actorId] : [],
+        causeType: 'SYSTEM', payload,
+        effects: [{ system: 'action-engine', description: 'Proposal ' + input.actionId + ' untuk ' + input.actorId + ' ditolak: ' + validation.reasons.join(',') }],
+      },
+      mutator: draft => { actionRejectedReducer(draft, { payload }); },
+    });
     return {
       ok: false, reasons: validation.reasons,
       events: result.ok ? [result.event] : [], result,
@@ -274,11 +305,15 @@ export function proposeAction(manager, input, options = {}) {
     targetRef: input.targetRef ?? null, parameters: input.parameters ?? {},
     requestedTick: tick, commandId,
   });
-  const result = manager.dispatchNew({
-    type: 'ACTION_PROPOSED', targetIds: [input.actorId], causeType: 'SYSTEM',
-    payload: { instance },
-    effects: [{ system: 'action-engine', description: 'Aksi ' + instance.actionId + ' diusulkan oleh ' + input.actorId }],
-  }, draft => { applyActionInstanceCreatedToDraft(draft, { instance }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'action-system', reads: ['character.identity', 'action.instances', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'ACTION_PROPOSED', targetIds: [input.actorId], causeType: 'SYSTEM',
+      payload: { instance },
+      effects: [{ system: 'action-engine', description: 'Aksi ' + instance.actionId + ' diusulkan oleh ' + input.actorId }],
+    },
+    mutator: draft => { applyActionInstanceCreatedToDraft(draft, { instance }); },
+  });
   if (!result.ok) return { ok: false, reasons: ['DISPATCH_FAILED'], result, events: [] };
   return { ok: true, duplicate: false, instance, events: [result.event] };
 }
@@ -288,15 +323,19 @@ function reservationsAfterTransition(state, instance, status) {
     .filter(r => r && r.actionInstanceId === instance.id && r.status === 'held')
     .map(r => ({ ...canonicalClone(r), status }));
 }
-function dispatchTransition(manager, type, payload, description) {
-  return manager.dispatchNew({
-    type, targetIds: [payload.instance.actorId], causeType: 'SYSTEM', payload,
-    effects: [{ system: 'action-engine', description }],
-  }, draft => { withReservations(draft, payload); });
+function dispatchTransition(manager, type, payload, description, revision, reads) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'action-system', reads, expectedRevision: revision,
+    event: {
+      type, targetIds: [payload.instance.actorId], causeType: 'SYSTEM', payload,
+      effects: [{ system: 'action-engine', description }],
+    },
+    mutator: draft => { withReservations(draft, payload); },
+  });
 }
 function releaseSpatialReservations(manager, instance) {
   const events = [];
-  const state = manager.getState();
+  const { state } = actionView(manager, ['spatial.routes']);
   for (const reservationId of instance.reservationIds) {
     if (!reservationId.startsWith('resv_')) continue;
     const reservation = findReservation(state, reservationId);
@@ -308,14 +347,15 @@ function releaseSpatialReservations(manager, instance) {
   return events;
 }
 function failRunningAction(manager, instance, definition, failureCode, tick, description) {
-  const state = manager.getState();
+  const { state, revision } = actionView(manager, ['action.reservations']);
   const reservations = reservationsAfterTransition(state, instance, 'released');
   const after = {
     ...canonicalClone(instance), status: 'failed',
     completionTick: tick, failureCode,
   };
   const result = dispatchTransition(manager, 'ACTION_FAILED',
-    { instance: after, reservations, definition: canonicalClone(definition) }, description);
+    { instance: after, reservations, definition: canonicalClone(definition) }, description,
+    revision, ['action.reservations']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   const events = [result.event, ...releaseSpatialReservations(manager, after)];
   return { ok: false, reason: failureCode, instance: after, events };
@@ -324,7 +364,7 @@ function failRunningAction(manager, instance, definition, failureCode, tick, des
 export function startAction(manager, instanceId, options = {}) {
   const fn = 'startAction';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = actionView(manager, ['action.instances', 'spatial.maps', 'spatial.occupancy', 'spatial.routes', 'world.time']);
   const instance = findActionInstance(state, instanceId);
   if (!instance) throw codedError('ACTION_INSTANCE_NOT_FOUND', 'action instance tidak ditemukan: ' + instanceId);
   if (instance.status !== 'proposed') {
@@ -390,9 +430,12 @@ export function startAction(manager, instanceId, options = {}) {
     ],
     failureCode: null,
   };
+  // Revision segar: reservasi tile spasial di atas dapat mengubah revision.
+  const { revision } = actionView(manager, ['action.instances']);
   const result = dispatchTransition(manager, 'ACTION_STARTED',
     { instance: after, reservations, definition: canonicalClone(definition) },
-    'Aksi ' + instance.actionId + ' dimulai oleh ' + instance.actorId);
+    'Aksi ' + instance.actionId + ' dimulai oleh ' + instance.actorId,
+    revision, ['action.instances', 'spatial.maps', 'spatial.occupancy', 'spatial.routes', 'world.time']);
   if (!result.ok) {
     if (spatialReservation) releaseReservation(manager, spatialReservation.id, { reason: 'start-failed' });
     return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
@@ -415,7 +458,7 @@ export function startAction(manager, instanceId, options = {}) {
 export function completeAction(manager, instanceId, options = {}) {
   const fn = 'completeAction';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state, revision } = actionView(manager, ['action.instances', 'action.reservations', 'world.time']);
   const instance = findActionInstance(state, instanceId);
   if (!instance) throw codedError('ACTION_INSTANCE_NOT_FOUND', 'action instance tidak ditemukan: ' + instanceId);
   if (instance.status !== 'running') {
@@ -455,18 +498,22 @@ export function completeAction(manager, instanceId, options = {}) {
     completionTick: tick, progressMilli: 100000, failureCode: null,
   };
   const payload = { instance: after, reservations, definition: canonicalClone(definition) };
-  const result = manager.dispatchNew({
-    type: 'ACTION_COMPLETED', targetIds: [instance.actorId], causeType: 'SYSTEM', payload,
-    effects: [{ system: 'action-engine', description: 'Aksi ' + instance.actionId + ' selesai untuk ' + instance.actorId }],
-  }, draft => {
-    withReservations(draft, payload);
-    for (const effectId of definition.effectIds) {
-      handlers[effectId](draft, {
-        instance: canonicalClone(after),
-        definition: canonicalClone(definition),
-        effectId,
-      });
-    }
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'action-system', reads: ['action.instances', 'action.reservations', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'ACTION_COMPLETED', targetIds: [instance.actorId], causeType: 'SYSTEM', payload,
+      effects: [{ system: 'action-engine', description: 'Aksi ' + instance.actionId + ' selesai untuk ' + instance.actorId }],
+    },
+    mutator: draft => {
+      withReservations(draft, payload);
+      for (const effectId of definition.effectIds) {
+        handlers[effectId](draft, {
+          instance: canonicalClone(after),
+          definition: canonicalClone(definition),
+          effectId,
+        });
+      }
+    },
   });
   if (!result.ok) return { ok: false, reason: 'EFFECT_HANDLER_FAILED', result, events: [] };
   const events = [result.event, ...releaseSpatialReservations(manager, after)];
@@ -476,7 +523,7 @@ export function completeAction(manager, instanceId, options = {}) {
 export function interruptAction(manager, instanceId, options = {}) {
   const fn = 'interruptAction';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state, revision } = actionView(manager, ['action.instances', 'action.reservations', 'world.time']);
   const instance = findActionInstance(state, instanceId);
   if (!instance) throw codedError('ACTION_INSTANCE_NOT_FOUND', 'action instance tidak ditemukan: ' + instanceId);
   if (ACTION_INSTANCE_TERMINAL_STATUSES.includes(instance.status)) {
@@ -499,7 +546,8 @@ export function interruptAction(manager, instanceId, options = {}) {
   };
   const result = dispatchTransition(manager, 'ACTION_INTERRUPTED',
     { instance: after, reservations, definition: canonicalClone(definition) },
-    'Aksi ' + instance.actionId + ' oleh ' + instance.actorId + ' diganggu');
+    'Aksi ' + instance.actionId + ' oleh ' + instance.actorId + ' diganggu',
+    revision, ['action.instances', 'action.reservations', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   const events = [result.event, ...releaseSpatialReservations(manager, after)];
   return { ok: true, instance: after, reservations, events };
@@ -511,7 +559,7 @@ export function reportActionProgress(manager, instanceId, progressMilli, options
   if (!Number.isSafeInteger(progressMilli) || progressMilli < 0 || progressMilli > 100000) {
     throw new RangeError(fn + ': progressMilli wajib integer 0..100000');
   }
-  const state = manager.getState();
+  const { state, revision } = actionView(manager, ['action.instances']);
   const instance = findActionInstance(state, instanceId);
   if (!instance) throw codedError('ACTION_INSTANCE_NOT_FOUND', 'action instance tidak ditemukan: ' + instanceId);
   if (instance.status !== 'running') {
@@ -524,11 +572,15 @@ export function reportActionProgress(manager, instanceId, progressMilli, options
     return { ok: true, changed: false, instance: canonicalClone(instance), events: [] };
   }
   const after = { ...canonicalClone(instance), progressMilli };
-  const result = manager.dispatchNew({
-    type: 'ACTION_PROGRESS', targetIds: [instance.actorId], causeType: 'SYSTEM',
-    payload: { instance: after },
-    effects: [{ system: 'action-engine', description: 'Progres aksi ' + instance.actionId + ' ' + progressMilli + '/100000' }],
-  }, draft => { applyActionInstanceUpdatedToDraft(draft, { instance: after }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'action-system', reads: ['action.instances'], expectedRevision: revision,
+    event: {
+      type: 'ACTION_PROGRESS', targetIds: [instance.actorId], causeType: 'SYSTEM',
+      payload: { instance: after },
+      effects: [{ system: 'action-engine', description: 'Progres aksi ' + instance.actionId + ' ' + progressMilli + '/100000' }],
+    },
+    mutator: draft => { applyActionInstanceUpdatedToDraft(draft, { instance: after }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, changed: true, instance: after, events: [result.event] };
 }
@@ -553,7 +605,7 @@ export function resolveProposals(manager, inputs, options = {}) {
   const fn = 'resolveProposals';
   assertManager(manager, fn);
   if (!Array.isArray(inputs)) throw new TypeError(fn + ': inputs wajib array');
-  const state = manager.getState();
+  const { state } = actionView(manager, ['world.time']);
   const tick = options.tick ?? state.currentTime.tick;
   const registry = resolveActionRegistry(options.registry ?? null);
   const decorated = inputs.map(input => {

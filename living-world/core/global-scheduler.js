@@ -16,6 +16,8 @@ import {
   compareScheduledTasks,
   nextPendingDueTick,
 } from './scheduled-task.js';
+import { dispatchSystemCommand } from './transaction-context.js';
+import { createManagerReadView } from './system-read-view.js';
 
 /** Field input scheduleTask yang boleh dikirim caller (taskId/sequence dibuat service). */
 export const SCHEDULE_TASK_INPUT_FIELDS = Object.freeze([
@@ -46,6 +48,22 @@ function assertManager(manager, fnName) {
     || !manager.currentTime) {
     throw new TypeError(fnName + ': manager wajib WorldManager (dengan createEvent/dispatchNew/getState)');
   }
+}
+// Koreksi Tahap G: layanan scheduler membaca lewat SystemReadView
+// world-orchestrator; state parsial {scheduledTasks, schedulerMeta,
+// worldId, currentTime} untuk helper murni yang menerima state.
+function schedulerView(manager) {
+  const { view, revision } = createManagerReadView(manager, 'world-orchestrator');
+  const sched = view.read('world.scheduler');
+  return {
+    state: {
+      scheduledTasks: sched.scheduledTasks,
+      schedulerMeta: sched.schedulerMeta,
+      worldId: view.read('world.identity').worldId,
+      currentTime: view.read('world.time').currentTime,
+    },
+    revision,
+  };
 }
 
 function ensureSchedulerArrays(draft) {
@@ -238,7 +256,7 @@ export function scheduleTask(manager, input) {
     throw new TypeError(fn + ': replace bila tersedia wajib boolean');
   }
 
-  const state = manager.getState();
+  const { state, revision } = schedulerView(manager);
   const sequence = isPlainObject(state.schedulerMeta) && Number.isSafeInteger(state.schedulerMeta.nextSequence)
     ? state.schedulerMeta.nextSequence : 1;
   const existing = activeTasks(state).find(t => t.taskKey === input.taskKey) || null;
@@ -275,8 +293,9 @@ export function scheduleTask(manager, input) {
     throw codedError('SCHEDULED_TASK_INVALID', check.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
   }
   const eventPayload = { task: canonicalClone(task), ...(replacedTaskId ? { replacedTaskId } : {}) };
-  const result = manager.dispatchNew(
-    {
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'world-orchestrator', reads: ['world.scheduler', 'world.identity', 'world.time'], expectedRevision: revision,
+    event: {
       type: 'SCHEDULED_TASK_SCHEDULED',
       targetIds: task.ownerEntityId ? [task.ownerEntityId] : [],
       causeType: 'SYSTEM',
@@ -286,8 +305,8 @@ export function scheduleTask(manager, input) {
         description: 'Task ' + task.taskKey + ' dijadwalkan pada tick ' + task.dueTick + ' (' + task.taskId + ')',
       }],
     },
-    draft => { applyScheduledToDraft(draft, eventPayload); },
-  );
+    mutator: draft => { applyScheduledToDraft(draft, eventPayload); },
+  });
   if (!result.ok) return result;
   return { ...result, task: canonicalClone(task) };
 }
@@ -308,25 +327,27 @@ export function cancelTask(manager, input) {
   if (input.reason !== undefined && input.reason !== null && typeof input.reason !== 'string') {
     throw new TypeError(fn + ': reason bila tersedia wajib string');
   }
-  const state = manager.getState();
+  const { state, revision } = schedulerView(manager);
   const task = activeTasks(state).find(t => hasId ? t.taskId === input.taskId : t.taskKey === input.taskKey);
   if (!task) {
     throw codedError('SCHEDULED_TASK_NOT_FOUND',
       'task aktif tidak ditemukan: ' + (hasId ? input.taskId : input.taskKey));
   }
   const eventPayload = { taskId: task.taskId, taskKey: task.taskKey, reason: input.reason ?? null };
-  const result = manager.dispatchNew(
-    {
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'world-orchestrator', reads: ['world.scheduler'], expectedRevision: revision,
+    event: {
       type: 'SCHEDULED_TASK_CANCELLED',
       targetIds: task.ownerEntityId ? [task.ownerEntityId] : [],
       causeType: 'SYSTEM',
       payload: eventPayload,
       effects: [{ system: 'world-orchestrator', description: 'Task ' + task.taskKey + ' dibatalkan' }],
     },
-    draft => { applyCancelledToDraft(draft, eventPayload); },
-  );
+    mutator: draft => { applyCancelledToDraft(draft, eventPayload); },
+  });
   if (!result.ok) return result;
-  return { ...result, task: manager.getScheduledTask ? manager.getScheduledTask(task.taskId) : canonicalClone({ ...task, status: 'cancelled' }) };
+  const cancelledTask = schedulerView(manager).state.scheduledTasks.find(t => t.taskId === task.taskId);
+  return { ...result, task: cancelledTask ? canonicalClone(cancelledTask) : canonicalClone({ ...task, status: 'cancelled' }) };
 }
 
 /** Baca task terjadwal (clone) terurut comparator §75.3; filter status opsional. */
@@ -337,7 +358,7 @@ export function getScheduledTasks(manager, { status = undefined } = {}) {
   if (status !== undefined && !['pending', 'claimed', 'cancelled'].includes(status)) {
     throw new TypeError('getScheduledTasks: status tidak dikenal: ' + String(status));
   }
-  const state = manager.getState();
+  const { state } = schedulerView(manager);
   const tasks = (Array.isArray(state.scheduledTasks) ? state.scheduledTasks : [])
     .filter(t => status === undefined || t.status === status)
     .map(t => canonicalClone(t));
@@ -350,7 +371,7 @@ export function getNextScheduledDueTick(manager) {
   if (!manager || typeof manager.getState !== 'function') {
     throw new TypeError('getNextScheduledDueTick: manager wajib WorldManager (dengan getState())');
   }
-  return nextPendingDueTick(manager.getState());
+  return nextPendingDueTick(schedulerView(manager).state);
 }
 
 function validateHandlerDescriptor(handler, fnName) {

@@ -5,8 +5,10 @@
 // read-back verifikasi hash, BARU tulis `worldId:activePointer`
 // (single-key commit point). Slot lama dipertahankan sampai
 // pointer sukses; rollback = re-point ke slot terverifikasi
-// sebelumnya. Kegagalan tulis slot/pointer meninggalkan pointer
-// aktif sebelumnya utuh. Save diserialisasi per worldId lewat
+// sebelumnya. Koreksi Tahap D: kegagalan tulis pointer diperlakukan
+// sebagai ambiguous commit — journal membaca kembali pointer aktual
+// dan melaporkan kondisi terverifikasi (committed / pointer lama utuh /
+// POINTER_COMMIT_UNKNOWN), bukan menebak dari exception semata. Save diserialisasi per worldId lewat
 // antrian promise internal. Nilai disimpan sebagai objek clone
 // (adapter bertanggung jawab atas serialisasinya sendiri).
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
@@ -40,6 +42,12 @@ function validatePointer(pointer, worldId) {
 function envelopeMatchesPointer(envelope, pointer) {
   const check = validateSnapshotEnvelopeV2(envelope);
   return check.valid && envelope.envelopeHash === pointer.envelopeHash;
+}
+function pointerMatches(actual, intended, worldId) {
+  return validatePointer(actual, worldId)
+    && actual.generation === intended.generation
+    && actual.slotKey === intended.slotKey
+    && actual.envelopeHash === intended.envelopeHash;
 }
 
 /**
@@ -88,15 +96,49 @@ export function createTwoSlotJournal(adapter) {
             errors: check.errors.map(e => e.path + ' (' + e.expected + ')'),
           };
         }
-        let generation = options.generation;
-        if (generation === undefined) {
-          const pointer = await readPointer(worldId);
-          generation = pointer ? pointer.generation + 1 : 0;
+        // Koreksi Tahap D §6.2D: generation safety. Pointer aktif selalu
+        // dibaca dulu; generation default = aktif+1 (melewati slot orphan
+        // ber-hash berbeda), generation eksplisit wajib LEBIH TINGGI dari
+        // aktif dan tidak menimpa slot terpakai ber-hash berbeda.
+        let activePointer = null;
+        try {
+          activePointer = await readPointer(worldId);
+        } catch (pointerReadError) {
+          return { ok: false, reason: 'POINTER_READ_FAILED', detail: String(pointerReadError?.message ?? pointerReadError) };
         }
-        if (!Number.isSafeInteger(generation) || generation < 0) {
-          return { ok: false, reason: 'GENERATION_INVALID' };
+        let generation = options.generation;
+        if (generation !== undefined) {
+          if (!Number.isSafeInteger(generation) || generation < 0) {
+            return { ok: false, reason: 'GENERATION_INVALID' };
+          }
+          if (activePointer && generation <= activePointer.generation) {
+            return {
+              ok: false, reason: 'GENERATION_UNSAFE', generation,
+              detail: 'generation eksplisit harus lebih tinggi dari generation aktif ' + activePointer.generation,
+            };
+          }
+        } else {
+          generation = activePointer ? activePointer.generation + 1 : 0;
+          // Lewati slot orphan (sisa percobaan gagal sebelumnya) ber-hash
+          // berbeda; slot ber-hash sama boleh dipakai ulang idempoten.
+          for (let attempts = 0; attempts < 10000; attempts++) {
+            let existing = null;
+            try { existing = await adapterGet(slotKeyFor(worldId, generation)); } catch { break; }
+            if (!existing || existing.envelopeHash === envelope.envelopeHash) break;
+            generation += 1;
+          }
         }
         const slotKey = slotKeyFor(worldId, generation);
+        if (options.generation !== undefined && !options.allowOverwriteUsedGeneration) {
+          let existing = null;
+          try { existing = await adapterGet(slotKey); } catch { existing = null; }
+          if (existing && existing.envelopeHash !== envelope.envelopeHash) {
+            return {
+              ok: false, reason: 'GENERATION_UNSAFE', generation,
+              detail: 'generation ' + generation + ' sudah digunakan envelope berbeda',
+            };
+          }
+        }
         try {
           await adapterSet(slotKey, envelope);
         } catch (writeError) {
@@ -115,12 +157,61 @@ export function createTwoSlotJournal(adapter) {
           kind: ACTIVE_POINTER_KIND, worldId, generation, slotKey,
           envelopeHash: envelope.envelopeHash,
         };
+        // Koreksi Tahap D §6.2A/B: tulis pointer → BACA KEMBALI pointer →
+        // pastikan menunjuk slot+envelope yang benar sebelum sukses.
+        // Exception dari adapter.set(pointer) diperlakukan AMBIGUOUS:
+        // nilai disimpan sebenarnya dibaca ulang dan hasil operasi harus
+        // mencerminkan kondisi storage terverifikasi, bukan exception-nya.
+        const classifyActualPointer = async (actual) => {
+          if (pointerMatches(actual, pointer, worldId)) {
+            let slot = null;
+            try { slot = await adapterGet(slotKey); } catch { slot = null; }
+            if (slot && envelopeMatchesPointer(slot, pointer)) {
+              return { ok: true, generation, slotKey, pointer: canonicalClone(pointer) };
+            }
+            return { ok: false, reason: 'POINTER_COMMIT_UNKNOWN', generation, detail: 'pointer menunjuk tujuan tetapi slot tujuan tidak terverifikasi' };
+          }
+          if (activePointer && pointerMatches(actual, activePointer, worldId)) {
+            return { ok: false, reason: 'POINTER_WRITE_FAILED', generation, pointerUnchanged: true };
+          }
+          if (!activePointer && actual === null) {
+            return { ok: false, reason: 'POINTER_WRITE_FAILED', generation, pointerUnchanged: true };
+          }
+          return { ok: false, reason: 'POINTER_COMMIT_UNKNOWN', generation, detail: 'pointer aktual tidak cocok tujuan maupun pointer lama' };
+        };
         try {
           await adapterSet(pointerKeyFor(worldId), pointer);
         } catch (pointerError) {
-          return { ok: false, reason: 'POINTER_WRITE_FAILED', generation, detail: String(pointerError?.message ?? pointerError) };
+          let actual = null;
+          let readFailed = false;
+          try {
+            actual = await adapterGet(pointerKeyFor(worldId));
+          } catch {
+            readFailed = true;
+          }
+          if (readFailed) {
+            return {
+              ok: false, reason: 'POINTER_COMMIT_UNKNOWN', generation,
+              detail: 'tulis pointer melempar error dan read-back pointer juga gagal: ' + String(pointerError?.message ?? pointerError),
+            };
+          }
+          const classified = await classifyActualPointer(actual);
+          if (classified.ok) {
+            return { ...classified, ambiguousCommitRecovered: true, detail: String(pointerError?.message ?? pointerError) };
+          }
+          return classified;
         }
-        return { ok: true, generation, slotKey };
+        // Tulis dilaporkan sukses: verifikasi read-back tetap wajib — hasil
+        // tidak boleh sukses hanya dari tidak-adanya exception.
+        let verified = null;
+        try {
+          verified = await adapterGet(pointerKeyFor(worldId));
+        } catch (verifyError) {
+          return { ok: false, reason: 'POINTER_COMMIT_UNKNOWN', generation, detail: 'read-back pointer setelah tulis sukses gagal: ' + String(verifyError?.message ?? verifyError) };
+        }
+        const verifiedResult = await classifyActualPointer(verified);
+        if (verifiedResult.ok) return verifiedResult;
+        return verifiedResult;
       });
     },
 
@@ -164,12 +255,44 @@ export function createTwoSlotJournal(adapter) {
             kind: ACTIVE_POINTER_KIND, worldId, generation, slotKey,
             envelopeHash: envelope.envelopeHash,
           };
+          // Koreksi Tahap D §6.2C: rollback memakai protokol ambiguous
+          // commit yang sama — exception tulis pointer diverifikasi dengan
+          // read-back; tidak ada rollback otomatis tambahan setelahnya.
+          const classifyRollback = async (actual) => {
+            if (pointerMatches(actual, newPointer, worldId)) {
+              return { ok: true, generation, envelope, pointer: newPointer };
+            }
+            if (pointerMatches(actual, pointer, worldId)) {
+              return { ok: false, reason: 'POINTER_WRITE_FAILED', generation, pointerUnchanged: true };
+            }
+            return { ok: false, reason: 'POINTER_COMMIT_UNKNOWN', generation };
+          };
           try {
             await adapterSet(pointerKeyFor(worldId), newPointer);
           } catch (pointerError) {
-            return { ok: false, reason: 'POINTER_WRITE_FAILED', generation, detail: String(pointerError?.message ?? pointerError) };
+            let actual = null;
+            let readFailed = false;
+            try {
+              actual = await adapterGet(pointerKeyFor(worldId));
+            } catch {
+              readFailed = true;
+            }
+            if (readFailed) {
+              return { ok: false, reason: 'POINTER_COMMIT_UNKNOWN', generation, detail: String(pointerError?.message ?? pointerError) };
+            }
+            const classified = await classifyRollback(actual);
+            if (classified.ok) {
+              return { ...classified, ambiguousCommitRecovered: true };
+            }
+            return classified;
           }
-          return { ok: true, generation, envelope, pointer: newPointer };
+          let verified = null;
+          try {
+            verified = await adapterGet(pointerKeyFor(worldId));
+          } catch (verifyError) {
+            return { ok: false, reason: 'POINTER_COMMIT_UNKNOWN', generation, detail: String(verifyError?.message ?? verifyError) };
+          }
+          return classifyRollback(verified);
         }
         return { ok: false, reason: 'NO_PREVIOUS_SLOT' };
       });

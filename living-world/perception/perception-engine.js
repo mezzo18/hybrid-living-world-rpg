@@ -26,6 +26,8 @@ import {
   findBelief,
   validateKnowledgeFact,
 } from './belief.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -42,6 +44,17 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView perception-engine.
+function perceptionView(manager, domains = ['knowledge.observations', 'knowledge.beliefs', 'knowledge.factsKnown', 'character.identity', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'perception-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('knowledge.observations')) state.observations = view.read('knowledge.observations');
+  if (domains.includes('knowledge.beliefs')) Object.assign(state, view.read('knowledge.beliefs'));
+  if (domains.includes('knowledge.factsKnown')) state.knowledgeFacts = view.read('knowledge.factsKnown');
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function knownCharacterIds(state) {
   return new Set((Array.isArray(state.characters) ? state.characters : [])
@@ -85,19 +98,21 @@ export function getKnownFacts(readView, ownerId, filter = {}) {
     .sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)));
 }
 
-function dispatchSteps(manager, steps) {
+function dispatchSteps(manager, steps, reads) {
   const events = [];
   for (const step of steps) {
-    const result = manager.dispatchNew(
-      {
+    const { revision } = perceptionView(manager, reads);
+    const result = dispatchSystemCommand(manager, {
+      systemId: 'perception-engine', reads, expectedRevision: revision,
+      event: {
         type: step.type,
         targetIds: step.targetIds,
         causeType: 'SYSTEM',
         payload: step.payload,
         effects: [{ system: 'character-engine', description: step.description }],
       },
-      draft => { step.apply(draft, step.payload); },
-    );
+      mutator: draft => { step.apply(draft, step.payload); },
+    });
     if (!result.ok) return { ok: false, failedEventType: step.type, result, events };
     events.push(result.event);
   }
@@ -125,7 +140,7 @@ export function ingestObservation(manager, inputOrRecord, options = {}) {
   const fn = 'ingestObservation';
   assertManager(manager, fn);
   if (!isPlainObject(inputOrRecord)) throw new TypeError(fn + ': input wajib objek observasi/record');
-  const state = manager.getState();
+  const { state } = perceptionView(manager);
   const known = knownCharacterIds(state);
   const currentTick = state.currentTime.tick;
   let record;
@@ -176,7 +191,7 @@ export function ingestObservation(manager, inputOrRecord, options = {}) {
   }];
 
   // Simulasi draft lokal untuk after-state eksak sebelum dispatch mana pun.
-  const sim = canonicalClone(manager.getState());
+  const sim = canonicalClone(state);
   applyObservationRecordedToDraft(sim, { observation: record });
   let belief = beliefForProposition(sim, record.observerId, propositionKey);
   let createdBelief = false;
@@ -250,7 +265,8 @@ export function ingestObservation(manager, inputOrRecord, options = {}) {
       apply: applyKnowledgeAcquiredToDraft,
     });
   }
-  const dispatched = dispatchSteps(manager, steps);
+  const dispatched = dispatchSteps(manager, steps,
+    ['knowledge.observations', 'knowledge.beliefs', 'knowledge.factsKnown', 'character.identity', 'world.time']);
   if (!dispatched.ok) return { ok: false, duplicate: false, ...dispatched };
   return {
     ok: true, duplicate: false,
@@ -274,7 +290,7 @@ export function updateBeliefFromEvidence(manager, beliefId, input) {
   const fn = 'updateBeliefFromEvidence';
   assertManager(manager, fn);
   if (!isNonEmptyString(beliefId)) throw new TypeError(fn + ': beliefId wajib string tidak kosong');
-  const state = manager.getState();
+  const { state } = perceptionView(manager, ['knowledge.observations', 'knowledge.beliefs', 'knowledge.factsKnown', 'world.time']);
   const beliefBefore = findBelief(state, beliefId);
   if (!beliefBefore) throw codedError('BELIEF_NOT_FOUND', 'belief tidak ditemukan: ' + beliefId);
   // Simulasi pada klon untuk after-state + deteksi duplikat sebelum event apa pun.
@@ -326,7 +342,8 @@ export function updateBeliefFromEvidence(manager, beliefId, input) {
       });
     }
   }
-  const dispatched = dispatchSteps(manager, steps);
+  const dispatched = dispatchSteps(manager, steps,
+    ['knowledge.observations', 'knowledge.beliefs', 'knowledge.factsKnown', 'world.time']);
   if (!dispatched.ok) return { ok: false, duplicate: false, changed: false, ...dispatched };
   return {
     ok: true, duplicate: false, changed: true,
@@ -344,7 +361,7 @@ export function retractBelief(manager, beliefId) {
   const fn = 'retractBelief';
   assertManager(manager, fn);
   if (!isNonEmptyString(beliefId)) throw new TypeError(fn + ': beliefId wajib string tidak kosong');
-  const state = manager.getState();
+  const { state } = perceptionView(manager, ['knowledge.beliefs', 'world.time']);
   const belief = findBelief(state, beliefId);
   if (!belief) throw codedError('BELIEF_NOT_FOUND', 'belief tidak ditemukan: ' + beliefId);
   if (belief.status === 'retracted') {
@@ -359,7 +376,7 @@ export function retractBelief(manager, beliefId) {
     description: 'Belief ' + beliefId + ' diretraksi eksplisit',
     payload: { belief: after },
     apply: applyBeliefUpdatedToDraft,
-  }]);
+  }], ['knowledge.beliefs', 'world.time']);
   if (!dispatched.ok) return { ok: false, changed: false, ...dispatched };
   return { ok: true, changed: true, belief: after, events: dispatched.events };
 }

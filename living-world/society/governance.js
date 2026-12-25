@@ -11,6 +11,8 @@
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
 import { findGroup } from './group.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const GROUP_DECISION_FIELDS = Object.freeze([
   'id', 'groupId', 'questionRef', 'status', 'quorumNumerator',
@@ -53,6 +55,17 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView society-engine.
+function societyView(manager, domains = ['society.groups', 'society.norms', 'society.politics', 'world.events', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'society-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('society.groups')) Object.assign(state, view.read('society.groups'));
+  if (domains.includes('society.norms')) state.norms = view.read('society.norms');
+  if (domains.includes('society.politics')) Object.assign(state, view.read('society.politics'));
+  if (domains.includes('world.events')) state.eventLog = view.read('world.events');
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function milliValid(v) {
   return Number.isSafeInteger(v) && v >= 0 && v <= 100000;
@@ -311,11 +324,15 @@ export function politicalClaimOpenedReducer(draft, event) { applyPoliticalClaimU
 export function politicalClaimUpdatedReducer(draft, event) { applyPoliticalClaimUpdatedToDraft(draft, event.payload); }
 export function politicalCrisisOpenedReducer(draft, event) { applyPoliticalCrisisOpenedToDraft(draft, event.payload); }
 
-function dispatchGovernance(manager, type, payload, targetIds, description, apply) {
-  return manager.dispatchNew({
-    type, targetIds, causeType: 'SYSTEM', payload,
-    effects: [{ system: 'society-engine', description }],
-  }, apply);
+function dispatchGovernance(manager, type, payload, targetIds, description, apply, revision, reads) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'society-engine', reads, expectedRevision: revision,
+    event: {
+      type, targetIds, causeType: 'SYSTEM', payload,
+      effects: [{ system: 'society-engine', description }],
+    },
+    mutator: apply,
+  });
 }
 function activeGroupOrThrow(state, groupId, fn) {
   const group = findGroup(state, groupId);
@@ -330,7 +347,7 @@ export function proposeGroupDecision(manager, input, options = {}) {
   if (!isPlainObject(input) || !isNonEmptyString(input.groupId)) {
     throw new TypeError(fn + ': input wajib {groupId, questionRef?, quorum}');
   }
-  const state = manager.getState();
+  const { state, revision } = societyView(manager, ['society.groups', 'world.time']);
   const group = activeGroupOrThrow(state, input.groupId, fn);
   const tick = options.tick ?? state.currentTime.tick;
   const decision = {
@@ -350,7 +367,8 @@ export function proposeGroupDecision(manager, input, options = {}) {
   if (!check.valid) throw codedError('GROUP_DECISION_INVALID', check.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
   const result = dispatchGovernance(manager, 'GROUP_DECISION_PROPOSED', { decision }, [group.id],
     'Keputusan grup ' + group.name + ' dibuka',
-    draft => { applyGroupDecisionUpdatedToDraft(draft, { decision }); });
+    draft => { applyGroupDecisionUpdatedToDraft(draft, { decision }); },
+    revision, ['society.groups', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, decision, events: [result.event] };
 }
@@ -365,7 +383,7 @@ export function castVote(manager, decisionId, input, options = {}) {
   if (!isPlainObject(input) || !isNonEmptyString(input.characterId) || !VOTE_VALUES.includes(input.vote)) {
     throw new TypeError(fn + ': input wajib {characterId, vote: support|oppose}');
   }
-  const state = manager.getState();
+  const { state, revision } = societyView(manager, ['society.groups', 'world.time']);
   const decision = findGroupDecision(state, decisionId);
   if (!decision) throw codedError('GROUP_DECISION_NOT_FOUND', 'keputusan tidak ditemukan: ' + decisionId);
   if (decision.status !== 'open') return { ok: false, reason: 'DECISION_NOT_OPEN', events: [] };
@@ -382,7 +400,8 @@ export function castVote(manager, decisionId, input, options = {}) {
   };
   const result = dispatchGovernance(manager, 'VOTE_CAST', { vote }, [input.characterId],
     'Suara ' + input.vote + ' oleh ' + input.characterId,
-    draft => { applyVoteCastToDraft(draft, { vote }); });
+    draft => { applyVoteCastToDraft(draft, { vote }); },
+    revision, ['society.groups', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, vote, events: [result.event] };
 }
@@ -397,7 +416,7 @@ export function castVote(manager, decisionId, input, options = {}) {
 export function resolveGroupDecision(manager, decisionId, options = {}) {
   const fn = 'resolveGroupDecision';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state, revision } = societyView(manager, ['society.groups', 'world.time']);
   const decision = findGroupDecision(state, decisionId);
   if (!decision) throw codedError('GROUP_DECISION_NOT_FOUND', 'keputusan tidak ditemukan: ' + decisionId);
   if (decision.status === 'passed' || decision.status === 'rejected') {
@@ -438,7 +457,8 @@ export function resolveGroupDecision(manager, decisionId, options = {}) {
   };
   const result = dispatchGovernance(manager, 'GROUP_DECISION_RESOLVED', { decision: after }, [group.id],
     'Keputusan grup ' + group.name + ' selesai: ' + status,
-    draft => { applyGroupDecisionUpdatedToDraft(draft, { decision: after }); });
+    draft => { applyGroupDecisionUpdatedToDraft(draft, { decision: after }); },
+    revision, ['society.groups', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return {
     ok: true, decision: after, support, oppose,
@@ -452,7 +472,7 @@ export function createNorm(manager, input, options = {}) {
   if (!isPlainObject(input) || !isNonEmptyString(input.groupId) || !isNonEmptyString(input.ruleId)) {
     throw new TypeError(fn + ': input wajib {groupId, ruleId, severityMilli, enforcementPolicyId}');
   }
-  const state = manager.getState();
+  const { state, revision } = societyView(manager, ['society.groups', 'society.norms']);
   activeGroupOrThrow(state, input.groupId, fn);
   const norm = {
     id: input.id ?? createNormId(input.groupId, input.ruleId),
@@ -466,7 +486,8 @@ export function createNorm(manager, input, options = {}) {
   if (findNorm(state, norm.id)) throw codedError('NORM_DUPLICATE', 'norm sudah ada: ' + norm.id);
   const result = dispatchGovernance(manager, 'NORM_CREATED', { norm }, [input.groupId],
     'Norma ' + norm.ruleId + ' ditetapkan',
-    draft => { applyNormCreatedToDraft(draft, { norm }); });
+    draft => { applyNormCreatedToDraft(draft, { norm }); },
+    revision, ['society.groups', 'society.norms']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, norm, events: [result.event] };
 }
@@ -483,7 +504,7 @@ export function evaluateNormViolation(manager, input, options = {}) {
     || !isNonEmptyString(input.actorId)) {
     throw new TypeError(fn + ': input wajib {groupId, ruleId, actorId, evidenceEventIds}');
   }
-  const state = manager.getState();
+  const { state, revision } = societyView(manager, ['society.norms', 'world.time']);
   const norm = (Array.isArray(state.norms) ? state.norms : [])
     .find(n => n && n.groupId === input.groupId && n.ruleId === input.ruleId && n.status === 'active');
   if (!norm) return { ok: false, reason: 'NORM_NOT_FOUND_OR_REPEALED', events: [] };
@@ -497,7 +518,8 @@ export function evaluateNormViolation(manager, input, options = {}) {
   };
   const result = dispatchGovernance(manager, 'NORM_VIOLATION_RECORDED', { violation }, [input.actorId],
     'Pelanggaran norma ' + input.ruleId + ' oleh ' + input.actorId + ' tercatat',
-    draft => { applyNormViolationRecordedToDraft(draft, { violation }); });
+    draft => { applyNormViolationRecordedToDraft(draft, { violation }); },
+    revision, ['society.norms', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, violation, events: [result.event] };
 }
@@ -509,7 +531,7 @@ export function openPoliticalClaim(manager, input, options = {}) {
     || !isNonEmptyString(input.claimType) || !isNonEmptyString(input.targetRef)) {
     throw new TypeError(fn + ': input wajib {groupId, claimType, targetRef, supportMilli}');
   }
-  const state = manager.getState();
+  const { state, revision } = societyView(manager, ['society.groups', 'society.politics', 'world.time']);
   activeGroupOrThrow(state, input.groupId, fn);
   const tick = options.tick ?? state.currentTime.tick;
   const claim = {
@@ -523,7 +545,8 @@ export function openPoliticalClaim(manager, input, options = {}) {
   if (findPoliticalClaim(state, claim.id)) throw codedError('POLITICAL_CLAIM_DUPLICATE', 'klaim sudah ada: ' + claim.id);
   const result = dispatchGovernance(manager, 'POLITICAL_CLAIM_OPENED', { claim }, [input.groupId],
     'Klaim politik ' + claim.claimType + ' dibuka',
-    draft => { applyPoliticalClaimUpdatedToDraft(draft, { claim }); });
+    draft => { applyPoliticalClaimUpdatedToDraft(draft, { claim }); },
+    revision, ['society.groups', 'society.politics', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, claim, events: [result.event] };
 }
@@ -542,7 +565,7 @@ export function updatePoliticalClaimSupport(manager, claimId, input, options = {
   if (!Array.isArray(input.evidenceEventIds) || input.evidenceEventIds.length === 0) {
     throw codedError('POLITICAL_CLAIM_EVIDENCE_REQUIRED', fn + ': evidenceEventIds wajib tidak kosong');
   }
-  const state = manager.getState();
+  const { state, revision } = societyView(manager, ['society.politics', 'world.events']);
   const claim = findPoliticalClaim(state, claimId);
   if (!claim) throw codedError('POLITICAL_CLAIM_NOT_FOUND', 'klaim tidak ditemukan: ' + claimId);
   const logged = new Set((Array.isArray(state.eventLog) ? state.eventLog : []).map(e => e && e.id));
@@ -556,7 +579,8 @@ export function updatePoliticalClaimSupport(manager, claimId, input, options = {
   const result = dispatchGovernance(manager, 'POLITICAL_CLAIM_UPDATED',
     { claim: after, evidenceEventIds: input.evidenceEventIds }, [claim.groupId],
     'Dukungan klaim ' + claim.claimType + ' diperbarui',
-    draft => { applyPoliticalClaimUpdatedToDraft(draft, { claim: after }); });
+    draft => { applyPoliticalClaimUpdatedToDraft(draft, { claim: after }); },
+    revision, ['society.politics', 'world.events']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, claim: after, events: [result.event] };
 }
@@ -571,7 +595,7 @@ export function updatePoliticalClaimSupport(manager, claimId, input, options = {
 export function evaluatePoliticalCrisis(manager, groupId, options = {}) {
   const fn = 'evaluatePoliticalCrisis';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = societyView(manager, ['society.groups', 'society.politics', 'world.time']);
   const group = activeGroupOrThrow(state, groupId, fn);
   const tick = options.tick ?? state.currentTime.tick;
   const triggers = [];
@@ -591,9 +615,11 @@ export function evaluatePoliticalCrisis(manager, groupId, options = {}) {
       evidenceEventIds: [...new Set(options.evidenceEventIds ?? [])],
     };
     if ((Array.isArray(state.politicalCrises) ? state.politicalCrises : []).some(c => c.id === crisis.id)) continue;
+    const { revision } = societyView(manager, ['society.groups', 'society.politics', 'world.time']);
     const result = dispatchGovernance(manager, 'POLITICAL_CRISIS_OPENED', { crisis }, [groupId],
       'Krisis politik ' + ruleId + ' pada ' + group.name,
-      draft => { applyPoliticalCrisisOpenedToDraft(draft, { crisis }); });
+      draft => { applyPoliticalCrisisOpenedToDraft(draft, { crisis }); },
+      revision, ['society.groups', 'society.politics', 'world.time']);
     if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', crises, events, result };
     crises.push(crisis);
     events.push(result.event);

@@ -168,6 +168,18 @@ export class SystemRegistry {
     return manifest ? canonicalClone(manifest) : null;
   }
 
+  /**
+   * Koreksi audit Pegi Tahap A: pemilik domain menurut manifest terdaftar
+   * (reverse lookup owns). Dipakai runtime untuk MENENTUKAN writerSystemId
+   * patch — writer tidak bebas dipilih handler. Null bila tak ada pemilik.
+   */
+  getDomainOwner(domainId) {
+    for (const systemId of sortedStrings([...this._manifests.keys()])) {
+      if (this._manifests.get(systemId).owns.includes(domainId)) return systemId;
+    }
+    return null;
+  }
+
   hasSystem(systemId) {
     return this._manifests.has(systemId);
   }

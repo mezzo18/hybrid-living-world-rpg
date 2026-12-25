@@ -17,6 +17,8 @@ import {
   resolveNeedDefinitions,
 } from './biology-rules.js';
 import { validateLifeStateV2 } from './life-state-schema.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const BIOLOGY_EVENT_TYPES = Object.freeze([
   'NEED_DRIFT_APPLIED', 'NEED_THRESHOLD_CROSSED', 'HEALTH_CHANGED',
@@ -38,6 +40,23 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView character-engine.
+function biologyView(manager, domains = ['character.biology', 'character.identity', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'character-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('character.biology')) state.lifeStatesV2 = view.read('character.biology');
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('character.needs')) {
+    const needs = view.read('character.needs');
+    state.lifeStates = needs.lifeStates;
+    state.lifeStatesV2 = needs.lifeStatesV2;
+  }
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
+}
+function freshLifeStateV2(manager, characterId) {
+  return canonicalClone(findLifeStateV2(biologyView(manager, ['character.biology']).state, characterId));
 }
 function resolvePolicy(options = {}) {
   const registry = resolveNeedDefinitions(options.needDefinitions ?? null);
@@ -329,19 +348,21 @@ export function lifecycleAdvancedReducer(draft, event) {
 
 // --- Layanan transaksi resmi ---
 
-function dispatchBiologyEvents(manager, characterId, steps) {
+function dispatchBiologyEvents(manager, characterId, steps, reads = ['character.biology', 'world.time']) {
   const events = [];
   for (const step of steps) {
-    const result = manager.dispatchNew(
-      {
+    const { revision } = biologyView(manager, reads);
+    const result = dispatchSystemCommand(manager, {
+      systemId: 'character-engine', reads, expectedRevision: revision,
+      event: {
         type: step.type,
         targetIds: [characterId],
         causeType: 'SYSTEM',
         payload: step.payload,
         effects: [{ system: 'character-engine', description: step.description }],
       },
-      draft => { step.apply(draft, step.payload); },
-    );
+      mutator: draft => { step.apply(draft, step.payload); },
+    });
     if (!result.ok) return { ok: false, failedEventType: step.type, result, events };
     events.push(result.event);
   }
@@ -360,7 +381,7 @@ export function applyBiologyAdvance(manager, characterId, toTick, options = {}) 
   if (!isNonEmptyString(characterId)) throw new TypeError(fn + ': characterId wajib string tidak kosong');
   if (!Number.isSafeInteger(toTick) || toTick < 0) throw new RangeError(fn + ': toTick wajib integer >= 0');
   const { registry, policyVersion } = resolvePolicy(options);
-  const state = manager.getState();
+  const { state } = biologyView(manager);
   const entry = findLifeStateV2(state, characterId);
   if (!entry) throw codedError('BIOLOGY_LIFE_STATE_NOT_FOUND', 'LifeStateV2 tidak ditemukan untuk karakter: ' + characterId);
   if (entry.status === 'deceased') {
@@ -440,11 +461,11 @@ export function applyBiologyAdvance(manager, characterId, toTick, options = {}) 
     });
   }
   const dispatched = dispatchBiologyEvents(manager, characterId, steps);
-  if (!dispatched.ok) return { ok: false, changed: false, ...dispatched, entry: canonicalClone(findLifeStateV2(manager.getState(), characterId)) };
+  if (!dispatched.ok) return { ok: false, changed: false, ...dispatched, entry: freshLifeStateV2(manager, characterId) };
   return {
     ok: true, changed: true, events: dispatched.events,
     crossings: projection.crossings, healthPenalties: projection.healthPenalties,
-    entry: canonicalClone(findLifeStateV2(manager.getState(), characterId)),
+    entry: freshLifeStateV2(manager, characterId),
   };
 }
 
@@ -476,7 +497,7 @@ export function applyHealthEffect(manager, command) {
     && !['incapacitated', 'active', 'missing'].includes(command.targetStatus)) {
     throw new RangeError(fn + ': targetStatus harus incapacitated|active|missing');
   }
-  const state = manager.getState();
+  const { state } = biologyView(manager);
   const entry = findLifeStateV2(state, command.characterId);
   if (!entry) throw codedError('BIOLOGY_LIFE_STATE_NOT_FOUND', 'LifeStateV2 tidak ditemukan untuk karakter: ' + command.characterId);
   if (entry.status === 'deceased') {
@@ -531,7 +552,7 @@ export function applyHealthEffect(manager, command) {
   }
   const dispatched = dispatchBiologyEvents(manager, command.characterId, steps);
   if (!dispatched.ok) return { ok: false, changed: false, ...dispatched };
-  return { ok: true, changed: steps.length > 0, events: dispatched.events, entry: canonicalClone(findLifeStateV2(manager.getState(), command.characterId)) };
+  return { ok: true, changed: steps.length > 0, events: dispatched.events, entry: freshLifeStateV2(manager, command.characterId) };
 }
 
 /** Pulihkan karakter missing ke active lewat perintah eksplisit (§77.1). */
@@ -547,7 +568,7 @@ export function advanceCharacterAge(manager, characterId, deltaTicks) {
   if (!Number.isSafeInteger(deltaTicks) || deltaTicks < 1) {
     throw new RangeError(fn + ': deltaTicks wajib integer >= 1');
   }
-  const state = manager.getState();
+  const { state } = biologyView(manager);
   const entry = findLifeStateV2(state, characterId);
   if (!entry) throw codedError('BIOLOGY_LIFE_STATE_NOT_FOUND', 'LifeStateV2 tidak ditemukan untuk karakter: ' + characterId);
   const character = (Array.isArray(state.characters) ? state.characters : [])
@@ -566,7 +587,7 @@ export function advanceCharacterAge(manager, characterId, deltaTicks) {
     description: 'Umur ' + characterId + ' maju ' + deltaTicks + ' tick',
     payload,
     apply: applyLifecycleToDraft,
-  }]);
+  }], ['character.biology', 'character.identity', 'world.time']);
   if (!dispatched.ok) return { ok: false, changed: false, ...dispatched };
-  return { ok: true, changed: true, events: dispatched.events, entry: canonicalClone(findLifeStateV2(manager.getState(), characterId)) };
+  return { ok: true, changed: true, events: dispatched.events, entry: freshLifeStateV2(manager, characterId) };
 }

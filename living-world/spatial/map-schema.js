@@ -6,6 +6,8 @@
 // Layanan createMap/updateTile menulis lewat transaksi resmi;
 // updateTile menaikkan map.version sehingga route lama stale.
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const WORLD_MAP_FIELDS = Object.freeze([
   'id', 'regionId', 'width', 'height', 'tileSizeMm', 'version', 'tiles', 'portals', 'policyVersion',
@@ -279,7 +281,9 @@ export function createMap(manager, input) {
   const fn = 'createMap';
   assertManager(manager, fn);
   const map = createWorldMap(input);
-  const state = manager.getState();
+  // Koreksi Tahap G: precondition via readView domain spatial.maps.
+  const { view, revision } = createManagerReadView(manager, 'spatial-engine');
+  const state = { maps: view.read('spatial.maps') };
   if (findMap(state, map.id)) {
     throw codedError('MAP_DUPLICATE', 'peta sudah ada: ' + map.id);
   }
@@ -291,11 +295,15 @@ export function createMap(manager, input) {
       }
     }
   }
-  const result = manager.dispatchNew({
-    type: 'MAP_CREATED', targetIds: [], causeType: 'SYSTEM',
-    payload: { map },
-    effects: [{ system: 'spatial-engine', description: 'Peta ' + map.id + ' dibuat (' + map.width + 'x' + map.height + ')' }],
-  }, draft => { applyMapCreatedToDraft(draft, { map }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'spatial-engine', reads: ['spatial.maps'], expectedRevision: revision,
+    event: {
+      type: 'MAP_CREATED', targetIds: [], causeType: 'SYSTEM',
+      payload: { map },
+      effects: [{ system: 'spatial-engine', description: 'Peta ' + map.id + ' dibuat (' + map.width + 'x' + map.height + ')' }],
+    },
+    mutator: draft => { applyMapCreatedToDraft(draft, { map }); },
+  });
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, map: canonicalClone(map), events: [result.event] };
 }
@@ -308,7 +316,11 @@ export function createMap(manager, input) {
 export function updateTile(manager, mapId, tile) {
   const fn = 'updateTile';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'spatial-engine');
+  const state = {
+    maps: view.read('spatial.maps'),
+    occupancies: view.read('spatial.occupancy'),
+  };
   const current = findMap(state, mapId);
   if (!current) throw codedError('MAP_NOT_FOUND', 'peta tidak ditemukan: ' + mapId);
   const check = validateTileRecord(tile);
@@ -331,11 +343,15 @@ export function updateTile(manager, mapId, tile) {
   if (!afterCheck.valid) {
     throw codedError('MAP_INVALID', afterCheck.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
   }
-  const result = manager.dispatchNew({
-    type: 'TILE_UPDATED', targetIds: [], causeType: 'SYSTEM',
-    payload: { map: after },
-    effects: [{ system: 'spatial-engine', description: 'Tile (' + tile.x + ',' + tile.y + ') peta ' + mapId + ' diperbarui ke versi ' + after.version }],
-  }, draft => { applyMapUpdatedToDraft(draft, { map: after }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'spatial-engine', reads: ['spatial.maps', 'spatial.occupancy'], expectedRevision: revision,
+    event: {
+      type: 'TILE_UPDATED', targetIds: [], causeType: 'SYSTEM',
+      payload: { map: after },
+      effects: [{ system: 'spatial-engine', description: 'Tile (' + tile.x + ',' + tile.y + ') peta ' + mapId + ' diperbarui ke versi ' + after.version }],
+    },
+    mutator: draft => { applyMapUpdatedToDraft(draft, { map: after }); },
+  });
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, map: after, events: [result.event] };
 }

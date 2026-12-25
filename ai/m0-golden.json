@@ -2,8 +2,8 @@
   "kind": "living-world-m0-golden",
   "engineVersion": "m2.17.0",
   "tests": {
-    "total": 747,
-    "passed": 747,
+    "total": 801,
+    "passed": 801,
     "ok": true,
     "categories": {
       "clock": {
@@ -114,6 +114,10 @@
         "total": 12,
         "passed": 12
       },
+      "session-pending": {
+        "total": 7,
+        "passed": 7
+      },
       "global-scheduler": {
         "total": 12,
         "passed": 12
@@ -121,6 +125,14 @@
       "world-runtime": {
         "total": 15,
         "passed": 15
+      },
+      "ownership-barrier": {
+        "total": 8,
+        "passed": 8
+      },
+      "runtime-purity": {
+        "total": 6,
+        "passed": 6
       },
       "life-state": {
         "total": 11,
@@ -278,7 +290,23 @@
         "total": 7,
         "passed": 7
       },
+      "pixel-integration": {
+        "total": 8,
+        "passed": 8
+      },
+      "system-boundary": {
+        "total": 11,
+        "passed": 11
+      },
+      "session-persistence": {
+        "total": 5,
+        "passed": 5
+      },
       "snapshot-envelope": {
+        "total": 9,
+        "passed": 9
+      },
+      "journal-ambiguous": {
         "total": 9,
         "passed": 9
       },
@@ -288,8 +316,8 @@
       }
     },
     "regressionSecondRun": {
-      "total": 747,
-      "passed": 747,
+      "total": 801,
+      "passed": 801,
       "ok": true
     }
   },
@@ -399,8 +427,9 @@
     }
   },
   "verifiedIn": [
-    "execute_js Worker di luar halaman: suite penuh 747/747 DUA run identik (hash hasil 5ecdc6eb) via scratch/run-full.js atas source final, plus satu run penuh atas bundle publik m0-test-bundle.js (finalize, hash hasil sama 5ecdc6eb); runner publik independen --twice terhadap bundle terpublikasi https://user.uploads.dev/file/d3edbb994276fe2b21cdc61cabceb188.js: ok=true, 747/747, goldenMatch=true, secondRun identical=true (scratch/qa-final/public-runner.json)",
-    "browser preview (Perchance iframe): run penuh sinkron di harness preview dikenal membeku (sejak M2.3.0) — ditandai NOT RUN secara jujur; gate Node asli = GitHub Actions setelah push pemilik"
+    "execute_js Worker di luar halaman: suite penuh 801/801 DUA run identik (hash hasil d26a12c4) via scratch/run-full.js atas source final, plus satu run penuh atas bundle publik m0-test-bundle.js (finalize); runner publik independen --twice terhadap bundle terpublikasi diverifikasi terpisah (hasil di scratch/qa-tahapg/); pemeriksaan statis src/tools/architecture-audit.mjs 93 berkas 0 pelanggaran 0 siklus impor",
+    "browser preview (Perchance iframe): jalur UI Pixel2D aktif diverifikasi langsung (bootstrap dunia, gerak WASD terpantau berpindah, wall tile menolak dengan posisi tetap, Play/Sleep +480 lewat SessionDriver, Pause membekukan tick, refresh tanpa catch-up, screenshot canvas scratch/shots/pixel-canvas.png); run suite penuh sinkron di harness preview dikenal membeku (sejak M2.3.0) — ditandai NOT RUN secara jujur; gate Node asli = GitHub Actions setelah push pemilik",
+    "runner publik Tahap G https://user.uploads.dev/file/d5659c280f647bba3022162a2e1880bc.js (default bundle https://user.uploads.dev/file/11db2648566a29ed462e942477a264d7.js) dijalankan independen via Worker main([url,\"--twice\"]): ok=true, 801/801, goldenMatch=true, secondRun identical=true (bukti scratch/qa-tahapg/public-runner.json)"
   ],
   "characterM102": {
     "stage": "M1.0.2 — World Ruleset Adoption & Constructor Safety",
@@ -605,9 +634,52 @@
     },
     "compatibility": "Seluruh batch additive: collections state baru opsional (golden 32c31f71fe07a438 tick 43650 dan integrasi 35ed6058a4c17d20 tidak pernah berubah); snapshot schema v1 tetap termuat via jalur restore lama; ENGINE_VERSION m2.3.1 -> m2.17.0 bertahap per batch.",
     "tests": {
-      "total": 747,
-      "passed": 747
+      "total": 801,
+      "passed": 801
     },
     "acceptance": "Penerimaan program Blueprint v1.4 menunggu audit Pegi; changelog penerimaan belum ditulis sebelum audit tersebut."
+  },
+  "correctionAuditPegi": {
+    "instruction": "INSTRUKSI KOREKSI TEKNIS B1–B13 (Pegi, 2026-12-25) — status sebelumnya KOREKSI WAJIB / BELUM DITERIMA",
+    "status": "READY_FOR_PEGI_REAUDIT (bukan ACCEPTED; penerimaan menunggu audit ulang Pegi + persetujuan mezzo18)",
+    "stages": {
+      "A": "B1 ownership/write-barrier: TransactionContext multi-writer, validasi sebelum mutator, registry wajib, SystemReadView + read barrier, event-write-authority map (128 event type)",
+      "B": "B3 proposal purity: handler tanpa manager (readView beku + clock facade + RNG runtime), segmen atomik, konflik domain menolak segmen, RNG checkpoint per segmen, guard fase proposal",
+      "C": "B2 SessionDriver pendingWorldMinutes + partial-commit accounting + retry key baru; pause/stop mempertahankan pending",
+      "D": "B13 two-slot journal: ambiguous pointer commit terverifikasi read-back (POINTER_COMMIT_UNKNOWN), generation safety",
+      "E": "B12 integrasi Pixel2D aktif di index.html + createStepMoveExecutor (B8 Movement) + tests/pixel-integration (8 tes) + verifikasi browser",
+      "F": "Audit B4–B11: tidak ditemukan pelanggaran terbukti baru (grep Math.random/Date hanya komentar & lapisan profiling terisolasi; semua tulis lewat jalur tervalidasi)"
+    },
+    "tests": {
+      "total": 801,
+      "passed": 801,
+      "newSuites": {
+        "ownership-barrier": 8,
+        "runtime-purity": 6,
+        "session-pending": 7,
+        "journal-ambiguous": 9,
+        "pixel-integration": 8
+      }
+    },
+    "compatibility": "Versi tetap m2.17.0/M2.17.0; golden 32c31f71fe07a438 (tick 43650) dan integrasi 35ed6058a4c17d20 TIDAK berubah; tidak ada tes yang dihapus atau validasi yang dilonggarkan."
+  },
+  "architectureCorrectionTahapG": {
+    "instruction": "INSTRUKSI KOREKSI ARSITEKTUR LANJUTAN B1–B13 (Pegi, 2026-12-25) — status sebelumnya NEEDS_ARCHITECTURAL_CORRECTION",
+    "status": "READY_FOR_PEGI_REAUDIT (bukan ACCEPTED; penerimaan menunggu audit ulang Pegi + persetujuan mezzo18)",
+    "groups": {
+      "A": "Jalur transaksi: layanan baru B4–B11 dimigrasi dari dispatchNew langsung ke dispatchSystemCommand (actor, deklarasi reads/writes, otoritas writer, expectedRevision, idempotency opsional) di atas TransactionManager yang sama; dispatchNew dipertahankan sebagai compatibility path terdaftar (world-manager advanceMinutes, world-runtime, implementasi read-view/transaction-context, legacy adapter pra-B1)",
+      "B": "Batas impor: impor lintas-domain hanya via <domain>/public-api.js pemilik; checker src/tools/architecture-audit.mjs R1/R2/R3 — 93 berkas, 0 pelanggaran, 0 siklus impor baru",
+      "C": "Read barrier: layanan baru membaca via createManagerReadView + deklarasi DEFAULT_READS lengkap (domain baru world.events/world.identity/world.scheduler/narrative.texts); getState() tersisa hanya grup pengecualian terdaftar",
+      "D": "Persistence SessionDriver: pendingWorldMinutes/pendingRequestId tetap sesi-scoped in-memory (kontrak §75.1/§90.1 hanya mewajibkan status+remainderNumerator persisten); tanpa perubahan schema envelope; konsekuensi reload (tanpa catch-up/duplikasi) dibuktikan suite session-persistence dan dilaporkan untuk keputusan eksplisit mezzo18"
+    },
+    "tests": {
+      "total": 801,
+      "passed": 801,
+      "newSuites": {
+        "system-boundary": 11,
+        "session-persistence": 5
+      }
+    },
+    "compatibility": "Versi tetap m2.17.0/M2.17.0; golden 32c31f71fe07a438 (tick 43650) dan integrasi 35ed6058a4c17d20 TIDAK berubah; compatibility API legacy dipertahankan; tidak ada perilaku simulasi yang diubah."
   }
 }

@@ -15,6 +15,7 @@ import {
   MEMORY_TYPE_MAX_LENGTH,
   MEMORY_SOURCE_TYPES,
 } from './memory.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 /** Mode pengurutan retrieval yang sah. */
 export const MEMORY_RETRIEVAL_SORTS = Object.freeze(['priority', 'newest', 'oldest', 'insertion']);
@@ -183,9 +184,17 @@ export function retrieveMemories(manager, query) {
   }
   const ownerId = query.ownerId;
 
-  const state = manager.getState();
+  // Koreksi Tahap G: query baca lewat SystemReadView memory-engine
+  // (memories + karakter + lokasi + waktu terdeklarasi).
+  const { view } = createManagerReadView(manager, 'memory-engine');
+  const state = {
+    memories: view.read('memory.longTerm'),
+    characters: view.read('character.identity'),
+    locations: view.read('world.locations'),
+    currentTime: view.read('world.time').currentTime,
+  };
   if (!state || typeof state !== 'object') {
-    throw new TypeError(fn + ': manager.getState() tidak mengembalikan state dunia');
+    throw new TypeError(fn + ': read view tidak mengembalikan state dunia');
   }
   const currentTick = state.currentTime ? state.currentTime.tick : undefined;
   if (!Number.isInteger(currentTick) || currentTick < 0) {

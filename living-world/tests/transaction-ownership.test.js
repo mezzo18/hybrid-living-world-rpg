@@ -32,6 +32,7 @@ function registry() {
     manifests: [
       manifest({
         systemId: 'world-core', owns: ['world.time', 'world.locations'],
+        reads: ['world.time'],
         publishes: ['TIME_ADVANCED'], replayModes: { TIME_ADVANCED: 'state-reducer' },
       }),
       manifest({
@@ -147,7 +148,7 @@ export function getTransactionOwnershipTests() {
           { moveMinutes: 30 },
           ctxInput({ idempotencyKey: 'idem-ok-1' }),
           (readView, context) => {
-            assertEqual(readView.currentTime.tick, 0, 'handler membaca view ter-commit');
+            assertEqual(readView.read('world.time').currentTime.tick, 0, 'handler membaca view ter-commit');
             context.write('world.time', advancePatch(w, 30));
             return {
               eventDrafts: [Object.assign(timeEvent(w, 'evt_900001', 30), {})],

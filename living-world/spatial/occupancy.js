@@ -11,6 +11,8 @@
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
 import { findMap, getTile, isInBounds } from './map-schema.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const OCCUPANCY_FIELDS = Object.freeze(['mapId', 'x', 'y', 'entityIds']);
 export const TILE_RESERVATION_FIELDS = Object.freeze([
@@ -38,6 +40,22 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition layanan occupancy dibaca lewat
+// SystemReadView spatial-engine (partial state segar + revision untuk
+// optimistic concurrency), bukan getState penuh.
+function occupancyView(manager, domains = ['spatial.maps', 'spatial.occupancy', 'spatial.routes', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'spatial-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('spatial.maps')) state.maps = view.read('spatial.maps');
+  if (domains.includes('spatial.occupancy')) state.occupancies = view.read('spatial.occupancy');
+  if (domains.includes('spatial.routes')) {
+    const routes = view.read('spatial.routes');
+    state.tileReservations = routes.tileReservations;
+    state.movements = routes.movements;
+  }
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 
 export function validateOccupancy(entry, path = 'occupancy') {
@@ -263,7 +281,7 @@ export function tileReservationExpiredReducer(draft, event) {
 export function placeEntity(manager, entityId, mapId, x, y, options = {}) {
   const fn = 'placeEntity';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state, revision } = occupancyView(manager, ['spatial.maps', 'spatial.occupancy']);
   const check = canOccupy(state, entityId, mapId, x, y);
   if (!check.ok) return { ok: false, reason: check.reason, events: [] };
   const from = findEntityPosition(state, entityId);
@@ -284,11 +302,15 @@ export function placeEntity(manager, entityId, mapId, x, y, options = {}) {
     entityIds: [...new Set([...(targetBefore ? targetBefore.entityIds : []), entityId])].sort(),
   });
   const payload = { entityId, from, to: { mapId, x, y }, occupanciesAfter, movement: null, reservation: null };
-  const result = manager.dispatchNew({
-    type: 'ENTITY_MOVED', targetIds: [entityId], causeType: 'SYSTEM',
-    payload,
-    effects: [{ system: 'spatial-engine', description: entityId + ' ditempatkan di peta ' + mapId + ' (' + x + ',' + y + ')' }],
-  }, draft => { applyEntityMovedToDraft(draft, payload); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'spatial-engine', reads: ['spatial.maps', 'spatial.occupancy'], expectedRevision: revision,
+    event: {
+      type: 'ENTITY_MOVED', targetIds: [entityId], causeType: 'SYSTEM',
+      payload,
+      effects: [{ system: 'spatial-engine', description: entityId + ' ditempatkan di peta ' + mapId + ' (' + x + ',' + y + ')' }],
+    },
+    mutator: draft => { applyEntityMovedToDraft(draft, payload); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, changed: true, position: { mapId, x, y }, events: [result.event] };
 }
@@ -317,7 +339,7 @@ export function reserveTile(manager, input) {
   const fn = 'reserveTile';
   assertManager(manager, fn);
   if (!isPlainObject(input)) throw new TypeError(fn + ': input wajib objek');
-  const state = manager.getState();
+  const { state, revision } = occupancyView(manager);
   const tick = input.startTick ?? state.currentTime.tick;
   if (!Number.isSafeInteger(tick) || tick < 0) throw new RangeError(fn + ': startTick wajib integer >= 0');
   const routeIndex = input.routeIndex ?? 0;
@@ -345,11 +367,15 @@ export function reserveTile(manager, input) {
   }
   const conflict = reservationConflicts(state, reservation);
   if (conflict) return { ok: false, reason: conflict, events: [] };
-  const result = manager.dispatchNew({
-    type: 'MOVE_RESERVED', targetIds: [input.entityId], causeType: 'SYSTEM',
-    payload: { reservation },
-    effects: [{ system: 'spatial-engine', description: 'Tile (' + input.x + ',' + input.y + ') peta ' + input.mapId + ' direservasi untuk ' + input.entityId }],
-  }, draft => { applyReservationCreatedToDraft(draft, { reservation }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'spatial-engine', reads: ['spatial.maps', 'spatial.occupancy', 'spatial.routes', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'MOVE_RESERVED', targetIds: [input.entityId], causeType: 'SYSTEM',
+      payload: { reservation },
+      effects: [{ system: 'spatial-engine', description: 'Tile (' + input.x + ',' + input.y + ') peta ' + input.mapId + ' direservasi untuk ' + input.entityId }],
+    },
+    mutator: draft => { applyReservationCreatedToDraft(draft, { reservation }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, reservation, changed: true, events: [result.event] };
 }
@@ -370,18 +396,22 @@ function canOccupyAt(state, entityId, mapId, x, y) {
 export function releaseReservation(manager, reservationId, options = {}) {
   const fn = 'releaseReservation';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state, revision } = occupancyView(manager, ['spatial.routes']);
   const current = findReservation(state, reservationId);
   if (!current) throw codedError('RESERVATION_NOT_FOUND', 'reservasi tidak ditemukan: ' + reservationId);
   if (current.status !== 'active') {
     return { ok: true, changed: false, reservation: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: 'released' };
-  const result = manager.dispatchNew({
-    type: 'TILE_RESERVATION_RELEASED', targetIds: [current.entityId], causeType: 'SYSTEM',
-    payload: { reservation: after, reason: options.reason ?? 'released' },
-    effects: [{ system: 'spatial-engine', description: 'Reservasi ' + reservationId + ' dilepas' }],
-  }, draft => { applyReservationUpdatedToDraft(draft, { reservation: after }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'spatial-engine', reads: ['spatial.routes'], expectedRevision: revision,
+    event: {
+      type: 'TILE_RESERVATION_RELEASED', targetIds: [current.entityId], causeType: 'SYSTEM',
+      payload: { reservation: after, reason: options.reason ?? 'released' },
+      effects: [{ system: 'spatial-engine', description: 'Reservasi ' + reservationId + ' dilepas' }],
+    },
+    mutator: draft => { applyReservationUpdatedToDraft(draft, { reservation: after }); },
+  });
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, changed: true, reservation: after, events: [result.event] };
 }
@@ -390,7 +420,7 @@ export function releaseReservation(manager, reservationId, options = {}) {
 export function sweepReservations(manager) {
   const fn = 'sweepReservations';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = occupancyView(manager, ['spatial.routes', 'world.time']);
   const tick = state.currentTime.tick;
   const due = (Array.isArray(state.tileReservations) ? state.tileReservations : [])
     .filter(r => r && r.status === 'active' && r.expiresTick <= tick)
@@ -399,11 +429,17 @@ export function sweepReservations(manager) {
   const events = [];
   for (const reservation of due) {
     const after = { ...canonicalClone(reservation), status: 'expired' };
-    const result = manager.dispatchNew({
-      type: 'TILE_RESERVATION_EXPIRED', targetIds: [reservation.entityId], causeType: 'SYSTEM',
-      payload: { reservation: after, reason: 'expired' },
-      effects: [{ system: 'spatial-engine', description: 'Reservasi ' + reservation.id + ' kedaluwarsa' }],
-    }, draft => { applyReservationUpdatedToDraft(draft, { reservation: after }); });
+    // Revision segar per iterasi: dispatch sebelumnya mengubah revision.
+    const { revision } = occupancyView(manager, ['spatial.routes', 'world.time']);
+    const result = dispatchSystemCommand(manager, {
+      systemId: 'spatial-engine', reads: ['spatial.routes', 'world.time'], expectedRevision: revision,
+      event: {
+        type: 'TILE_RESERVATION_EXPIRED', targetIds: [reservation.entityId], causeType: 'SYSTEM',
+        payload: { reservation: after, reason: 'expired' },
+        effects: [{ system: 'spatial-engine', description: 'Reservasi ' + reservation.id + ' kedaluwarsa' }],
+      },
+      mutator: draft => { applyReservationUpdatedToDraft(draft, { reservation: after }); },
+    });
     if (!result.ok) return { ok: false, expiredIds, events, result };
     expiredIds.push(reservation.id);
     events.push(result.event);

@@ -279,7 +279,7 @@ export function tickCharacterScheduler(manager, registry = createDefaultActionRe
   const prepared = manager.getState();
   const outcomes = applySchedulerState(prepared, now, registry, manager.clock.calendar.minutesPerHour);
   return manager.dispatchNew(
-    { type: 'NPC_SCHEDULE_TICK', timestamp: now, payload: { tick: now.tick, outcomes } },
+    { type: 'NPC_SCHEDULE_TICK', timestamp: now, writerSystemId: 'character-engine', writeDomains: ['character.identity', 'character.needs', 'character.activity'], payload: { tick: now.tick, outcomes } },
     draft => {
       if (Array.isArray(prepared.lifeStates)) draft.lifeStates = canonicalClone(prepared.lifeStates);
       draft.characters = canonicalClone(prepared.characters);
@@ -313,6 +313,13 @@ export function advanceLifeSimulation(manager, hours, registry = createDefaultAc
   const result = manager.dispatchNew(
     {
       type: 'TIME_ADVANCED',
+      writeDomains: ['world.time', 'character.identity', 'character.needs', 'character.activity'],
+      writeAuthorities: {
+        'world.time': 'world-core',
+        'character.identity': 'character-engine',
+        'character.needs': 'character-engine',
+        'character.activity': 'character-engine',
+      },
       timestamp: to,
       causeType: 'SIMULATION',
       payload: {

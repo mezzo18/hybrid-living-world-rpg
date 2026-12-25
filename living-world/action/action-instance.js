@@ -7,7 +7,7 @@
 // tidak memuat 'interrupted' — dicatat untuk audit Pegi.
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
-import { isJsonSafeValue } from '../perception/observation.js';
+import { isJsonSafeValue } from '../perception/public-api.js';
 
 export const ACTION_INSTANCE_FIELDS = Object.freeze([
   'id', 'actionId', 'actorId', 'targetRef', 'parameters', 'status',

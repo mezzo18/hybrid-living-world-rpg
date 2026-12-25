@@ -11,7 +11,9 @@
 // resmi WorldManager; move-to/interact mensyaratkan executor
 // pemanggil (Action System) — engine tidak mengarang aksi.
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
-import { acceptQuest, abandonQuest } from '../quest/quest.js';
+import { acceptQuest, abandonQuest } from '../quest/public-api.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const PLAYER_INTENT_FIELDS = Object.freeze([
   'intentId', 'playerId', 'inputSeq', 'issuedAtTick', 'intentType',
@@ -50,6 +52,17 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView player-engine.
+function playerView(manager, domains = ['player.inputState', 'character.identity', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'player-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('player.inputState')) state.playerIntentRecords = view.read('player.inputState');
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('spatial.maps')) state.maps = view.read('spatial.maps');
+  if (domains.includes('spatial.occupancy')) state.occupancies = view.read('spatial.occupancy');
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function checkClosed(errors, obj, fields, path) {
   for (const key of Object.keys(obj)) {
@@ -162,18 +175,22 @@ export function applyPlayerIntentRecordToDraft(draft, payload) {
 export function playerIntentRecordedReducer(draft, event) { applyPlayerIntentRecordToDraft(draft, event.payload); }
 export function playerIntentRejectedReducer(draft, event) { applyPlayerIntentRecordToDraft(draft, event.payload); }
 
-function dispatchRecord(manager, accepted, record, intent) {
+function dispatchRecord(manager, accepted, record, intent, revision) {
   const type = accepted ? 'PLAYER_INTENT_RECORDED' : 'PLAYER_INTENT_REJECTED';
-  return manager.dispatchNew({
-    type, targetIds: [record.playerId], causeType: 'SYSTEM',
-    payload: { record, intent },
-    effects: [{
-      system: 'player-engine',
-      description: accepted
-        ? 'Intent pemain ' + record.intentType + ' diterima'
-        : 'Intent pemain ' + record.intentType + ' ditolak: ' + record.reasonCode,
-    }],
-  }, draft => { applyPlayerIntentRecordToDraft(draft, { record }); });
+  return dispatchSystemCommand(manager, {
+    systemId: 'player-engine', reads: ['player.inputState', 'character.identity', 'world.time'], expectedRevision: revision,
+    event: {
+      type, targetIds: [record.playerId], causeType: 'SYSTEM',
+      payload: { record, intent },
+      effects: [{
+        system: 'player-engine',
+        description: accepted
+          ? 'Intent pemain ' + record.intentType + ' diterima'
+          : 'Intent pemain ' + record.intentType + ' ditolak: ' + record.reasonCode,
+      }],
+    },
+    mutator: draft => { applyPlayerIntentRecordToDraft(draft, { record }); },
+  });
 }
 
 /**
@@ -187,7 +204,7 @@ export function submitPlayerIntent(manager, intentInput, options = {}) {
   const fn = 'submitPlayerIntent';
   assertManager(manager, fn);
   const intent = createPlayerIntent(intentInput);
-  const state = manager.getState();
+  const { state } = playerView(manager);
   const prior = findPlayerIntentRecord(state, intent.intentId);
   if (prior) {
     return {
@@ -218,7 +235,9 @@ export function submitPlayerIntent(manager, intentInput, options = {}) {
     status: rejection === null ? 'accepted' : 'rejected',
     reasonCode: rejection, tick,
   };
-  const result = dispatchRecord(manager, rejection === null, record, intent);
+  // Revision segar: executor di atas dapat mengubah revision (quest/time).
+  const { revision } = playerView(manager);
+  const result = dispatchRecord(manager, rejection === null, record, intent, revision);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return {
     ok: rejection === null, duplicate: false, reasonCode: rejection,

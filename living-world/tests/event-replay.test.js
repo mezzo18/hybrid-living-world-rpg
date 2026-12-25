@@ -6,7 +6,7 @@ import { replayEvents } from '../core/event-replay.js';
 import { assert, assertDeepEqual, assertEqual, assertThrows } from './assert.js';
 
 function buildWorld() {
-  const m = new WorldManager({ worldId: 'living-village-01', seed: 12345 });
+  const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 12345 });
   m.advanceMinutes(60);
   m.advanceHours(5);
   const snap = JSON.parse(JSON.stringify(m.snapshot())); // tick 360, 2 event
@@ -55,7 +55,7 @@ export function getEventReplayTests() {
     {
       name: 'event tanpa reducer (RNG_DRAW) → REPLAY_UNSUPPORTED jujur, applied 0, state = snapshot awal',
       run() {
-        const m = new WorldManager({ seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 5 });
         m.advanceMinutes(60);
         const snap = JSON.parse(JSON.stringify(m.snapshot()));
         const draw = m.dispatchNew({ type: 'RNG_DRAW', payload: { draw: 'd1' } }, draft => {
@@ -145,7 +145,7 @@ export function getEventReplayTests() {
     {
       name: 'reducer kustom lewat options.reducers bekerja; snapshot tidak valid & events bukan array ditolak',
       run() {
-        const m = new WorldManager({ seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 5 });
         m.advanceMinutes(60);
         const snap = JSON.parse(JSON.stringify(m.snapshot()));
         const mark = m.dispatchNew({ type: 'TEST_MARK', payload: { mark: 'tanda-1' } });
@@ -181,7 +181,7 @@ export function getEventReplayTests() {
         continued.advanceDays(27);
         assertDeepEqual(continued.getState(), expectedState);
 
-        const host = new WorldManager({ seed: 1 });
+        const host = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         host.loadSnapshot(JSON.parse(JSON.stringify(snap)));
         assertEqual(host.hash(), snap.stateHash);
         assertEqual(host.getState().eventLog.length, snap.state.eventLog.length);

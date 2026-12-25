@@ -10,6 +10,8 @@
 // CRIME_RECORDED (audit).
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const CONFLICT_CASE_FIELDS = Object.freeze([
   'id', 'conflictType', 'participantIds', 'initiatorId', 'targetRef',
@@ -55,6 +57,19 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView conflict-engine.
+function conflictView(manager, domains = ['conflict.cases', 'character.identity', 'society.norms', 'world.events', 'world.identity', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'conflict-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('conflict.cases')) Object.assign(state, view.read('conflict.cases'));
+  if (domains.includes('conflict.wars')) state.wars = view.read('conflict.wars');
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('society.norms')) state.norms = view.read('society.norms');
+  if (domains.includes('world.events')) state.eventLog = view.read('world.events');
+  if (domains.includes('world.identity')) state.rulesetVersion = view.read('world.identity').rulesetVersion;
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function characterExists(state, characterId) {
   return (Array.isArray(state.characters) ? state.characters : [])
@@ -282,11 +297,15 @@ export function crimeRecordedReducer(draft, event) { applyCrimeRecordToDraft(dra
 export function crimeValidatedReducer(draft, event) { applyCrimeRecordToDraft(draft, event.payload); }
 export function crimeDismissedReducer(draft, event) { applyCrimeRecordToDraft(draft, event.payload); }
 
-function dispatchConflict(manager, type, payload, description) {
-  return manager.dispatchNew({
-    type, targetIds: [], causeType: 'SYSTEM', payload,
-    effects: [{ system: 'conflict-engine', description }],
-  }, draft => { applyConflictCaseToDraft(draft, payload); });
+function dispatchConflict(manager, type, payload, description, revision, reads) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'conflict-engine', reads, expectedRevision: revision,
+    event: {
+      type, targetIds: [], causeType: 'SYSTEM', payload,
+      effects: [{ system: 'conflict-engine', description }],
+    },
+    mutator: draft => { applyConflictCaseToDraft(draft, payload); },
+  });
 }
 function authorized(options, context) {
   if (typeof options.authorize !== 'function') return true;
@@ -298,7 +317,7 @@ export function proposeConflict(manager, input, options = {}) {
   const fn = 'proposeConflict';
   assertManager(manager, fn);
   if (!isPlainObject(input)) throw new TypeError(fn + ': input wajib objek');
-  const state = manager.getState();
+  const { state, revision } = conflictView(manager, ['conflict.cases', 'character.identity', 'world.identity', 'world.time']);
   const tick = options.tick ?? state.currentTime.tick;
   const participantIds = sortedUniqueIds(Array.isArray(input.participantIds) ? input.participantIds : []);
   const conflictCase = {
@@ -329,13 +348,14 @@ export function proposeConflict(manager, input, options = {}) {
     return { ok: false, reason: 'UNAUTHORIZED', events: [] };
   }
   const result = dispatchConflict(manager, 'CONFLICT_PROPOSED', { case: conflictCase },
-    'Konflik ' + conflictCase.conflictType + ' diusulkan oleh ' + conflictCase.initiatorId);
+    'Konflik ' + conflictCase.conflictType + ' diusulkan oleh ' + conflictCase.initiatorId,
+    revision, ['conflict.cases', 'character.identity', 'world.identity', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, case: conflictCase, events: [result.event] };
 }
 
 function transitionConflict(manager, conflictId, options, plan) {
-  const state = manager.getState();
+  const { state, revision } = conflictView(manager, ['conflict.cases']);
   const current = findConflictCase(state, conflictId);
   if (!current) throw codedError('CONFLICT_NOT_FOUND', 'konflik tidak ditemukan: ' + conflictId);
   const planned = plan(canonicalClone(current), state);
@@ -343,7 +363,7 @@ function transitionConflict(manager, conflictId, options, plan) {
     return { ok: false, reason: typeof planned === 'string' ? planned : 'TRANSITION_INVALID', case: current, events: [] };
   }
   const result = dispatchConflict(manager, planned.type, { case: planned.after, ...(planned.resolution ? { resolution: planned.resolution } : {}) },
-    planned.description);
+    planned.description, revision, ['conflict.cases']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   const out = { ok: true, case: planned.after, events: [result.event] };
   if (planned.resolution) out.resolution = planned.resolution;
@@ -354,7 +374,7 @@ function transitionConflict(manager, conflictId, options, plan) {
 export function activateConflict(manager, conflictId, options = {}) {
   const fn = 'activateConflict';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = conflictView(manager, ['conflict.cases', 'character.identity', 'world.time']);
   const current = findConflictCase(state, conflictId);
   if (!current) throw codedError('CONFLICT_NOT_FOUND', 'konflik tidak ditemukan: ' + conflictId);
   if (current.status !== 'proposed' && current.status !== 'paused') {
@@ -383,7 +403,7 @@ export function pauseConflict(manager, conflictId, input = {}, options = {}) {
   if (!isPlainObject(input) || !isNonEmptyString(input.interruptionId)) {
     throw codedError('INTERRUPTION_REQUIRED', fn + ': interruptionId wajib string tidak kosong');
   }
-  const state = manager.getState();
+  const { state } = conflictView(manager, ['conflict.cases', 'world.time']);
   const current = findConflictCase(state, conflictId);
   if (!current) throw codedError('CONFLICT_NOT_FOUND', 'konflik tidak ditemukan: ' + conflictId);
   if (current.status !== 'active') {
@@ -400,7 +420,7 @@ export function pauseConflict(manager, conflictId, input = {}, options = {}) {
 /** abortConflict: proposed→aborted saja; resolved/aborted terminal tak dapat dibuka kembali. */
 export function abortConflict(manager, conflictId, options = {}) {
   assertManager(manager, 'abortConflict');
-  const state = manager.getState();
+  const { state } = conflictView(manager, ['conflict.cases', 'world.time']);
   const current = findConflictCase(state, conflictId);
   if (!current) throw codedError('CONFLICT_NOT_FOUND', 'konflik tidak ditemukan: ' + conflictId);
   if (current.status !== 'proposed') {
@@ -421,7 +441,7 @@ export function submitConflictIntent(manager, conflictId, entityId, intent, opti
   if (!CONFLICT_INTENTS.includes(intent)) {
     throw codedError('CONFLICT_INVALID', fn + ': intent wajib salah satu ' + CONFLICT_INTENTS.join('|'));
   }
-  const state = manager.getState();
+  const { state, revision } = conflictView(manager, ['conflict.cases']);
   const current = findConflictCase(state, conflictId);
   if (!current) throw codedError('CONFLICT_NOT_FOUND', 'konflik tidak ditemukan: ' + conflictId);
   if (current.status !== 'active' && current.status !== 'paused') {
@@ -436,11 +456,15 @@ export function submitConflictIntent(manager, conflictId, entityId, intent, opti
     sideId: options.sideId ?? existing?.sideId ?? entityId,
     intent, status: CONFLICT_INTENT_STATUSES[intent],
   };
-  const result = manager.dispatchNew({
-    type: 'CONFLICT_INTENT_RECORDED', targetIds: [entityId], causeType: 'SYSTEM',
-    payload: { participant },
-    effects: [{ system: 'conflict-engine', description: entityId + ' berniat ' + intent + ' dalam konflik ' + conflictId }],
-  }, draft => { applyConflictParticipantToDraft(draft, { participant }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'conflict-engine', reads: ['conflict.cases'], expectedRevision: revision,
+    event: {
+      type: 'CONFLICT_INTENT_RECORDED', targetIds: [entityId], causeType: 'SYSTEM',
+      payload: { participant },
+      effects: [{ system: 'conflict-engine', description: entityId + ' berniat ' + intent + ' dalam konflik ' + conflictId }],
+    },
+    mutator: draft => { applyConflictParticipantToDraft(draft, { participant }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, participant, events: [result.event] };
 }
@@ -483,7 +507,7 @@ export function resolveConflict(manager, conflictId, input = {}, options = {}) {
   if (!isPlainObject(input) || !isNonEmptyString(input.outcomeCode)) {
     throw new TypeError(fn + ': input.outcomeCode wajib string tidak kosong');
   }
-  const state = manager.getState();
+  const { state } = conflictView(manager, ['conflict.cases', 'world.events', 'world.time']);
   const current = findConflictCase(state, conflictId);
   if (!current) throw codedError('CONFLICT_NOT_FOUND', 'konflik tidak ditemukan: ' + conflictId);
   if (current.status !== 'active' && current.status !== 'paused') {
@@ -550,7 +574,7 @@ export function recordCrime(manager, input, options = {}) {
   const fn = 'recordCrime';
   assertManager(manager, fn);
   if (!isPlainObject(input)) throw new TypeError(fn + ': input wajib objek');
-  const state = manager.getState();
+  const { state, revision } = conflictView(manager, ['conflict.cases', 'character.identity', 'world.events', 'world.time']);
   if (!characterExists(state, input.actorId)) {
     throw codedError('CHARACTER_NOT_FOUND', 'aktor kejahatan tidak terdaftar: ' + String(input.actorId));
   }
@@ -575,11 +599,15 @@ export function recordCrime(manager, input, options = {}) {
   if (findCrimeRecord(state, crime.id)) {
     throw codedError('CRIME_DUPLICATE', 'crime sudah ada: ' + crime.id);
   }
-  const result = manager.dispatchNew({
-    type: 'CRIME_RECORDED', targetIds: [crime.actorId], causeType: 'SYSTEM',
-    payload: { crime },
-    effects: [{ system: 'conflict-engine', description: 'Klaim kejahatan ' + crime.actType + ' dicatat (alleged)' }],
-  }, draft => { applyCrimeRecordToDraft(draft, { crime }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'conflict-engine', reads: ['conflict.cases', 'character.identity', 'world.events', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'CRIME_RECORDED', targetIds: [crime.actorId], causeType: 'SYSTEM',
+      payload: { crime },
+      effects: [{ system: 'conflict-engine', description: 'Klaim kejahatan ' + crime.actType + ' dicatat (alleged)' }],
+    },
+    mutator: draft => { applyCrimeRecordToDraft(draft, { crime }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, crime, events: [result.event] };
 }
@@ -591,7 +619,7 @@ export function validateCrime(manager, crimeId, input = {}, options = {}) {
   if (!isPlainObject(input) || !isNonEmptyString(input.lawId)) {
     throw new TypeError(fn + ': input.lawId wajib string tidak kosong');
   }
-  const state = manager.getState();
+  const { state, revision } = conflictView(manager, ['conflict.cases', 'society.norms']);
   const current = findCrimeRecord(state, crimeId);
   if (!current) throw codedError('CRIME_NOT_FOUND', 'crime tidak ditemukan: ' + crimeId);
   if (current.status !== 'alleged') {
@@ -605,11 +633,15 @@ export function validateCrime(manager, crimeId, input = {}, options = {}) {
     return { ok: false, reason: 'UNAUTHORIZED', crime: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: 'validated', lawId: input.lawId };
-  const result = manager.dispatchNew({
-    type: 'CRIME_VALIDATED', targetIds: [after.actorId], causeType: 'SYSTEM',
-    payload: { crime: after },
-    effects: [{ system: 'conflict-engine', description: 'Klaim ' + crimeId + ' divalidasi menurut ' + input.lawId }],
-  }, draft => { applyCrimeRecordToDraft(draft, { crime: after }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'conflict-engine', reads: ['conflict.cases', 'society.norms'], expectedRevision: revision,
+    event: {
+      type: 'CRIME_VALIDATED', targetIds: [after.actorId], causeType: 'SYSTEM',
+      payload: { crime: after },
+      effects: [{ system: 'conflict-engine', description: 'Klaim ' + crimeId + ' divalidasi menurut ' + input.lawId }],
+    },
+    mutator: draft => { applyCrimeRecordToDraft(draft, { crime: after }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, crime: after, events: [result.event] };
 }
@@ -617,7 +649,7 @@ export function validateCrime(manager, crimeId, input = {}, options = {}) {
 /** dismissCrime: alleged/validated→dismissed dengan otoritas. */
 export function dismissCrime(manager, crimeId, options = {}) {
   assertManager(manager, 'dismissCrime');
-  const state = manager.getState();
+  const { state, revision } = conflictView(manager, ['conflict.cases']);
   const current = findCrimeRecord(state, crimeId);
   if (!current) throw codedError('CRIME_NOT_FOUND', 'crime tidak ditemukan: ' + crimeId);
   if (current.status === 'dismissed') {
@@ -627,11 +659,15 @@ export function dismissCrime(manager, crimeId, options = {}) {
     return { ok: false, reason: 'UNAUTHORIZED', crime: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: 'dismissed' };
-  const result = manager.dispatchNew({
-    type: 'CRIME_DISMISSED', targetIds: [after.actorId], causeType: 'SYSTEM',
-    payload: { crime: after },
-    effects: [{ system: 'conflict-engine', description: 'Klaim ' + crimeId + ' ditolak' }],
-  }, draft => { applyCrimeRecordToDraft(draft, { crime: after }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'conflict-engine', reads: ['conflict.cases'], expectedRevision: revision,
+    event: {
+      type: 'CRIME_DISMISSED', targetIds: [after.actorId], causeType: 'SYSTEM',
+      payload: { crime: after },
+      effects: [{ system: 'conflict-engine', description: 'Klaim ' + crimeId + ' ditolak' }],
+    },
+    mutator: draft => { applyCrimeRecordToDraft(draft, { crime: after }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, changed: true, crime: after, events: [result.event] };
 }

@@ -5,11 +5,11 @@
 // evaluator M2.2.2 yang sudah ada, decay wrapper, dan snapshot
 // psikologi agregat. Psychology tidak pernah memilih aksi/kognisi.
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
-import { createDefaultEmotion } from '../character/emotion.js';
+import { createDefaultEmotion } from '../character/public-api.js';
 import {
   computeStimulusEmotion,
   applyEmotionDecayToDraft,
-} from '../character/emotion-simulation.js';
+} from '../character/public-api.js';
 import {
   applyMotivationCreatedToDraft,
   applyMotivationUpdatedToDraft,
@@ -22,6 +22,8 @@ import {
   evaluateInternalConflicts,
   resolveConflictPolicy,
 } from './internal-conflict.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 // --- EmotionStateV2 adapter (§78.2) ---
 
@@ -44,6 +46,26 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView psychology-engine.
+function psychologyView(manager, domains = ['psychology.motivation', 'psychology.conflict', 'character.identity', 'character.needs', 'knowledge.beliefs', 'society.relationships', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'psychology-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('psychology.personality')) state.personalities = view.read('psychology.personality');
+  if (domains.includes('psychology.emotion')) state.emotions = view.read('psychology.emotion');
+  if (domains.includes('psychology.motivation')) state.motivations = view.read('psychology.motivation');
+  if (domains.includes('psychology.conflict')) state.internalConflicts = view.read('psychology.conflict');
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('character.needs')) {
+    const needs = view.read('character.needs');
+    state.lifeStates = needs.lifeStates;
+    state.lifeStatesV2 = needs.lifeStatesV2;
+  }
+  if (domains.includes('knowledge.beliefs')) Object.assign(state, view.read('knowledge.beliefs'));
+  if (domains.includes('society.relationships')) state.relationships = view.read('society.relationships');
+  if (domains.includes('world.events')) state.eventLog = view.read('world.events');
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 
 /** Validasi EmotionStateV2 adapter: skala sama dengan kontrak M2.2.1 (0..100). */
@@ -292,19 +314,21 @@ export function getPsychologySnapshot(characterId, readView) {
 
 // --- Layanan transaksi resmi ---
 
-function dispatchPsychologyEvents(manager, steps) {
+function dispatchPsychologyEvents(manager, steps, reads) {
   const events = [];
   for (const step of steps) {
-    const result = manager.dispatchNew(
-      {
+    const { revision } = psychologyView(manager, reads);
+    const result = dispatchSystemCommand(manager, {
+      systemId: 'psychology-engine', reads, expectedRevision: revision,
+      event: {
         type: step.type,
         targetIds: step.targetIds,
         causeType: 'SYSTEM',
         payload: step.payload,
         effects: [{ system: 'character-engine', description: step.description }],
       },
-      draft => { step.apply(draft, step.payload); },
-    );
+      mutator: draft => { step.apply(draft, step.payload); },
+    });
     if (!result.ok) return { ok: false, failedEventType: step.type, result, events };
     events.push(result.event);
   }
@@ -319,7 +343,7 @@ function dispatchPsychologyEvents(manager, steps) {
 export function applyMotivationEvaluation(manager, event, options = {}) {
   const fn = 'applyMotivationEvaluation';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = psychologyView(manager);
   const candidates = evaluateMotivationTriggers(state, event, options);
   if (candidates.length === 0) return { ok: true, candidates, events: [] };
   const steps = [];
@@ -349,7 +373,8 @@ export function applyMotivationEvaluation(manager, event, options = {}) {
       });
     }
   }
-  const dispatched = dispatchPsychologyEvents(manager, steps);
+  const dispatched = dispatchPsychologyEvents(manager, steps,
+    ['psychology.motivation', 'psychology.conflict', 'character.identity', 'character.needs', 'knowledge.beliefs', 'society.relationships', 'world.time']);
   if (!dispatched.ok) return { ok: false, candidates, ...dispatched };
   return { ok: true, candidates, events: dispatched.events };
 }
@@ -358,7 +383,7 @@ export function applyMotivationEvaluation(manager, event, options = {}) {
 export function applyInternalConflictEvaluation(manager, characterId, options = {}) {
   const fn = 'applyInternalConflictEvaluation';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = psychologyView(manager, ['psychology.motivation', 'psychology.conflict']);
   const evaluation = evaluateInternalConflicts(characterId, state, options);
   if (!evaluation.conflict || evaluation.alreadyExists) {
     return { ok: true, created: false, evaluation, events: [] };
@@ -369,7 +394,7 @@ export function applyInternalConflictEvaluation(manager, characterId, options = 
     description: 'Konflik internal ' + characterId + ' terdeteksi (tension ' + evaluation.conflict.tensionMilli + ')',
     payload: { conflict: evaluation.conflict, pairs: evaluation.pairs },
     apply: applyInternalConflictCreatedToDraft,
-  }]);
+  }], ['psychology.motivation', 'psychology.conflict']);
   if (!dispatched.ok) return { ok: false, created: false, evaluation, ...dispatched };
   return { ok: true, created: true, evaluation, events: dispatched.events };
 }
@@ -385,7 +410,7 @@ export function updateMotivationStatus(manager, motivationId, statusAfter) {
   if (!['satisfied', 'suppressed', 'active'].includes(statusAfter)) {
     throw new RangeError(fn + ': statusAfter harus satisfied|suppressed|active (expired lewat expireMotivations)');
   }
-  const state = manager.getState();
+  const { state } = psychologyView(manager, ['psychology.motivation', 'world.time']);
   const existing = (state.motivations ?? []).find(m => m && m.id === motivationId);
   if (!existing) throw codedError('MOTIVATION_NOT_FOUND', 'motivasi tidak ditemukan: ' + motivationId);
   if (existing.status === 'expired') {
@@ -403,7 +428,7 @@ export function updateMotivationStatus(manager, motivationId, statusAfter) {
     description: 'Status motivasi ' + motivationId + ' → ' + statusAfter,
     payload: { motivation: after, reason: 'explicit-status' },
     apply: applyMotivationUpdatedToDraft,
-  }]);
+  }], ['psychology.motivation', 'world.time']);
   if (!dispatched.ok) return { ok: false, changed: false, ...dispatched };
   return { ok: true, changed: true, motivation: after, events: dispatched.events };
 }
@@ -416,7 +441,7 @@ export function updateMotivationStatus(manager, motivationId, statusAfter) {
 export function expireMotivations(manager) {
   const fn = 'expireMotivations';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = psychologyView(manager, ['psychology.motivation', 'psychology.conflict', 'world.time']);
   const nowTick = state.currentTime.tick;
   const expiring = (state.motivations ?? [])
     .filter(m => m && m.status === 'active' && m.expiresTick !== null && m.expiresTick <= nowTick)
@@ -433,9 +458,9 @@ export function expireMotivations(manager) {
       applyMotivationUpdatedToDraft(draft, payload);
     },
   }));
-  const dispatched = dispatchPsychologyEvents(manager, steps);
+  const dispatched = dispatchPsychologyEvents(manager, steps, ['psychology.motivation', 'world.time']);
   if (!dispatched.ok) return { ok: false, expiredIds, resolvedConflictIds: [], ...dispatched };
-  const afterState = manager.getState();
+  const { state: afterState } = psychologyView(manager, ['psychology.conflict', 'world.time']);
   const affected = (afterState.internalConflicts ?? [])
     .filter(c => c && c.status === 'active' && c.motiveIds.some(id => expiredIds.includes(id)))
     .sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -450,7 +475,7 @@ export function expireMotivations(manager) {
     },
     apply: applyInternalConflictResolvedToDraft,
   }));
-  const resolved = dispatchPsychologyEvents(manager, resolveSteps);
+  const resolved = dispatchPsychologyEvents(manager, resolveSteps, ['psychology.conflict', 'world.time']);
   if (!resolved.ok) return { ok: false, expiredIds, resolvedConflictIds: [], events: dispatched.events, ...resolved };
   return {
     ok: true, expiredIds,
@@ -465,7 +490,7 @@ export function resolveInternalConflict(manager, conflictId, resolutionId) {
   assertManager(manager, fn);
   if (!isNonEmptyString(conflictId)) throw new TypeError(fn + ': conflictId wajib string tidak kosong');
   if (!isNonEmptyString(resolutionId)) throw new TypeError(fn + ': resolutionId wajib string tidak kosong');
-  const state = manager.getState();
+  const { state } = psychologyView(manager, ['psychology.conflict', 'world.time']);
   const conflict = (state.internalConflicts ?? []).find(c => c && c.id === conflictId);
   if (!conflict) throw codedError('CONFLICT_NOT_FOUND', 'konflik tidak ditemukan: ' + conflictId);
   if (conflict.status !== 'active') {
@@ -480,7 +505,7 @@ export function resolveInternalConflict(manager, conflictId, resolutionId) {
       resolutionId, resolvedTick: state.currentTime.tick,
     },
     apply: applyInternalConflictResolvedToDraft,
-  }]);
+  }], ['psychology.conflict', 'world.time']);
   if (!dispatched.ok) return { ok: false, ...dispatched };
   return { ok: true, events: dispatched.events };
 }

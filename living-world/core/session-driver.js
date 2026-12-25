@@ -99,10 +99,14 @@ export function createSessionDriver(options = {}) {
   assertPositiveSafeInt(worldMinutesPerRealMsDenominator, 'worldMinutesPerRealMsDenominator', fn);
   assertPositiveSafeInt(maxFrameDeltaMs, 'maxFrameDeltaMs', fn);
   let remainderNumerator = 0;
+  let pendingWorldMinutes = 0;
+  let pendingRequestId = null;
+  let pendingAttemptSeq = 0;
+  let pendingLastCommittedTick = null;
   if (initialState !== null && initialState !== undefined) {
-    if (!isPlainObject(initialState)) throw new TypeError(fn + ': initialState wajib berupa objek {remainderNumerator}');
+    if (!isPlainObject(initialState)) throw new TypeError(fn + ': initialState wajib berupa objek {remainderNumerator, pendingWorldMinutes?, pendingRequestId?}');
     for (const key of Object.keys(initialState)) {
-      if (key !== 'remainderNumerator') throw new TypeError(fn + ': field initialState tidak dikenal: ' + key);
+      if (!['remainderNumerator', 'pendingWorldMinutes', 'pendingRequestId'].includes(key)) throw new TypeError(fn + ': field initialState tidak dikenal: ' + key);
     }
     if (initialState.remainderNumerator !== undefined) {
       const r = initialState.remainderNumerator;
@@ -110,6 +114,19 @@ export function createSessionDriver(options = {}) {
         throw new RangeError(fn + ': initialState.remainderNumerator harus integer 0 <= r < denominator');
       }
       remainderNumerator = r;
+    }
+    if (initialState.pendingWorldMinutes !== undefined) {
+      const p = initialState.pendingWorldMinutes;
+      if (!Number.isSafeInteger(p) || p < 0) {
+        throw new RangeError(fn + ': initialState.pendingWorldMinutes harus integer >= 0');
+      }
+      pendingWorldMinutes = p;
+    }
+    if (initialState.pendingRequestId !== undefined) {
+      if (initialState.pendingRequestId !== null && !isNonEmptyString(initialState.pendingRequestId)) {
+        throw new TypeError(fn + ': initialState.pendingRequestId wajib string tidak kosong atau null');
+      }
+      pendingRequestId = initialState.pendingRequestId;
     }
   }
 
@@ -124,6 +141,68 @@ export function createSessionDriver(options = {}) {
       throw new TypeError(fn + ': hostClock.nowMs() wajib mengembalikan safe integer (monotonic)');
     }
     return now;
+  }
+
+  // Koreksi audit Pegi Tahap C (§5.2): pending world-time accumulator.
+  // Menit yang sudah dihitung sesi aktif TIDAK PERNAH hilang atau terhitung
+  // ganda: hanya sisa yang belum committed yang bertahan sebagai pending,
+  // dan retry memakai idempotency key BARU yang mengidentifikasi sisa +
+  // boundary committed terakhir (bukan key lama dengan payload berubah).
+  function committedMinutesFromResult(result, requestedMinutes) {
+    if (!result) return 0;
+    if (result.ok === true) return requestedMinutes;
+    const from = result.requestedFromTick;
+    const through = result.committedThroughTick;
+    if (Number.isSafeInteger(from) && Number.isSafeInteger(through)) {
+      return Math.max(0, Math.min(requestedMinutes, through - from));
+    }
+    return 0;
+  }
+
+  function attemptPending(cause, activityId = undefined) {
+    const requestedMinutes = pendingWorldMinutes;
+    const attemptKey = pendingAttemptSeq === 0
+      ? pendingRequestId
+      : pendingRequestId + ':retry' + pendingAttemptSeq + ':dari-' + (pendingLastCommittedTick ?? 'awal') + ':sisa-' + requestedMinutes;
+    let result = null;
+    try {
+      const request = {
+        minutes: requestedMinutes,
+        cause,
+        idempotencyKey: attemptKey,
+      };
+      if (activityId !== undefined) request.activityId = activityId;
+      result = runtime.advanceWorld(request);
+    } catch (err) {
+      // Exception: SELURUH pending dipertahankan; frame tidak diklaim sukses.
+      pendingAttemptSeq += 1;
+      return {
+        ok: false,
+        result: null,
+        committedMinutes: 0,
+        error: { code: (err && err.code) || 'RUNTIME_EXCEPTION', message: String((err && err.message) ?? err) },
+      };
+    }
+    const committedMinutes = committedMinutesFromResult(result, requestedMinutes);
+    const remaining = requestedMinutes - committedMinutes;
+    if (result && result.ok === true && remaining === 0) {
+      pendingWorldMinutes = 0;
+      pendingRequestId = null;
+      pendingAttemptSeq = 0;
+      pendingLastCommittedTick = null;
+      return { ok: true, result, committedMinutes, error: null };
+    }
+    pendingWorldMinutes = remaining;
+    if (result && Number.isSafeInteger(result.committedThroughTick)) {
+      pendingLastCommittedTick = result.committedThroughTick;
+    }
+    pendingAttemptSeq += 1;
+    return {
+      ok: false,
+      result,
+      committedMinutes,
+      error: (result && result.error) || { code: 'RUNTIME_INCOMPLETE', message: 'runtime tidak mengonfirmasi commit penuh' },
+    };
   }
 
   const driver = {
@@ -183,22 +262,28 @@ export function createSessionDriver(options = {}) {
         });
         if (diagnostics.length > SESSION_MAX_DIAGNOSTICS) diagnostics.shift();
       }
-      let result = null;
-      if (frame.deltaMinutes > 0) {
-        frameSeq += 1;
-        result = runtime.advanceWorld({
-          minutes: frame.deltaMinutes,
-          cause: 'HOST_ELAPSED',
-          idempotencyKey: 'session-frame-' + frameSeq,
-        });
+      // Pending disimpan SEBELUM meminta runtime (Tahap C §5.2B): kegagalan
+      // runtime tidak menghilangkan menit yang sudah diperoleh sesi aktif.
+      pendingWorldMinutes += frame.deltaMinutes;
+      let attempt = null;
+      if (pendingWorldMinutes > 0) {
+        if (pendingRequestId === null) {
+          frameSeq += 1;
+          pendingRequestId = 'session-frame-' + frameSeq;
+          pendingAttemptSeq = 0;
+        }
+        attempt = attemptPending('HOST_ELAPSED');
       }
       return {
-        ok: true,
+        ok: attempt ? attempt.ok : true,
         elapsedMs: frame.elapsedMs,
         clamped: frame.clamped,
         deltaMinutes: frame.deltaMinutes,
+        committedMinutes: attempt ? attempt.committedMinutes : 0,
+        pendingWorldMinutes,
         remainderNumerator,
-        result: result ? canonicalClone(result) : null,
+        result: attempt && attempt.result ? canonicalClone(attempt.result) : null,
+        ...(attempt && !attempt.ok ? { error: canonicalClone(attempt.error) } : {}),
       };
     },
     /**
@@ -229,19 +314,28 @@ export function createSessionDriver(options = {}) {
       if (status === 'STOPPED') {
         return { ok: false, error: { code: 'SESSION_STOPPED', message: 'aktivitas pemain tidak dapat memajukan dunia saat STOPPED' } };
       }
-      const result = runtime.advanceWorld({
-        minutes: request.minutes,
-        cause: 'PLAYER_ACTIVITY',
-        activityId: request.activityId,
-        idempotencyKey: request.idempotencyKey,
-      });
-      return { ok: !!(result && result.ok), result: canonicalClone(result) };
+      // Tahap C: menit aktivitas masuk pending yang sama — kegagalan parsial
+      // menyisakan hanya menit yang belum committed untuk retry, bukan ulang
+      // penuh dan bukan hilang.
+      pendingWorldMinutes += request.minutes;
+      if (pendingRequestId === null) pendingRequestId = request.idempotencyKey;
+      const attempt = attemptPending('PLAYER_ACTIVITY', request.activityId);
+      return {
+        ok: attempt.ok,
+        pendingWorldMinutes,
+        committedMinutes: attempt.committedMinutes,
+        result: attempt.result ? canonicalClone(attempt.result) : null,
+        ...(attempt.ok ? {} : { error: canonicalClone(attempt.error) }),
+      };
     },
     /** Status sesi (clone): lifecycle, remainder, konfigurasi, diagnostik. */
     getStatus() {
       return canonicalClone({
         status,
         remainderNumerator,
+        pendingWorldMinutes,
+        pendingRequestId,
+        pendingAttemptSeq,
         frameSeq,
         lastNowMs,
         config: {

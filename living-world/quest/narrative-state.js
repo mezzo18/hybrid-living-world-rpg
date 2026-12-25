@@ -9,6 +9,8 @@
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
 import { stableStringify } from '../shared/utilities/stable-stringify.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const WORLD_FLAG_FIELDS = Object.freeze([
   'flagId', 'valueType', 'value', 'scope', 'updatedTick', 'sourceEventId',
@@ -37,6 +39,16 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView quest-engine.
+function narrativeView(manager, domains = ['narrative.worldFlags', 'narrative.texts', 'world.events', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'quest-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('narrative.worldFlags')) state.worldFlags = view.read('narrative.worldFlags');
+  if (domains.includes('narrative.texts')) state.narrativeTexts = view.read('narrative.texts');
+  if (domains.includes('world.events')) state.eventLog = view.read('world.events');
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function valueTypeOf(value) {
   if (typeof value === 'boolean') return 'boolean';
@@ -149,7 +161,7 @@ export function setWorldFlag(manager, input, options = {}) {
   if (!WORLD_FLAG_SCOPES.includes(scope)) {
     throw codedError('WORLD_FLAG_INVALID', fn + ': scope wajib salah satu ' + WORLD_FLAG_SCOPES.join('|'));
   }
-  const state = manager.getState();
+  const { state, revision } = narrativeView(manager, ['narrative.worldFlags', 'world.events', 'world.time']);
   if (!isNonEmptyString(options.sourceEventId) || !committedEvent(state, options.sourceEventId)) {
     throw codedError('SOURCE_EVENT_NOT_FOUND', fn + ': sourceEventId wajib event ter-commit di eventLog');
   }
@@ -170,11 +182,15 @@ export function setWorldFlag(manager, input, options = {}) {
     flagId: input.flagId, valueType, value: input.value, scope,
     updatedTick: tick, sourceEventId: options.sourceEventId,
   };
-  const result = manager.dispatchNew({
-    type: 'WORLD_FLAG_CHANGED', targetIds: [], causeType: 'SYSTEM',
-    payload: { flag },
-    effects: [{ system: 'quest-engine', description: 'World flag ' + flag.flagId + ' = ' + String(input.value) }],
-  }, draft => { applyWorldFlagToDraft(draft, { flag }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'quest-engine', reads: ['narrative.worldFlags', 'world.events', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'WORLD_FLAG_CHANGED', targetIds: [], causeType: 'SYSTEM',
+      payload: { flag },
+      effects: [{ system: 'quest-engine', description: 'World flag ' + flag.flagId + ' = ' + String(input.value) }],
+    },
+    mutator: draft => { applyWorldFlagToDraft(draft, { flag }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, changed: true, flag, events: [result.event] };
 }
@@ -184,7 +200,7 @@ export function recordNarrativeText(manager, input, options = {}) {
   const fn = 'recordNarrativeText';
   assertManager(manager, fn);
   if (!isPlainObject(input)) throw new TypeError(fn + ': input wajib objek');
-  const state = manager.getState();
+  const { state, revision } = narrativeView(manager, ['narrative.texts', 'world.events', 'world.time']);
   if (!isNonEmptyString(input.sourceEventId) || !committedEvent(state, input.sourceEventId)) {
     throw codedError('SOURCE_EVENT_NOT_FOUND', fn + ': sourceEventId wajib event ter-commit di eventLog');
   }
@@ -202,11 +218,15 @@ export function recordNarrativeText(manager, input, options = {}) {
   const existing = (Array.isArray(state.narrativeTexts) ? state.narrativeTexts : [])
     .find(t => t && t.id === entry.id) ?? null;
   if (existing) return { ok: true, duplicate: true, entry: canonicalClone(existing), events: [] };
-  const result = manager.dispatchNew({
-    type: 'NARRATIVE_TEXT_RECORDED', targetIds: [], causeType: 'SYSTEM',
-    payload: { entry },
-    effects: [{ system: 'quest-engine', description: 'Teks naratif tak-terpercaya dicatat untuk ' + entry.sourceEventId }],
-  }, draft => { applyNarrativeTextToDraft(draft, { entry }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'quest-engine', reads: ['narrative.texts', 'world.events', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'NARRATIVE_TEXT_RECORDED', targetIds: [], causeType: 'SYSTEM',
+      payload: { entry },
+      effects: [{ system: 'quest-engine', description: 'Teks naratif tak-terpercaya dicatat untuk ' + entry.sourceEventId }],
+    },
+    mutator: draft => { applyNarrativeTextToDraft(draft, { entry }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, entry, events: [result.event] };
 }

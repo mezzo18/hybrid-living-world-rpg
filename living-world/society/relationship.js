@@ -5,6 +5,8 @@
 // simetris generik); cooldown per aturan.
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const RELATIONSHIP_FIELDS = Object.freeze([
   'id', 'fromCharacterId', 'toCharacterId', 'familiarityMilli', 'trustMilli',
@@ -37,6 +39,19 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView society-engine.
+function societyView(manager, domains = ['society.relationships', 'character.identity', 'world.events', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'society-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('society.relationships')) state.relationships = view.read('society.relationships');
+  if (domains.includes('society.groups')) Object.assign(state, view.read('society.groups'));
+  if (domains.includes('society.norms')) state.norms = view.read('society.norms');
+  if (domains.includes('society.politics')) Object.assign(state, view.read('society.politics'));
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('world.events')) state.eventLog = view.read('world.events');
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function scoreValid(v) {
   return Number.isSafeInteger(v) && v >= 0 && v <= 100000;
@@ -159,12 +174,16 @@ function assertCharacters(state, fromId, toId, fn) {
   if (!ids.has(toId)) throw codedError('RELATIONSHIP_CHARACTER_NOT_FOUND', fn + ': to tidak terdaftar: ' + toId);
   if (fromId === toId) throw new TypeError(fn + ': fromCharacterId dan toCharacterId harus berbeda');
 }
-function dispatchRelationship(manager, after, description) {
-  return manager.dispatchNew({
-    type: 'RELATIONSHIP_UPDATED', targetIds: [after.fromCharacterId, after.toCharacterId],
-    causeType: 'SYSTEM', payload: { relationship: after },
-    effects: [{ system: 'society-engine', description }],
-  }, draft => { applyRelationshipUpdatedToDraft(draft, { relationship: after }); });
+function dispatchRelationship(manager, after, description, revision, reads) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'society-engine', reads, expectedRevision: revision,
+    event: {
+      type: 'RELATIONSHIP_UPDATED', targetIds: [after.fromCharacterId, after.toCharacterId],
+      causeType: 'SYSTEM', payload: { relationship: after },
+      effects: [{ system: 'society-engine', description }],
+    },
+    mutator: draft => { applyRelationshipUpdatedToDraft(draft, { relationship: after }); },
+  });
 }
 
 /**
@@ -183,9 +202,9 @@ export function recordInteractionOutcome(manager, input, options = {}) {
   if (!ruleCheck.valid) {
     throw codedError('INTERACTION_RULE_INVALID', ruleCheck.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
   }
-  assertEvidence(manager.getState(), input.evidenceEventIds, fn);
-  assertCharacters(manager.getState(), input.fromCharacterId, input.toCharacterId, fn);
-  const state = manager.getState();
+  const { state, revision } = societyView(manager);
+  assertEvidence(state, input.evidenceEventIds, fn);
+  assertCharacters(state, input.fromCharacterId, input.toCharacterId, fn);
   const tick = options.tick ?? state.currentTime.tick;
   const existing = getRelationship(state, input.fromCharacterId, input.toCharacterId);
   if (existing && input.rule.cooldownTicks > 0
@@ -208,7 +227,8 @@ export function recordInteractionOutcome(manager, input, options = {}) {
   after.status = 'active';
   after.evidenceEventIds = [...new Set([...(existing?.evidenceEventIds ?? []), ...input.evidenceEventIds])].sort();
   const result = dispatchRelationship(manager, after,
-    'Interaksi ' + input.rule.ruleId + ': ' + input.fromCharacterId + ' -> ' + input.toCharacterId);
+    'Interaksi ' + input.rule.ruleId + ': ' + input.fromCharacterId + ' -> ' + input.toCharacterId,
+    revision, ['society.relationships', 'character.identity', 'world.events', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, relationship: after, created: !existing, events: [result.event] };
 }
@@ -222,8 +242,8 @@ export function updateRelationship(manager, fromCharacterId, toCharacterId, chan
   const fn = 'updateRelationship';
   assertManager(manager, fn);
   if (!isPlainObject(changes)) throw new TypeError(fn + ': changes wajib objek {deltas?, status?}');
-  assertEvidence(manager.getState(), options.evidenceEventIds, fn);
-  const state = manager.getState();
+  const { state, revision } = societyView(manager, ['society.relationships', 'world.events', 'world.time']);
+  assertEvidence(state, options.evidenceEventIds, fn);
   const existing = getRelationship(state, fromCharacterId, toCharacterId);
   if (!existing) throw codedError('RELATIONSHIP_NOT_FOUND', 'relasi tidak ditemukan: ' + fromCharacterId + ' -> ' + toCharacterId);
   if (changes.status !== undefined && !RELATIONSHIP_STATUSES.includes(changes.status)) {
@@ -241,7 +261,8 @@ export function updateRelationship(manager, fromCharacterId, toCharacterId, chan
   after.lastInteractionTick = options.tick ?? state.currentTime.tick;
   after.evidenceEventIds = [...new Set([...existing.evidenceEventIds, ...options.evidenceEventIds])].sort();
   const result = dispatchRelationship(manager, after,
-    'Relasi diperbarui berbasis bukti: ' + fromCharacterId + ' -> ' + toCharacterId);
+    'Relasi diperbarui berbasis bukti: ' + fromCharacterId + ' -> ' + toCharacterId,
+    revision, ['society.relationships', 'world.events', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, relationship: after, events: [result.event] };
 }

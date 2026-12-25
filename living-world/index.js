@@ -23,8 +23,11 @@ export {
   publicTransactionContext,
   assertTransactionPreconditions,
   executeCommand,
+  dispatchSystemCommand,
 } from './core/transaction-context.js';
 export { stableStringify, canonicalClone } from './shared/utilities/stable-stringify.js';
+export { createSystemReadView, createManagerReadView, DEFAULT_DOMAIN_ACCESSORS, freezeDeep } from './core/system-read-view.js';
+export { EVENT_WRITE_AUTHORITY, resolveEventWriteAuthority } from './core/event-write-authority.js';
 export { hashString53, computeHash } from './shared/utilities/hash.js';
 export { SeededRNG, hashSeed } from './core/seeded-rng.js';
 export { WorldClock, DEFAULT_CALENDAR } from './core/world-clock.js';
@@ -473,8 +476,8 @@ export {
   validateAssetEntry, createAssetManifest, resolveAsset,
 } from './perchance/pixel2d/asset-manifest.js';
 export {
-  DEFAULT_KEYMAP, DIRECTION_KEYS,
-  createPixel2DInputAdapter,
+  DEFAULT_KEYMAP, DIRECTION_KEYS, STEP_MOVE_DELTAS,
+  createPixel2DInputAdapter, createStepMoveExecutor,
 } from './perchance/pixel2d/input-adapter.js';
 export {
   TIME_CONTROL_BUTTONS, describeTimeControls, createTimeControls,

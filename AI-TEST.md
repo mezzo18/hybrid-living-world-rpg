@@ -11,13 +11,25 @@ Perchance/DOM/browser. Satu-satunya kode yang menyentuh Perchance adalah UI
 ## Status source saat ini — Blueprint v1.4 B1–B13 (engine m2.17.0)
 
 Engine source terbaru (proyek aktif Perchance) adalah `m2.17.0`, test suite
-`M2.17.0`, dan saat ini mencakup 747 tes (397 fondasi M0–M2.3.1 + 350 suites Blueprint v1.4 B1–B13: registry/write-barrier, session driver, world runtime/scheduler, LifeStateV2/biology, psychology, perception, memory lifecycle, cognition, spatial, action system, society/economy/ecology, conflict/quest/player/AI gateway, world read model + Pixel2D, snapshot envelope V2/migration/recovery/LOD). Verifikasi dilakukan pada source Perchance
+`M2.17.0`, dan saat ini mencakup 801 tes (397 fondasi M0–M2.3.1 + 350 suites Blueprint v1.4 B1–B13 + 38 tes koreksi audit Pegi Tahap A–F: ownership-barrier 8, runtime-purity 6, session-pending 7, journal-ambiguous 9, pixel-integration 8 + 16 tes koreksi arsitektur lanjutan Tahap G: system-boundary 11, session-persistence 5; ditambah pemeriksaan statis `src/tools/architecture-audit.mjs` — 93 berkas produksi, 0 pelanggaran R1/R2/R3, 0 siklus impor; status **READY_FOR_PEGI_REAUDIT**): registry/write-barrier, session driver, world runtime/scheduler, LifeStateV2/biology, psychology, perception, memory lifecycle, cognition, spatial, action system, society/economy/ecology, conflict/quest/player/AI gateway, world read model + Pixel2D, snapshot envelope V2/migration/recovery/LOD). Verifikasi dilakukan pada source Perchance
 langsung (browser preview) dan pada bundle publik di bawah. Salinan source
 untuk review Pegi dipublikasikan ke GitHub hanya sebagai salinan
 pemeriksaan — GitHub bukan sumber runtime.
 
 Golden M0 tetap `32c31f71fe07a438` pada tick `43650`, integrasi A/B tetap
 `35ed6058a4c17d20`.
+
+Koreksi audit Pegi Tahap A–F (di atas m2.17.0 yang sama, tanpa bump versi):
+ownership/write-barrier multi-writer + read barrier (A), proposal purity &
+RNG checkpoint per segmen (B), SessionDriver pending world-time (C), journal
+ambiguous pointer commit + generation safety (D), integrasi Pixel2D aktif
+di `index.html` (E), audit B4–B11 (F). +38 tes baru (785 total); status
+**READY_FOR_PEGI_REAUDIT** — penerimaan menunggu audit ulang Pegi.
+Verifikasi sesi koreksi: Worker 785/785 dua run identik (`dab2b2d0`) atas
+source & bundle publik + runner publik `--twice` goldenMatch; jalur UI
+Pixel2D di browser terverifikasi (bootstrap, gerak, wall menolak,
+Play/Sleep/Pause, refresh tanpa catch-up). Suite-penuh browser & Node asli
+tetap **NOT RUN** jujur (harness preview membeku; gate Node = CI).
 
 Review fix integritas snapshot (saran audit Pegi sebelum penerimaan M2.3.0;
 versi tetap m2.3.0): `validateWorldState` kini mengikat setiap MemoryRecord ke
@@ -49,17 +61,17 @@ Dua file ini ter-host di URL publik yang bisa di-fetch langsung oleh pembaca
 web mana pun (tanpa browser, tanpa iframe, tanpa eksekusi JS):
 
 - Laporan hasil tes (JSON, stempel engineVersion + golden):
-  https://user.uploads.dev/file/51dc6a8e5446c7a4acfb0c35499446c6.json
+  https://user.uploads.dev/file/bb74966fc872d9ec35a063f41588d740.json
 - Bundle engine satu file (untuk AI sandbox yang bisa menjalankan JS):
-  https://user.uploads.dev/file/d3edbb994276fe2b21cdc61cabceb188.js
+  https://user.uploads.dev/file/11db2648566a29ed462e942477a264d7.js
 - Salinan teks persis dari bundle yang sama (`.txt`, isi identik byte-per-byte —
   simpan sebagai `.js` untuk menjalankannya; untuk pembaca yang hanya menerima teks polos):
-  https://user.uploads.dev/file/40f70f9859ce06d1525da28496d30d0a.txt
+  https://user.uploads.dev/file/65de7b3b79323fd92c9a27cec396f0ce.txt
 - Runner independen (Node ≥ 20 / Worker / browser, tanpa dependensi):
-  https://user.uploads.dev/file/967b15bde0e0942e8a1b40e15f572ecd.js
+  https://user.uploads.dev/file/d5659c280f647bba3022162a2e1880bc.js
   (sumber repo: `ai/run-tests.mjs` — simpan sebagai `run-tests.mjs`)
 
-Cara verifikasi dari laporan publik: `ok === true`, `passed === total === 747`,
+Cara verifikasi dari laporan publik: `ok === true`, `passed === total === 785`,
 `scenario.finalHash === golden.finalHash` (`32c31f71fe07a438`),
 `scenario.finalTick === 43650`, dan `integrated.allEqual === true`.
 Sudah dibuktikan dengan fetch polos: ketiga URL membalas HTTP 200 dan isi JSON/JS/txt terbaca utuh.
@@ -94,7 +106,7 @@ const s = window.LivingWorldM0.runDeterministicScenario(12345);
 ## Jalur B — AI dengan sandbox JS (Node / Deno / Bun / Worker / runtime lain)
 
 Ambil satu file `ai/m0-test-bundle.js` dari repo ini — atau dari URL publik
-https://user.uploads.dev/file/d3edbb994276fe2b21cdc61cabceb188.js
+https://user.uploads.dev/file/11db2648566a29ed462e942477a264d7.js
 — (±1,85 MB, hasil bundle esbuild dari `living-world/`), lalu:
 
 ```js
@@ -158,13 +170,13 @@ atau waktu sistem di jalur engine).
 
 ```bash
 # 1) Ambil runner (sekali saja), simpan sebagai run-tests.mjs:
-#    https://user.uploads.dev/file/967b15bde0e0942e8a1b40e15f572ecd.js
+#    https://user.uploads.dev/file/d5659c280f647bba3022162a2e1880bc.js
 
 # 2) Jalankan terhadap bundle terpublikasi (default bila argumen kosong):
 node run-tests.mjs
 
 # 3) Bundle eksplisit (URL publik atau path lokal):
-node run-tests.mjs https://user.uploads.dev/file/d3edbb994276fe2b21cdc61cabceb188.js
+node run-tests.mjs https://user.uploads.dev/file/11db2648566a29ed462e942477a264d7.js
 node run-tests.mjs ./m0-test-bundle.js
 
 # 4) Jalankan seluruh suite DUA kali dengan seed identik dan bandingkan:
@@ -196,7 +208,7 @@ dan `secondRun: {total, passed, failed, ok, identical}` bila `--twice`.
 Contoh pemakaian programatik di Worker (tanpa Node):
 
 ```js
-const runner = await import("https://user.uploads.dev/file/967b15bde0e0942e8a1b40e15f572ecd.js");
+const runner = await import("https://user.uploads.dev/file/d5659c280f647bba3022162a2e1880bc.js");
 const out = await runner.main(["--twice"]); // bundle publik sebagai default
 console.log(out.ok, out.passed, "/", out.total, out.goldenHash, out.finalHash);
 ```
@@ -250,8 +262,10 @@ tidak perlu mengimplementasikan ulang, cukup menjalankan bundle/fungsi resminya.
   dibangkitkan ulang bersamaan — hash lama tidak berlaku untuk versi baru.
 - **Replay yang jujur:** jalur integrasi A/B adalah *restore-and-continue*
   (snapshot + rngState), bukan true event replay. True replay tersedia lewat
-  `replayEvents(snapshot, events)` dengan registry reducer — secara default hanya
-  `TIME_ADVANCED` yang didukung; tipe lain dilaporkan `REPLAY_UNSUPPORTED`
+  `replayEvents(snapshot, events)` dengan registry reducer — secara default
+  (`DEFAULT_REPLAY_REDUCERS`, 128 event type) mendukung `TIME_ADVANCED`,
+  `LOCATIONS_CREATED`, `NPC_POPULATION_CREATED` (sejak M2.1) dan seluruh event
+  B1–B13; tipe tak terdaftar dilaporkan `REPLAY_UNSUPPORTED`
   (nilai mutasi arbitrer/RNG tidak persisten sehingga tidak bisa direka ulang).
 - **Persistensi yang jujur:** adapter memori tidak durable; kv/IndexedDB durable
   hanya dalam profil browser ini (tunduk eviction). Durable server persistence

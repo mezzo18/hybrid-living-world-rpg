@@ -7,6 +7,8 @@
 // event dissolved untuk API dissolveGroup (dicatat untuk audit).
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const GROUP_FIELDS = Object.freeze([
   'id', 'name', 'groupType', 'memberIds', 'leaderId', 'sharedGoalIds',
@@ -36,6 +38,15 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView society-engine.
+function societyView(manager, domains = ['society.groups', 'character.identity', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'society-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('society.groups')) Object.assign(state, view.read('society.groups'));
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function sortedUniqueStrings(v) {
   return Array.isArray(v) && v.every(isNonEmptyString)
@@ -162,18 +173,22 @@ function characterExists(state, characterId) {
   return (Array.isArray(state.characters) ? state.characters : [])
     .some(c => c && c.identity && c.identity.id === characterId);
 }
-function dispatchGroup(manager, type, group, description) {
-  return manager.dispatchNew({
-    type, targetIds: [group.id], causeType: 'SYSTEM', payload: { group },
-    effects: [{ system: 'society-engine', description }],
-  }, draft => { applyGroupUpdatedToDraft(draft, { group }); });
+function dispatchGroup(manager, type, group, description, revision, reads) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'society-engine', reads, expectedRevision: revision,
+    event: {
+      type, targetIds: [group.id], causeType: 'SYSTEM', payload: { group },
+      effects: [{ system: 'society-engine', description }],
+    },
+    mutator: draft => { applyGroupUpdatedToDraft(draft, { group }); },
+  });
 }
 
 export function createGroup(manager, input, options = {}) {
   const fn = 'createGroup';
   assertManager(manager, fn);
   if (!isPlainObject(input)) throw new TypeError(fn + ': input wajib objek');
-  const state = manager.getState();
+  const { state, revision } = societyView(manager);
   const tick = options.tick ?? state.currentTime.tick;
   const memberIds = [...new Set(input.memberIds ?? [])].sort();
   for (const memberId of memberIds) {
@@ -195,7 +210,8 @@ export function createGroup(manager, input, options = {}) {
   const check = validateGroup(group);
   if (!check.valid) throw codedError('GROUP_INVALID', check.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
   if (findGroup(state, group.id)) throw codedError('GROUP_DUPLICATE', 'group sudah ada: ' + group.id);
-  const result = dispatchGroup(manager, 'GROUP_CREATED', group, 'Grup ' + group.name + ' dibentuk');
+  const result = dispatchGroup(manager, 'GROUP_CREATED', group, 'Grup ' + group.name + ' dibentuk',
+    revision, ['society.groups', 'character.identity', 'world.time']);
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, group, events: [result.event] };
 }
@@ -225,7 +241,7 @@ export function changeMembership(manager, groupId, commandInput, options = {}) {
     || !isNonEmptyString(commandInput.characterId)) {
     throw new TypeError(fn + ': commandInput wajib {command: ' + MEMBERSHIP_COMMANDS.join('|') + ', characterId}');
   }
-  const state = manager.getState();
+  const { state, revision } = societyView(manager, ['society.groups', 'character.identity']);
   const group = findGroup(state, groupId);
   if (!group) throw codedError('GROUP_NOT_FOUND', 'grup tidak ditemukan: ' + groupId);
   if (group.status !== 'active') return { ok: false, reason: 'GROUP_DISSOLVED', events: [] };
@@ -256,7 +272,8 @@ export function changeMembership(manager, groupId, commandInput, options = {}) {
   const type = command === 'leave' ? 'MEMBER_LEFT'
     : command === 'remove' ? 'MEMBER_REMOVED' : 'MEMBER_JOINED';
   const result = dispatchGroup(manager, type, after,
-    'Keanggotaan ' + characterId + ' (' + command + ') pada ' + group.name);
+    'Keanggotaan ' + characterId + ' (' + command + ') pada ' + group.name,
+    revision, ['society.groups', 'character.identity']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, group: after, events: [result.event] };
 }
@@ -264,7 +281,7 @@ export function changeMembership(manager, groupId, commandInput, options = {}) {
 export function dissolveGroup(manager, groupId, options = {}) {
   const fn = 'dissolveGroup';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state, revision } = societyView(manager, ['society.groups']);
   const group = findGroup(state, groupId);
   if (!group) throw codedError('GROUP_NOT_FOUND', 'grup tidak ditemukan: ' + groupId);
   if (group.status === 'dissolved') return { ok: true, changed: false, group: canonicalClone(group), events: [] };
@@ -274,7 +291,8 @@ export function dissolveGroup(manager, groupId, options = {}) {
     : actorId !== null && actorId === group.leaderId;
   if (!allowed) return { ok: false, reason: 'UNAUTHORIZED', events: [] };
   const after = { ...canonicalClone(group), status: 'dissolved' };
-  const result = dispatchGroup(manager, 'GROUP_DISSOLVED', after, 'Grup ' + group.name + ' dibubarkan');
+  const result = dispatchGroup(manager, 'GROUP_DISSOLVED', after, 'Grup ' + group.name + ' dibubarkan',
+    revision, ['society.groups']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, changed: true, group: after, events: [result.event] };
 }
@@ -286,7 +304,7 @@ export function assignRole(manager, input, options = {}) {
     || !isNonEmptyString(input.characterId) || !isNonEmptyString(input.roleId)) {
     throw new TypeError(fn + ': input wajib {groupId, characterId, roleId}');
   }
-  const state = manager.getState();
+  const { state, revision } = societyView(manager, ['society.groups', 'world.time']);
   const group = findGroup(state, input.groupId);
   if (!group) throw codedError('GROUP_NOT_FOUND', 'grup tidak ditemukan: ' + input.groupId);
   if (group.status !== 'active') return { ok: false, reason: 'GROUP_DISSOLVED', events: [] };
@@ -307,11 +325,15 @@ export function assignRole(manager, input, options = {}) {
   };
   const check = validateGroupRole(role);
   if (!check.valid) throw codedError('GROUP_INVALID', check.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
-  const result = manager.dispatchNew({
-    type: 'ROLE_ASSIGNED', targetIds: [input.characterId], causeType: 'SYSTEM',
-    payload: { role },
-    effects: [{ system: 'society-engine', description: 'Peran ' + input.roleId + ' diberikan kepada ' + input.characterId }],
-  }, draft => { applyGroupRoleUpdatedToDraft(draft, { role }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'society-engine', reads: ['society.groups', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'ROLE_ASSIGNED', targetIds: [input.characterId], causeType: 'SYSTEM',
+      payload: { role },
+      effects: [{ system: 'society-engine', description: 'Peran ' + input.roleId + ' diberikan kepada ' + input.characterId }],
+    },
+    mutator: draft => { applyGroupRoleUpdatedToDraft(draft, { role }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, role, events: [result.event] };
 }

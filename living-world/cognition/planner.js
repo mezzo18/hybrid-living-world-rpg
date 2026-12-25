@@ -9,6 +9,8 @@
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
 import { validateGoal, findGoal } from './goal.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const PLAN_STATUSES = Object.freeze(['proposed', 'active', 'blocked', 'completed', 'failed', 'cancelled']);
 export const PLAN_STEP_STATUSES = Object.freeze(['pending', 'running', 'completed', 'failed', 'skipped']);
@@ -48,6 +50,15 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView cognition-engine.
+function plannerView(manager, domains = ['cognition.goals', 'cognition.plans', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'cognition-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('cognition.goals')) state.goals = view.read('cognition.goals');
+  if (domains.includes('cognition.plans')) Object.assign(state, view.read('cognition.plans'));
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function stringArrayValid(v) {
   return Array.isArray(v) && v.every(isNonEmptyString) && new Set(v).size === v.length;
@@ -407,17 +418,23 @@ function planAfter(plan, changes) {
   return { ...canonicalClone(plan), ...changes };
 }
 function dispatchPlanEvent(manager, type, payload, description, apply) {
-  return manager.dispatchNew({
-    type, targetIds: [payload.plan.ownerId], causeType: 'SYSTEM', payload,
-    effects: [{ system: 'character-engine', description }],
-  }, apply);
+  const reads = ['cognition.goals', 'cognition.plans', 'world.time'];
+  const { revision } = plannerView(manager, reads);
+  return dispatchSystemCommand(manager, {
+    systemId: 'cognition-engine', reads, expectedRevision: revision,
+    event: {
+      type, targetIds: [payload.plan.ownerId], causeType: 'SYSTEM', payload,
+      effects: [{ system: 'character-engine', description }],
+    },
+    mutator: apply,
+  });
 }
 
 /** createPlan(manager, goalId, options): evaluasi murni dulu; gagal planner = tanpa event. */
 export function createPlan(manager, goalId, options = {}) {
   const fn = 'createPlan';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = plannerView(manager);
   const goal = findGoal(state, goalId);
   if (!goal) throw codedError('GOAL_NOT_FOUND', 'goal tidak ditemukan: ' + goalId);
   if (goal.status !== 'active') throw codedError('GOAL_INVALID', 'plan hanya untuk goal active: ' + goalId);
@@ -438,7 +455,7 @@ export function createPlan(manager, goalId, options = {}) {
 export function activatePlan(manager, planId, options = {}) {
   const fn = 'activatePlan';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = plannerView(manager);
   const plan = findPlan(state, planId);
   if (!plan) throw codedError('PLAN_NOT_FOUND', 'plan tidak ditemukan: ' + planId);
   if (plan.status !== 'proposed') throw codedError('PLAN_INVALID', 'activatePlan hanya dari proposed: ' + planId);
@@ -479,7 +496,7 @@ function blockPlan(manager, plan, tick, reason) {
 export function startPlanStep(manager, planId, options = {}) {
   const fn = 'startPlanStep';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = plannerView(manager);
   const plan = findPlan(state, planId);
   if (!plan) throw codedError('PLAN_NOT_FOUND', 'plan tidak ditemukan: ' + planId);
   if (plan.status !== 'active') throw codedError('PLAN_INVALID', 'startPlanStep hanya untuk plan active: ' + planId);
@@ -515,7 +532,7 @@ export function advancePlan(manager, planId, outcome, options = {}) {
   if (!['completed', 'failed', 'skipped'].includes(resultName)) {
     throw new TypeError(fn + ": outcome wajib 'completed'|'failed'|'skipped' (atau {result})");
   }
-  const state = manager.getState();
+  const { state } = plannerView(manager);
   const plan = findPlan(state, planId);
   if (!plan) throw codedError('PLAN_NOT_FOUND', 'plan tidak ditemukan: ' + planId);
   if (plan.status !== 'active' && plan.status !== 'proposed') {
@@ -573,7 +590,7 @@ export function advancePlan(manager, planId, outcome, options = {}) {
 export function replanPlan(manager, planId, options = {}) {
   const fn = 'replanPlan';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = plannerView(manager);
   const plan = findPlan(state, planId);
   if (!plan) throw codedError('PLAN_NOT_FOUND', 'plan tidak ditemukan: ' + planId);
   if (plan.status !== 'blocked') throw codedError('PLAN_INVALID', 'replanPlan hanya untuk plan blocked: ' + planId);

@@ -256,15 +256,46 @@ export class TransactionManager {
     }
     const ctx = plan.context;
     if (registry) {
-      const manifest = registry.getManifest(ctx.actorSystemId);
-      if (!manifest) return planFail('SYSTEM_UNKNOWN', 'actor tidak terdaftar: ' + ctx.actorSystemId);
+      // Koreksi audit Pegi Tahap A §3.2A/B: actor adalah KOORDINATOR; pemilik
+      // domain adalah writer per patch (writeAuthorities[domain], ditentukan
+      // runtime/konteks — patch.writerSystemId hanya boleh MENGONFIRMASI
+      // writer tsb, tidak memilihnya bebas). Seluruh validasi berikut
+      // berjalan SEBELUM mutator pertama dipanggil.
+      const actorManifest = registry.getManifest(ctx.actorSystemId);
+      if (!actorManifest) return planFail('SYSTEM_UNKNOWN', 'actor tidak terdaftar: ' + ctx.actorSystemId);
       const declared = Array.isArray(ctx.declaredWriteSet) ? ctx.declaredWriteSet : [];
-      for (const domainId of declared) {
-        if (!manifest.owns.includes(domainId)) {
-          return planFail('SYSTEM_WRITE_NOT_OWNED',
-            ctx.actorSystemId + ' mendeklarasikan write domain yang bukan miliknya: ' + domainId);
+      if (declared.some(d => typeof d !== 'string' || d.length === 0)) {
+        return planFail('PLAN_INVALID', 'declaredWriteSet hanya boleh berisi string tidak kosong');
+      }
+      if (new Set(declared).size !== declared.length) {
+        return planFail('WRITE_SET_MISMATCH', 'declaredWriteSet mengandung domain duplikat');
+      }
+      const authorities = isPlainObject(ctx.writeAuthorities) ? ctx.writeAuthorities : {};
+      const hasAuthorities = Object.keys(authorities).length > 0;
+      const emptyAllowed = new Set(Array.isArray(ctx.emptyWriteDomains) ? ctx.emptyWriteDomains : []);
+      for (const domainId of Object.keys(authorities)) {
+        if (!declared.includes(domainId)) {
+          return planFail('WRITE_AUTHORITY_MISMATCH',
+            'writeAuthorities memuat domain di luar declaredWriteSet: ' + domainId);
         }
       }
+      const writerFor = (domainId) => (hasAuthorities ? authorities[domainId] : ctx.actorSystemId);
+      for (const domainId of declared) {
+        const writerSystemId = writerFor(domainId);
+        if (!writerSystemId) {
+          return planFail('WRITE_AUTHORITY_MISSING',
+            'domain ' + domainId + ' tidak mempunyai writer pada writeAuthorities');
+        }
+        if (!registry.getManifest(writerSystemId)) {
+          return planFail('SYSTEM_UNKNOWN', 'writer tidak terdaftar: ' + writerSystemId);
+        }
+        try {
+          registry.assertCanWrite(writerSystemId, domainId, { declaredWriteSet: declared, transactionId: ctx.transactionId });
+        } catch (err) {
+          return planFail(err.code || 'SYSTEM_WRITE_NOT_OWNED', String(err.message ?? err));
+        }
+      }
+      const patchedDomains = new Set();
       for (const patch of plan.patches) {
         if (!isPlainObject(patch) || typeof patch.domainId !== 'string' || typeof patch.apply !== 'function') {
           return planFail('PLAN_INVALID', 'patch wajib {domainId string, apply fungsi}');
@@ -273,16 +304,35 @@ export class TransactionManager {
           return planFail('WRITE_SET_MISMATCH',
             'patch domain ' + patch.domainId + ' tidak tercantum pada declaredWriteSet');
         }
-        if (!manifest.owns.includes(patch.domainId)) {
-          return planFail('SYSTEM_WRITE_NOT_OWNED',
-            ctx.actorSystemId + ' bukan pemilik domain patch ' + patch.domainId);
+        const expectedWriter = writerFor(patch.domainId);
+        if (patch.writerSystemId !== undefined && patch.writerSystemId !== expectedWriter) {
+          return planFail('WRITE_AUTHORITY_MISMATCH',
+            'patch.writerSystemId ' + String(patch.writerSystemId) + ' != writer pemilik domain '
+            + patch.domainId + ' (' + expectedWriter + ')');
+        }
+        patchedDomains.add(patch.domainId);
+      }
+      for (const domainId of declared) {
+        if (!patchedDomains.has(domainId) && !emptyAllowed.has(domainId)) {
+          return planFail('WRITE_SET_MISMATCH',
+            'domain ' + domainId + ' dideklarasikan pada declaredWriteSet tetapi tidak mempunyai patch');
         }
       }
+      // Publish check per writer event (plan.eventWriters {eventId: writerId}
+      // untuk plan multi-writer runtime; selain itu actor). Ditegakkan hanya
+      // bila manifest writer mendeklarasikan publishes eksplisit — manifest
+      // default lama dengan publishes [] berarti belum ada deklarasi per-event
+      // pada jalur command sistem-tunggal, bukan izin diam-diam pada manifest
+      // yang sudah mendeklarasikannya (test B1 tetap menegakkan jalur ini).
+      const eventWriters = isPlainObject(plan.eventWriters) ? plan.eventWriters : {};
       for (const event of plan.eventDrafts) {
-        if (isPlainObject(event) && typeof event.type === 'string'
-          && !manifest.publishes.includes(event.type)) {
+        if (!isPlainObject(event) || typeof event.type !== 'string') continue;
+        const writerId = eventWriters[event.id] || ctx.actorSystemId;
+        const writerManifest = registry.getManifest(writerId);
+        if (!writerManifest) return planFail('SYSTEM_UNKNOWN', 'writer event tidak terdaftar: ' + writerId);
+        if (writerManifest.publishes.length > 0 && !writerManifest.publishes.includes(event.type)) {
           return planFail('EVENT_PUBLISH_NOT_DECLARED',
-            ctx.actorSystemId + ' tidak mendeklarasikan publish event ' + event.type);
+            writerId + ' tidak mendeklarasikan publish event ' + event.type);
         }
       }
     }

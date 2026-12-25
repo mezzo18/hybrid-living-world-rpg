@@ -20,7 +20,7 @@ function shuffledRules() {
   return out;
 }
 function tmWithClock(rules = null) {
-  const base = new WorldManager({ worldId: 'living-village-01', seed: 5 });
+  const base = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5 });
   return new TransactionManager(base.clock, rules);
 }
 function humanCharacter(id = 'char_000777') {
@@ -41,7 +41,7 @@ function capability999Character() {
 // Manager tanpa ruleset yang sudah berisi satu karakter lama (terdaftar
 // secara struktural, sebelum ruleset apa pun diadopsi).
 function managerWithSeededCharacter(character) {
-  const m = new WorldManager({ worldId: 'living-village-01', seed: 5 });
+  const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5 });
   const res = registerCharacter(m, character);
   assert(res.ok, 'registrasi struktural awal harus sukses: ' + JSON.stringify(res.errors));
   assertEqual(m.characterRules, null);
@@ -54,7 +54,7 @@ export function getCharacterRulesHardeningTests() {
       name: 'M1.0.2 §A1 TransactionManager tanpa rules + characterRules eksplisit → rules yang diberikan dipakai di manager DAN TM',
       run() {
         const tm = tmWithClock();
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5, transactionManager: tm, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, transactionManager: tm, characterRules: TEST_WORLD_RULES });
         assertEqual(m.transactions, tm);
         assertEqual(canon(m.characterRules), canon(TEST_WORLD_RULES), 'characterRules eksplisit tidak boleh diabaikan');
         assertEqual(canon(tm.characterRules), canon(TEST_WORLD_RULES), 'TM harus memakai sumber aturan yang sama');
@@ -68,7 +68,7 @@ export function getCharacterRulesHardeningTests() {
       name: 'M1.0.2 §A2 TransactionManager + ruleset identik (urutan key beda) → constructor berhasil',
       run() {
         const tm = tmWithClock(TEST_WORLD_RULES);
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5, transactionManager: tm, characterRules: shuffledRules() });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, transactionManager: tm, characterRules: shuffledRules() });
         assertEqual(m.transactions, tm);
         assertEqual(canon(m.characterRules), canon(TEST_WORLD_RULES));
         assertEqual(canon(tm.characterRules), canon(TEST_WORLD_RULES));
@@ -80,7 +80,7 @@ export function getCharacterRulesHardeningTests() {
         const tm = tmWithClock(TEST_WORLD_RULES);
         const conflicting = { ...TEST_WORLD_RULES, speciesIds: ['elf'] };
         assertThrows(
-          () => new WorldManager({ worldId: 'living-village-01', seed: 5, transactionManager: tm, characterRules: conflicting }),
+          () => new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, transactionManager: tm, characterRules: conflicting }),
           'tidak konsisten',
           'konflik ruleset constructor harus ditolak',
         );
@@ -91,7 +91,7 @@ export function getCharacterRulesHardeningTests() {
       name: 'M1.0.2 §A4 tanpa characterRules → manager mewarisi ruleset TransactionManager',
       run() {
         const tm = tmWithClock(TEST_WORLD_RULES);
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5, transactionManager: tm });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, transactionManager: tm });
         assertEqual(canon(m.characterRules), canon(TEST_WORLD_RULES));
         assertEqual(canon(m.transactions.characterRules), canon(TEST_WORLD_RULES));
       },
@@ -99,20 +99,20 @@ export function getCharacterRulesHardeningTests() {
     {
       name: 'M1.0.2 §A5 invariant: WorldManager.characterRules selalu setara kanonik dengan transactions.characterRules',
       run() {
-        const plain = new WorldManager({ worldId: 'living-village-01', seed: 5 });
+        const plain = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5 });
         assertEqual(plain.characterRules, null);
         assertEqual(plain.transactions.characterRules, null);
-        const withRules = new WorldManager({ worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
+        const withRules = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
         assertEqual(canon(withRules.characterRules), canon(withRules.transactions.characterRules));
         const tm = tmWithClock(TEST_WORLD_RULES);
-        const inherited = new WorldManager({ worldId: 'living-village-01', seed: 5, transactionManager: tm });
+        const inherited = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, transactionManager: tm });
         assertEqual(canon(inherited.characterRules), canon(inherited.transactions.characterRules));
       },
     },
     {
       name: 'M1.0.2 §B1 restore dengan TM tanpa rules + characterRules eksplisit tetap memakai rules tersebut (manager & TM hasil restore)',
       run() {
-        const source = new WorldManager({ worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
         assert(registerCharacter(source, humanCharacter('char_b1')).ok);
         const snap = JSON.parse(JSON.stringify(source.snapshot()));
         const tm = tmWithClock();
@@ -129,7 +129,7 @@ export function getCharacterRulesHardeningTests() {
     {
       name: 'M1.0.2 §B2 restore dengan TransactionManager + ruleset bertentangan ditolak sebelum manager dibuat',
       run() {
-        const source = new WorldManager({ worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
         assert(registerCharacter(source, humanCharacter('char_b2')).ok);
         const snap = JSON.parse(JSON.stringify(source.snapshot()));
         const tm = tmWithClock(TEST_WORLD_RULES);
@@ -144,7 +144,7 @@ export function getCharacterRulesHardeningTests() {
     {
       name: 'M1.0.2 §B3 restore berhasil menghasilkan manager dan TransactionManager dengan rules identik',
       run() {
-        const source = new WorldManager({ worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
         assert(registerCharacter(source, humanCharacter('char_b3')).ok);
         const snap = JSON.parse(JSON.stringify(source.snapshot()));
         const tm = tmWithClock(TEST_WORLD_RULES);
@@ -158,9 +158,9 @@ export function getCharacterRulesHardeningTests() {
     {
       name: 'M1.0.2 §B4 restore/loadSnapshot yang gagal tidak mengubah manager aktif (state, rules, TM)',
       run() {
-        const host = new WorldManager({ worldId: 'living-village-01', seed: 9, characterRules: TEST_WORLD_RULES });
+        const host = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 9, characterRules: TEST_WORLD_RULES });
         host.advanceMinutes(30);
-        const source = new WorldManager({ worldId: 'living-village-01', seed: 3 });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 3 });
         assert(registerCharacter(source, humanCharacter('char_b4')).ok);
         const goodSnap = JSON.parse(JSON.stringify(source.snapshot()));
         const beforeHash = host.hash();
@@ -180,7 +180,7 @@ export function getCharacterRulesHardeningTests() {
     {
       name: 'M1.0.2 §C1 manager kosong dapat mengadopsi ruleset pada registrasi pertama',
       run() {
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5 });
         const res = registerCharacter(m, humanCharacter('char_c1'), TEST_WORLD_RULES);
         assert(res.ok, JSON.stringify(res.errors));
         assertEqual(canon(m.characterRules), canon(TEST_WORLD_RULES));
@@ -232,7 +232,7 @@ export function getCharacterRulesHardeningTests() {
     {
       name: 'M1.0.2 §C5 karakter lama dengan worldId tidak sesuai → adopsi ditolak',
       run() {
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5 });
         assert(registerCharacter(m, humanCharacter('char_lama_c5')).ok);
         // Simulasi state warisan: karakter ber-worldId asing yang sudah ada di
         // state sebelum adopsi. Jalur publik (register/restore) menolak worldId
@@ -285,7 +285,7 @@ export function getCharacterRulesHardeningTests() {
     {
       name: 'M1.0.2 §C8 ruleset baru yang tidak valid sendiri → adopsi ditolak pada pemeriksaan pertama, state utuh',
       run() {
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5 });
         const before = m.hash();
         const badRules = { capabilityScale: { min: -5, max: 5 } };
         const err = assertThrows(

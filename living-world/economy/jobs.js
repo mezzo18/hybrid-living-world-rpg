@@ -10,6 +10,8 @@
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
 import { createAccountId, getAccount } from './ledger.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const JOB_FIELDS = Object.freeze([
   'jobId', 'employerAccountId', 'workerId', 'roleId',
@@ -138,18 +140,29 @@ export function jobAccruedReducer(draft, event) { applyJobUpdatedToDraft(draft, 
 export function jobEndedReducer(draft, event) { applyJobUpdatedToDraft(draft, event.payload); }
 export function payrollPostedReducer(draft, event) { applyPayrollPostedToDraft(draft, event.payload); }
 
-function dispatchJob(manager, type, job, description) {
-  return manager.dispatchNew({
-    type, targetIds: [job.workerId], causeType: 'SYSTEM', payload: { job },
-    effects: [{ system: 'economy-engine', description }],
-  }, draft => { applyJobUpdatedToDraft(draft, { job }); });
+function dispatchJob(manager, type, job, description, revision, reads) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'economy-engine', reads, expectedRevision: revision,
+    event: {
+      type, targetIds: [job.workerId], causeType: 'SYSTEM', payload: { job },
+      effects: [{ system: 'economy-engine', description }],
+    },
+    mutator: draft => { applyJobUpdatedToDraft(draft, { job }); },
+  });
 }
 
 export function createJob(manager, input, options = {}) {
   const fn = 'createJob';
   assertManager(manager, fn);
   if (!isPlainObject(input)) throw new TypeError(fn + ': input wajib objek');
-  const state = manager.getState();
+  // Koreksi Tahap G: precondition via readView (akun, job, waktu, identitas).
+  const { view, revision } = createManagerReadView(manager, 'economy-engine');
+  const state = {
+    ledgerAccounts: view.read('economy.accounts'),
+    jobs: view.read('economy.jobs'),
+    currentTime: view.read('world.time').currentTime,
+    calendar: view.read('world.identity').calendar,
+  };
   const employer = getAccount(state, input.employerAccountId);
   if (!employer) throw codedError('ACCOUNT_NOT_FOUND', 'akun employer tidak ditemukan: ' + String(input.employerAccountId));
   const workerAccountId = input.workerAccountId
@@ -177,7 +190,8 @@ export function createJob(manager, input, options = {}) {
   const check = validateJob(job);
   if (!check.valid) throw codedError('JOB_INVALID', check.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
   if (findJob(state, job.jobId)) throw codedError('JOB_DUPLICATE', 'job sudah ada: ' + job.jobId);
-  const result = dispatchJob(manager, 'JOB_CREATED', job, 'Pekerjaan ' + job.roleId + ' untuk ' + job.workerId + ' dibuat');
+  const result = dispatchJob(manager, 'JOB_CREATED', job, 'Pekerjaan ' + job.roleId + ' untuk ' + job.workerId + ' dibuat',
+    revision, ['economy.accounts', 'economy.jobs', 'world.time', 'world.identity']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, job, events: [result.event] };
 }
@@ -190,7 +204,11 @@ export function createJob(manager, input, options = {}) {
 export function accrueWages(manager, jobId, options = {}) {
   const fn = 'accrueWages';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'economy-engine');
+  const state = {
+    jobs: view.read('economy.jobs'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const job = findJob(state, jobId);
   if (!job) throw codedError('JOB_NOT_FOUND', 'job tidak ditemukan: ' + jobId);
   if (job.status !== 'active') return { ok: false, reason: 'JOB_NOT_ACTIVE', job: canonicalClone(job), events: [] };
@@ -215,7 +233,7 @@ export function accrueWages(manager, jobId, options = {}) {
     lastAccruedTick: toTick,
   };
   const result = dispatchJob(manager, 'JOB_ACCRUED', after,
-    'Upah ' + job.workerId + ' terakrual ' + paidMinor + ' minor');
+    'Upah ' + job.workerId + ' terakrual ' + paidMinor + ' minor', revision, ['economy.jobs', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, changed: true, paidMinor, job: after, events: [result.event] };
 }
@@ -229,7 +247,13 @@ export function accrueWages(manager, jobId, options = {}) {
 export function runPayroll(manager, employerAccountId, options = {}) {
   const fn = 'runPayroll';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'economy-engine');
+  const state = {
+    ledgerAccounts: view.read('economy.accounts'),
+    ledgerTransactions: view.read('economy.ledger'),
+    jobs: view.read('economy.jobs'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const employer = getAccount(state, employerAccountId);
   if (!employer) throw codedError('ACCOUNT_NOT_FOUND', 'akun employer tidak ditemukan: ' + employerAccountId);
   if (employer.status !== 'active') return { ok: false, reason: 'ACCOUNT_NOT_ACTIVE', events: [] };
@@ -269,10 +293,16 @@ export function runPayroll(manager, employerAccountId, options = {}) {
     return { ok: true, duplicate: true, jobs: jobsAfter, events: [] };
   }
   const payload = { transaction, accounts: accountsAfter, jobs: jobsAfter };
-  const result = manager.dispatchNew({
-    type: 'PAYROLL_POSTED', targetIds: [], causeType: 'SYSTEM', payload,
-    effects: [{ system: 'economy-engine', description: 'Payroll ' + employerAccountId + ' sebesar ' + total + ' minor' }],
-  }, draft => { applyPayrollPostedToDraft(draft, payload); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'economy-engine',
+    reads: ['economy.accounts', 'economy.ledger', 'economy.jobs', 'world.time'],
+    expectedRevision: revision,
+    event: {
+      type: 'PAYROLL_POSTED', targetIds: [], causeType: 'SYSTEM', payload,
+      effects: [{ system: 'economy-engine', description: 'Payroll ' + employerAccountId + ' sebesar ' + total + ' minor' }],
+    },
+    mutator: draft => { applyPayrollPostedToDraft(draft, payload); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return {
     ok: true, changed: true, paidMinor: total,
@@ -288,7 +318,11 @@ function findJobTransactionDuplicate(state, transactionId) {
 export function terminateJob(manager, jobId, options = {}) {
   const fn = 'terminateJob';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { view } = createManagerReadView(manager, 'economy-engine');
+  const state = {
+    jobs: view.read('economy.jobs'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const job = findJob(state, jobId);
   if (!job) throw codedError('JOB_NOT_FOUND', 'job tidak ditemukan: ' + jobId);
   if (job.status !== 'active') return { ok: true, changed: false, job: canonicalClone(job), events: [] };
@@ -305,7 +339,11 @@ export function terminateJob(manager, jobId, options = {}) {
     current = accrued.job;
   }
   const after = { ...canonicalClone(current), status: 'ended', endTick };
-  const result = dispatchJob(manager, 'JOB_ENDED', after, 'Pekerjaan ' + job.workerId + ' diakhiri pada tick ' + endTick);
+  // Akrual di atas dapat mengubah revision — revision untuk dispatch akhir
+  // diambil dari view segar sesudahnya (bukan snapshot awal fungsi).
+  const fresh = createManagerReadView(manager, 'economy-engine');
+  const result = dispatchJob(manager, 'JOB_ENDED', after, 'Pekerjaan ' + job.workerId + ' diakhiri pada tick ' + endTick,
+    fresh.revision, ['economy.jobs', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events };
   events.push(result.event);
   return { ok: true, changed: true, job: after, events };

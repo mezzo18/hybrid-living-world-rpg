@@ -6,7 +6,9 @@
 // bukti predikat objektif terdaftar (tanpa tebakan bahasa alami).
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
-import { bandOfNeed } from '../psychology/motivation.js';
+import { bandOfNeed } from '../psychology/public-api.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const GOAL_STATUSES = Object.freeze(['active', 'suspended', 'completed', 'failed', 'cancelled']);
 export const GOAL_TERMINAL_STATUSES = Object.freeze(['completed', 'failed', 'cancelled']);
@@ -46,6 +48,24 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView cognition-engine.
+function cognitionView(manager, domains = ['cognition.goals', 'character.needs', 'psychology.motivation', 'knowledge.beliefs', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'cognition-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('cognition.goals')) state.goals = view.read('cognition.goals');
+  if (domains.includes('cognition.plans')) Object.assign(state, view.read('cognition.plans'));
+  if (domains.includes('cognition.decisions')) state.decisionRecords = view.read('cognition.decisions');
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('character.needs')) {
+    const needs = view.read('character.needs');
+    state.lifeStates = needs.lifeStates;
+    state.lifeStatesV2 = needs.lifeStatesV2;
+  }
+  if (domains.includes('psychology.motivation')) state.motivations = view.read('psychology.motivation');
+  if (domains.includes('knowledge.beliefs')) Object.assign(state, view.read('knowledge.beliefs'));
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 
 export function validateGoal(goal, path = 'goal') {
@@ -414,18 +434,24 @@ export const goalCancelledReducer = terminalReducer('cancelled');
 export function upsertGoals(manager, ownerId, options = {}) {
   const fn = 'upsertGoals';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = cognitionView(manager);
   const candidates = generateGoalCandidates(ownerId, state, options);
   if (candidates.length === 0) return { ok: true, candidates, events: [] };
   const events = [];
   for (const candidate of candidates) {
     let result;
+    // Revision segar per kandidat: dispatch pendahulu mengubah revision.
+    const { revision } = cognitionView(manager, ['cognition.goals']);
     if (candidate.decision === 'create') {
-      result = manager.dispatchNew({
-        type: 'GOAL_CREATED', targetIds: [ownerId], causeType: 'SYSTEM',
-        payload: { goal: candidate.goal, ruleId: candidate.ruleId },
-        effects: [{ system: 'character-engine', description: 'Goal ' + candidate.goal.goalType + ' dibuat untuk ' + ownerId }],
-      }, draft => { applyGoalCreatedToDraft(draft, { goal: candidate.goal }); });
+      result = dispatchSystemCommand(manager, {
+        systemId: 'cognition-engine', reads: ['cognition.goals', 'character.needs', 'psychology.motivation', 'knowledge.beliefs', 'world.time'], expectedRevision: revision,
+        event: {
+          type: 'GOAL_CREATED', targetIds: [ownerId], causeType: 'SYSTEM',
+          payload: { goal: candidate.goal, ruleId: candidate.ruleId },
+          effects: [{ system: 'character-engine', description: 'Goal ' + candidate.goal.goalType + ' dibuat untuk ' + ownerId }],
+        },
+        mutator: draft => { applyGoalCreatedToDraft(draft, { goal: candidate.goal }); },
+      });
     } else {
       const existing = findGoal(state, candidate.goalId);
       const after = {
@@ -435,11 +461,15 @@ export function upsertGoals(manager, ownerId, options = {}) {
         deadlineTick: candidate.deadlineTick,
         sourceRefs: candidate.sourceRefs,
       };
-      result = manager.dispatchNew({
-        type: 'GOAL_UPDATED', targetIds: [ownerId], causeType: 'SYSTEM',
-        payload: { goal: after, ruleId: candidate.ruleId },
-        effects: [{ system: 'character-engine', description: 'Goal ' + candidate.goalId + ' diperbarui aturan ' + candidate.ruleId }],
-      }, draft => { applyGoalUpdatedToDraft(draft, { goal: after }); });
+      result = dispatchSystemCommand(manager, {
+        systemId: 'cognition-engine', reads: ['cognition.goals', 'character.needs', 'psychology.motivation', 'knowledge.beliefs', 'world.time'], expectedRevision: revision,
+        event: {
+          type: 'GOAL_UPDATED', targetIds: [ownerId], causeType: 'SYSTEM',
+          payload: { goal: after, ruleId: candidate.ruleId },
+          effects: [{ system: 'character-engine', description: 'Goal ' + candidate.goalId + ' diperbarui aturan ' + candidate.ruleId }],
+        },
+        mutator: draft => { applyGoalUpdatedToDraft(draft, { goal: after }); },
+      });
     }
     if (!result.ok) return { ok: false, candidates, failedDecision: candidate.decision, result, events };
     events.push(result.event);
@@ -448,15 +478,19 @@ export function upsertGoals(manager, ownerId, options = {}) {
 }
 
 function transitionGoal(manager, goalId, statusAfter, eventType, description, extraPayload = {}) {
-  const state = manager.getState();
+  const { state, revision } = cognitionView(manager, ['cognition.goals']);
   const goal = findGoal(state, goalId);
   if (!goal) throw codedError('GOAL_NOT_FOUND', 'goal tidak ditemukan: ' + goalId);
   const after = { ...canonicalClone(goal), status: statusAfter };
-  const result = manager.dispatchNew({
-    type: eventType, targetIds: [goal.ownerId], causeType: 'SYSTEM',
-    payload: { goal: after, ...extraPayload },
-    effects: [{ system: 'character-engine', description }],
-  }, draft => { applyGoalUpdatedToDraft(draft, { goal: after }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'cognition-engine', reads: ['cognition.goals'], expectedRevision: revision,
+    event: {
+      type: eventType, targetIds: [goal.ownerId], causeType: 'SYSTEM',
+      payload: { goal: after, ...extraPayload },
+      effects: [{ system: 'character-engine', description }],
+    },
+    mutator: draft => { applyGoalUpdatedToDraft(draft, { goal: after }); },
+  });
   if (!result.ok) return { ok: false, changed: false, result };
   return { ok: true, changed: true, goal: after, events: [result.event] };
 }
@@ -478,7 +512,7 @@ export function completeGoal(manager, goalId, proof, options = {}) {
     || !Array.isArray(proof.evidenceEventIds) || proof.evidenceEventIds.some(id => !isNonEmptyString(id))) {
     throw new TypeError(fn + ': proof wajib {objectiveType string, evidenceEventIds string[]}'); 
   }
-  const state = manager.getState();
+  const { state } = cognitionView(manager, ['cognition.goals']);
   const goal = findGoal(state, goalId);
   if (!goal) throw codedError('GOAL_NOT_FOUND', 'goal tidak ditemukan: ' + goalId);
   if (GOAL_TERMINAL_STATUSES.includes(goal.status)) {
@@ -509,7 +543,7 @@ export function completeGoal(manager, goalId, proof, options = {}) {
 
 /** Batalkan goal aktif/suspended (terminal tidak dapat diubah). */
 export function cancelGoal(manager, goalId) {
-  const state = manager.getState();
+  const { state } = cognitionView(manager, ['cognition.goals']);
   const goal = findGoal(state, goalId);
   if (!goal) throw codedError('GOAL_NOT_FOUND', 'goal tidak ditemukan: ' + goalId);
   if (GOAL_TERMINAL_STATUSES.includes(goal.status)) {
@@ -520,7 +554,7 @@ export function cancelGoal(manager, goalId) {
 
 /** Suspend/resume goal via GOAL_UPDATED (hanya active↔suspended). */
 export function setGoalSuspended(manager, goalId, suspended) {
-  const state = manager.getState();
+  const { state } = cognitionView(manager, ['cognition.goals']);
   const goal = findGoal(state, goalId);
   if (!goal) throw codedError('GOAL_NOT_FOUND', 'goal tidak ditemukan: ' + goalId);
   const target = suspended ? 'suspended' : 'active';
@@ -540,7 +574,7 @@ export function setGoalSuspended(manager, goalId, suspended) {
 export function sweepGoalDeadlines(manager) {
   const fn = 'sweepGoalDeadlines';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = cognitionView(manager, ['cognition.goals', 'world.time']);
   const nowTick = state.currentTime.tick;
   const due = (Array.isArray(state.goals) ? state.goals : [])
     .filter(g => g && (g.status === 'active' || g.status === 'suspended')

@@ -33,7 +33,7 @@ export function getCharacterRulesTests() {
     {
       name: '§4.1 manager dengan characterRules menerima karakter yang sesuai (register tanpa argumen rules tambahan)',
       run() {
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
         const res = registerCharacter(m, humanCharacter());
         assert(res.ok, JSON.stringify(res.errors));
         assertEqual(m.getState().characters.length, 1);
@@ -44,7 +44,7 @@ export function getCharacterRulesTests() {
     {
       name: '§4.2 species yang tidak diizinkan ditolak registerCharacter (error terstruktur, state utuh)',
       run() {
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
         const before = m.hash();
         const err = assertThrows(() => registerCharacter(m, dragonCharacter()));
         assert(err.errors.some(e => e.code === 'CHARACTER_REFERENCE_INVALID' && e.path === 'biological.speciesId'), JSON.stringify(err.errors));
@@ -55,7 +55,7 @@ export function getCharacterRulesTests() {
     {
       name: '§4.3 transaksi berikutnya TIDAK dapat memasukkan karakter pelanggar ruleset lewat dispatch biasa',
       run() {
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
         const before = m.hash();
         const rejected = m.dispatchNew({ type: 'MANUAL_PUSH' }, draft => { draft.characters.push(dragonCharacter()); });
         assert(!rejected.ok, 'push manual karakter pelanggar harus gagal di state-validator transaksi');
@@ -70,7 +70,7 @@ export function getCharacterRulesTests() {
     {
       name: '§4.4 registerCharacter menolak worldRules yang bertentangan dengan milik manager; yang setara kanonik (urutan key beda) diterima',
       run() {
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
         const before = m.hash();
         const conflicting = { ...TEST_WORLD_RULES, speciesIds: ['elf'] };
         const err = assertThrows(() => registerCharacter(m, humanCharacter(), conflicting));
@@ -86,7 +86,7 @@ export function getCharacterRulesTests() {
     {
       name: '§1 adopsi: manager tanpa rules mengadopsi rules dari registerCharacter yang sukses — dan menegakkannya setelahnya',
       run() {
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5 });
         assertEqual(m.characterRules, null);
         const res = registerCharacter(m, humanCharacter(), TEST_WORLD_RULES);
         assert(res.ok, JSON.stringify(res.errors));
@@ -99,7 +99,7 @@ export function getCharacterRulesTests() {
     {
       name: '§4.5 snapshot karakter valid pulih dengan ruleset yang sama; ruleset tidak ikut tersimpan di snapshot',
       run() {
-        const m = new WorldManager({ worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5, characterRules: TEST_WORLD_RULES });
         registerCharacter(m, humanCharacter());
         const snap = JSON.parse(JSON.stringify(m.snapshot()));
         assert(!('characterRules' in snap), 'snapshot tidak boleh memuat objek ruleset');
@@ -114,7 +114,7 @@ export function getCharacterRulesTests() {
     {
       name: '§4.6 snapshot berisi karakter pelanggar ruleset DITOLAK saat restore dengan ruleset tersebut (checksum valid pun tidak menyelamatkannya)',
       run() {
-        const source = new WorldManager({ worldId: 'living-village-01', seed: 5 });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5 });
         const reg = registerCharacter(source, dragonCharacter()); // tanpa ruleset: struktural saja
         assert(reg.ok, JSON.stringify(reg.errors));
         const snap = JSON.parse(JSON.stringify(source.snapshot()));
@@ -125,7 +125,7 @@ export function getCharacterRulesTests() {
     {
       name: '§4.7 restore TANPA ruleset hanya mengklaim validasi struktural (berhasil, characterRules null — tanpa klaim ruleset)',
       run() {
-        const source = new WorldManager({ worldId: 'living-village-01', seed: 5 });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 5 });
         registerCharacter(source, dragonCharacter());
         const snap = JSON.parse(JSON.stringify(source.snapshot()));
         const restored = WorldManager.restore(snap); // tanpa characterRules
@@ -137,9 +137,9 @@ export function getCharacterRulesTests() {
     {
       name: '§4.8 loadSnapshot mempertahankan rules aktif; restore gagal & rules konflik tidak mengubah manager aktif',
       run() {
-        const host = new WorldManager({ worldId: 'living-village-01', seed: 9, characterRules: TEST_WORLD_RULES });
+        const host = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 9, characterRules: TEST_WORLD_RULES });
         host.advanceMinutes(30);
-        const source = new WorldManager({ worldId: 'living-village-01', seed: 3 });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 3 });
         registerCharacter(source, humanCharacter('char_host_1'));
         const goodSnap = JSON.parse(JSON.stringify(source.snapshot()));
         host.loadSnapshot(goodSnap); // tanpa options -> rules host yang dipakai & dipertahankan
@@ -147,7 +147,7 @@ export function getCharacterRulesTests() {
         assertEqual(host.getState().characters.length, 1);
         const afterGood = host.hash();
 
-        const dragonSource = new WorldManager({ worldId: 'living-village-01', seed: 4 });
+        const dragonSource = new WorldManager({ allowNoRegistryFixture: true, worldId: 'living-village-01', seed: 4 });
         registerCharacter(dragonSource, dragonCharacter());
         const dragonSnap = JSON.parse(JSON.stringify(dragonSource.snapshot()));
         assertThrows(() => host.loadSnapshot(dragonSnap), 'speciesId', 'restore pelanggar dengan rules host harus gagal');

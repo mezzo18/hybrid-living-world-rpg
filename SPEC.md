@@ -665,7 +665,7 @@ sharing antar-NPC.
 
 Program lengkap Addendum §73–98 Blueprint v1.4 dilaksanakan dalam urutan
 §95 B1–B13 di atas fondasi M2.3.1, versi engine m2.3.1 → **m2.17.0**
-(TEST_SUITE_VERSION **M2.17.0**), total **747 tes** (397 lama + 350 baru).
+(TEST_SUITE_VERSION **M2.17.0**), total **747 tes** pada penyelesaian B13 (397 lama + 350 baru), kini **785 tes** setelah koreksi audit Pegi Tahap A–F (+38).
 Kontrak penerimaan tetap keputusan Pegi — bagian ini adalah spesifikasi
 implementasi, **bukan** changelog penerimaan; status program: menunggu
 audit Pegi dan gate GitHub Actions setelah push pemilik.
@@ -729,6 +729,133 @@ audit Pegi dan gate GitHub Actions setelah push pemilik.
   goldenMatch, secondRun identical. Run browser-preview penuh dan Node
   asli adalah **NOT RUN** jujur di sesi implementasi — gate resmi =
   GitHub Actions setelah push pemilik.
+
+### Koreksi audit Pegi Tahap A–F (2026-12-25) — READY_FOR_PEGI_REAUDIT
+
+Atas INSTRUKSI KOREKSI TEKNIS B1–B13 Pegi (status awal: KOREKSI WAJIB,
+BELUM DITERIMA), koreksi dilaksanakan berurutan A–F di atas versi yang sama
+(**m2.17.0/M2.17.0 tanpa bump**, tanpa event/schema baru, golden & integrasi
+standar tidak berubah):
+
+- **A (B1 §74)** Ownership/write-barrier: `TransactionContext` multi-writer
+  (`writeAuthorities` per domain + `emptyWriteDomains`), seluruh precondition
+  & publish-check ditegakkan SEBELUM mutator pertama; registry wajib untuk
+  WorldManager/runtime produksi (`allowNoRegistryFixture` hanya fixture tes
+  terisolasi); handler runtime membaca HANYA domain terdeklarasi lewat
+  `SystemReadView` (hasil clone beku). Manifest default kini mendeklarasikan
+  reads/publishes; domain baru `memory.lifecycle` & `ai.records`.
+- **B (B3 §75)** Proposal purity: handler tidak menerima manager (readView +
+  clock facade murni + RNG runtime); patch writer ditentukan runtime dari
+  pemilik domain terdaftar (patch hanya konfirmasi); konflik domain dua
+  handler menolak SELURUH segmen; guard fase proposal menolak mutasi/closure
+  selama proposal; RNG checkpoint maju per segmen committed.
+- **C (B2 §75.1)** SessionDriver pending world-time: `pendingWorldMinutes`
+  dipertahankan lintas frame gagal/partial/exception, partial hanya
+  menyisakan sisa yang belum commit, retry memakai idempotency key baru
+  (`dari-<tick>:sisa-<menit>`), pause/stop mempertahankan pending.
+- **D (B13 §90)** Two-slot journal: tulis pointer diperlakukan ambiguous —
+  read-back & klasifikasi 3 kasus (`POINTER_WRITE_FAILED` tak berubah /
+  committed terverifikasi / `POINTER_COMMIT_UNKNOWN`), berlaku juga untuk
+  rollback; generation safety (eksplisit wajib > aktif, default melewati
+  slot orphan ber-hash berbeda).
+- **E (B12 §89.3)** Integrasi Pixel2D aktif di `index.html`: panel utama
+  dengan bootstrap peta demo tervalidasi, WorldReadModel committed
+  (termasuk `maps`), gerak lewat `createStepMoveExecutor` (B8 Movement
+  resmi — `placeEntity` bukan relokasi), waktu hanya lewat SessionDriver.
+  Teruji engine (`tests/pixel-integration.test.js`, 8 tes) & browser
+  (bootstrap/gerak/wall/Play/Sleep/Pause/refresh).
+- **F** Audit ulang B4–B11: tidak ditemukan pelanggaran terbukti baru
+  (tak-deterministik hanya di komentar & lapisan profiling terisolasi;
+  semua tulis lewat jalur tervalidasi otoritas; `getState()` clone defensif).
+
+Tes koreksi baru 38 (ownership-barrier 8, runtime-purity 6, session-pending
+7, journal-ambiguous 9, pixel-integration 8) — **tidak ada tes lama yang
+dihapus dan tidak ada validasi yang dilonggarkan**. Verifikasi: suite penuh
+**785/785 dua run identik** (hash hasil `dab2b2d0`) di Worker atas source &
+bundle publik, runner publik `--twice` goldenMatch + secondRun identical;
+golden `32c31f71fe07a438` tick 43650 & integrasi `35ed6058a4c17d20` utuh.
+Browser: jalur UI Pixel2D terverifikasi langsung; suite-penuh browser
+**NOT RUN** (harness preview membeku pada impor dinamis suite — historis),
+Node asli **NOT RUN** (gate GitHub Actions). Status penerimaan:
+**READY_FOR_PEGI_REAUDIT** — bukan ACCEPTED; changelog penerimaan belum
+ditulis sebelum audit ulang Pegi + persetujuan mezzo18. Daftar deviasi &
+batasan: `CORRECTION-DEVIATIONS.md` (paket review: `docs/CORRECTION-DEVIATIONS.md`).
+### Koreksi arsitektur lanjutan Tahap G (2026-12-25) — READY_FOR_PEGI_REAUDIT
+
+Atas INSTRUKSI KOREKSI ARSITEKTUR LANJUTAN B1–B13 Pegi (status awal:
+`NEEDS_ARCHITECTURAL_CORRECTION`), Tahap G dilaksanakan di atas versi yang
+sama (**m2.17.0/M2.17.0 tanpa bump**, tanpa event/schema/engine behavior
+baru; golden `32c31f71fe07a438` & integrasi `35ed6058a4c17d20` tidak
+berubah). Empat kelompok:
+
+- **A — Jalur transaksi sistem:** layanan sistem baru B4–B11 tidak lagi
+  memanggil `manager.dispatchNew()` langsung. Jalur resmi baru
+  `dispatchSystemCommand(manager, {systemId, reads, event, mutator,
+  idempotencyKey?, expectedRevision?, writes?})` di
+  `core/transaction-context.js` menegakkan identitas actor, subset
+  deklarasi `reads/writes` terhadap manifest, otoritas writer
+  (`core/event-write-authority.js`; `SCHEDULED_TASK_*` kini milik
+  world-orchestrator), optimistic concurrency `expectedRevision`
+  (mismatch → hasil gagal tanpa commit parsial), dan idempotency key
+  opsional (duplikat identik → `duplicate:true` tanpa event kedua;
+  key sama untuk request berbeda → `IDEMPOTENCY_KEY_CONFLICT`) — semua
+  di atas TransactionManager yang sama (bukan TM kedua); commit tetap
+  lewat validasi Tahap A. Kesalahan misuse programmer dilempar sebagai
+  error berkode (`SYSTEM_REGISTRY_MISSING`, `SYSTEM_UNKNOWN`,
+  `WRITE_AUTHORITY_MISMATCH`, `WRITE_AUTHORITY_MISSING`,
+  `SYSTEM_WRITE_NOT_OWNED`, `SYSTEM_READ_NOT_DECLARED`). `dispatchNew`
+  **dipertahankan** sebagai compatibility path: tersisa hanya di
+  `core/world-manager.js` (advanceMinutes bermeta eksplisit),
+  `core/world-runtime.js` (infrastruktur segmen),
+  `core/system-read-view.js` & `core/transaction-context.js`
+  (implementasi jalur resmi itu sendiri), dan legacy adapter pra-B1
+  `character/{character-simulation,emotion-simulation,memory-simulation,
+  register-character}.js`.
+- **B — Batas impor:** impor lintas-domain kini hanya lewat
+  `<domain>/public-api.js` pemilik (baru: character, psychology,
+  perception, spatial, economy, quest, player). Impor ke `shared/` dan
+  `core/` serta intra-domain tetap bebas. Pemeriksa statis
+  `src/tools/architecture-audit.mjs` (aturan R1 direct-dispatch, R2
+  private-import, R3 manager-state + info siklus impor; allowlist
+  beralasan per berkas): **93 berkas produksi, 0 pelanggaran, 0 siklus
+  impor**.
+- **C — Read barrier:** seluruh layanan baru termigrasi membaca lewat
+  `createManagerReadView(manager, systemId)` (`core/system-read-view.js`;
+  hasil clone beku, `revision`/`tick` disertakan) dengan deklarasi reads
+  per dispatch yang divalidasi terhadap manifest `DEFAULT_READS`
+  (`shared/contracts/system-manifest.js` kini lengkap untuk semua sistem
+  baru, termasuk domain baru `world.events`, `world.identity`,
+  `world.scheduler`, `narrative.texts`). Manager tanpa registry →
+  `SYSTEM_REGISTRY_MISSING` (tanpa fallback senyap). `getState()` tersisa
+  hanya pada grup pengecualian terdaftar: implementasi manager/read-view/
+  transaction-context, legacy adapter pra-B1, persistence/serialization,
+  dan proyeksi `presentation/world-read-model.js`.
+- **D — Persistence SessionDriver (keputusan kontrak):**
+  `pendingWorldMinutes` dan `pendingRequestId` **tetap sesi-scoped
+  in-memory dan tidak dipersistensikan** — Blueprint v1.4 §75.1 & §90.1
+  hanya mewajibkan `status` + `remainderNumerator` dalam `sessionState`
+  envelope (`SESSION_STATE_FIELDS` tidak berubah, tanpa perubahan schema
+  envelope V2). Konsekuensi reload yang disengaja: menit yang masih
+  pending saat aplikasi ditutup **tidak** di-catch-up dan **tidak**
+  diulang setelah reload; tick reload == committed terakhir. Dibuktikan
+  suite baru `session-persistence` (snapshot saat pending ada, reload
+  pasca-partial-commit, retry eksplisit pasca-reload hanya memajukan
+  request baru, snapshot lama tetap termuat, envelope rusak ditolak
+  tanpa merusak manager aktif). Keputusan ini dilaporkan kepada pemilik
+  untuk persetujuan eksplisit mezzo18.
+
+Tes baru Tahap G: `system-boundary` 11 + `session-persistence` 5 (total
+suite **801/801**, dua run Worker identik hash `d26a12c4`; golden &
+integrasi utuh/exact). Satu penyesuaian tes lama: ownership-barrier A7
+kini memakai domain `spatial.maps` sebagai contoh domain tak
+terdeklarasi (psychology-engine kini sah mendeklarasikan
+`character.needs` untuk layanan termigrasinya; intent tes sama).
+Browser: jalur UI Pixel2D terverifikasi langsung (Play + gerak pemain
+via keyboard, session ACTIVE, pending 0); suite-penuh browser dan Node
+asli tetap **NOT RUN** (gate GitHub Actions). Status:
+**READY_FOR_PEGI_REAUDIT** — bukan ACCEPTED. Status deviasi D-1..D-9
+diperbarui di `CORRECTION-DEVIATIONS.md` (D-2: resolved untuk layanan
+termigrasi Tahap G, retained terbatas pada grup pengecualian terdaftar).
 
 ## Milestone berikutnya (urutan blueprint §20)
 

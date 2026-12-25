@@ -14,6 +14,8 @@ import {
 } from './biology-rules.js';
 import { validateLifeStateV2 } from './life-state-schema.js';
 import { findLifeStateV2 } from './biology-simulation.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -30,6 +32,17 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView character-engine.
+function migrationView(manager, domains = ['character.biology', 'character.needs', 'character.identity', 'world.locations', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'character-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('character.biology')) state.lifeStatesV2 = view.read('character.biology');
+  if (domains.includes('character.needs')) state.lifeStates = view.read('character.needs').lifeStates;
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('world.locations')) state.locations = view.read('world.locations');
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 
 function worldTickOf(worldTime) {
@@ -231,7 +244,7 @@ export function migrateCharacterLifeState(manager, characterId, ruleset = {}) {
   const fn = 'migrateCharacterLifeState';
   assertManager(manager, fn);
   if (!isNonEmptyString(characterId)) throw new TypeError(fn + ': characterId wajib string tidak kosong');
-  const state = manager.getState();
+  const { state, revision } = migrationView(manager);
   const existing = findLifeStateV2(state, characterId);
   if (existing) {
     return { ok: true, alreadyMigrated: true, changed: false, entry: canonicalClone(existing), events: [] };
@@ -260,20 +273,23 @@ export function migrateCharacterLifeState(manager, characterId, ruleset = {}) {
     diagnostics: migrated.diagnostics,
     policyVersion: migrated.policyVersion,
   };
-  const result = manager.dispatchNew(
-    {
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'character-engine',
+    reads: ['character.biology', 'character.needs', 'character.identity', 'world.locations', 'world.time'],
+    expectedRevision: revision,
+    event: {
       type: 'LIFE_STATE_MIGRATED',
       targetIds: [characterId],
       causeType: 'SYSTEM',
       payload,
       effects: [{ system: 'character-engine', description: 'LifeState ' + characterId + ' dimigrasi M1.1 → V2' }],
     },
-    draft => { applyMigratedToDraft(draft, payload); },
-  );
+    mutator: draft => { applyMigratedToDraft(draft, payload); },
+  });
   if (!result.ok) return { ok: false, changed: false, result };
   return {
     ok: true, changed: true, events: [result.event],
-    entry: canonicalClone(findLifeStateV2(manager.getState(), characterId)),
+    entry: canonicalClone(findLifeStateV2(migrationView(manager, ['character.biology']).state, characterId)),
     legacyInventory: migrated.legacyInventory,
     diagnostics: migrated.diagnostics,
   };
@@ -289,7 +305,7 @@ export function migrateCharacterLifeState(manager, characterId, ruleset = {}) {
 export function migrateAllLifeStates(manager, ruleset = {}) {
   const fn = 'migrateAllLifeStates';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = migrationView(manager, ['character.needs']);
   const migratedIds = [];
   const skippedIds = [];
   for (const entry of (Array.isArray(state.lifeStates) ? state.lifeStates : [])) {

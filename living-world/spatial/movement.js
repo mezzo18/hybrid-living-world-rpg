@@ -25,6 +25,8 @@ import {
   reserveTile,
   sweepReservations,
 } from './occupancy.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const MOVEMENT_FIELDS = Object.freeze([
   'id', 'entityId', 'mapId', 'route', 'routeIndex', 'mapVersion', 'status',
@@ -56,6 +58,22 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition layanan movement dibaca lewat
+// SystemReadView spatial-engine (partial state segar + revision),
+// bukan getState penuh.
+function spatialView(manager, domains = ['spatial.maps', 'spatial.occupancy', 'spatial.routes', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'spatial-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('spatial.maps')) state.maps = view.read('spatial.maps');
+  if (domains.includes('spatial.occupancy')) state.occupancies = view.read('spatial.occupancy');
+  if (domains.includes('spatial.routes')) {
+    const routes = view.read('spatial.routes');
+    state.tileReservations = routes.tileReservations;
+    state.movements = routes.movements;
+  }
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function coordValid(c) {
   return isPlainObject(c) && Number.isSafeInteger(c.x) && Number.isSafeInteger(c.y);
@@ -187,7 +205,7 @@ export function startMovement(manager, entityId, route, options = {}) {
   const fn = 'startMovement';
   assertManager(manager, fn);
   if (!isNonEmptyString(entityId)) throw new TypeError(fn + ': entityId wajib string tidak kosong');
-  const state = manager.getState();
+  const { state, revision } = spatialView(manager);
   const position = findEntityPosition(state, entityId);
   if (!position) return { ok: false, reason: 'ENTITY_NOT_PLACED', events: [] };
   const map = findMap(state, position.mapId);
@@ -231,11 +249,15 @@ export function startMovement(manager, entityId, route, options = {}) {
     updatedTick: tick,
     policyVersion: options.policyVersion ?? DEFAULT_MOVEMENT_POLICY_VERSION,
   };
-  const result = manager.dispatchNew({
-    type: 'MOVEMENT_STARTED', targetIds: [entityId], causeType: 'SYSTEM',
-    payload: { movement },
-    effects: [{ system: 'spatial-engine', description: 'Gerakan ' + entityId + ' dimulai (' + route.length + ' tile)' }],
-  }, draft => { applyMovementStartedToDraft(draft, { movement }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'spatial-engine', reads: ['spatial.maps', 'spatial.occupancy', 'spatial.routes', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'MOVEMENT_STARTED', targetIds: [entityId], causeType: 'SYSTEM',
+      payload: { movement },
+      effects: [{ system: 'spatial-engine', description: 'Gerakan ' + entityId + ' dimulai (' + route.length + ' tile)' }],
+    },
+    mutator: draft => { applyMovementStartedToDraft(draft, { movement }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, movement, events: [result.event] };
 }
@@ -279,7 +301,7 @@ function blockReason(state, movement, next) {
 }
 
 function attemptStep(manager, movement, tick) {
-  const state = manager.getState();
+  const { state, revision } = spatialView(manager, ['spatial.maps', 'spatial.occupancy', 'spatial.routes']);
   const next = movement.route[movement.routeIndex + 1];
   const reason = blockReason(state, movement, next);
   if (reason) {
@@ -287,11 +309,15 @@ function attemptStep(manager, movement, tick) {
       ...canonicalClone(movement), status: 'blocked',
       ticksIntoStep: 0, updatedTick: tick,
     };
-    const result = manager.dispatchNew({
-      type: 'MOVE_BLOCKED', targetIds: [movement.entityId], causeType: 'SYSTEM',
-      payload: { movement: after, reason },
-      effects: [{ system: 'spatial-engine', description: movement.entityId + ' terblokir di (' + next.x + ',' + next.y + '): ' + reason }],
-    }, draft => { applyMovementUpdatedToDraft(draft, { movement: after }); });
+    const result = dispatchSystemCommand(manager, {
+      systemId: 'spatial-engine', reads: ['spatial.maps', 'spatial.occupancy', 'spatial.routes'], expectedRevision: revision,
+      event: {
+        type: 'MOVE_BLOCKED', targetIds: [movement.entityId], causeType: 'SYSTEM',
+        payload: { movement: after, reason },
+        effects: [{ system: 'spatial-engine', description: movement.entityId + ' terblokir di (' + next.x + ',' + next.y + '): ' + reason }],
+      },
+      mutator: draft => { applyMovementUpdatedToDraft(draft, { movement: after }); },
+    });
     if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
     return { ok: false, reason, movement: after, events: [result.event] };
   }
@@ -315,11 +341,15 @@ function attemptStep(manager, movement, tick) {
     entityId: movement.entityId, from, to, occupanciesAfter,
     movement: movementAfter, reservation: reservationAfter,
   };
-  const result = manager.dispatchNew({
-    type: 'ENTITY_MOVED', targetIds: [movement.entityId], causeType: 'SYSTEM',
-    payload,
-    effects: [{ system: 'spatial-engine', description: movement.entityId + ' berpindah ke (' + next.x + ',' + next.y + ')' }],
-  }, draft => { applyEntityMovedToDraft(draft, payload); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'spatial-engine', reads: ['spatial.maps', 'spatial.occupancy', 'spatial.routes'], expectedRevision: revision,
+    event: {
+      type: 'ENTITY_MOVED', targetIds: [movement.entityId], causeType: 'SYSTEM',
+      payload,
+      effects: [{ system: 'spatial-engine', description: movement.entityId + ' berpindah ke (' + next.x + ',' + next.y + ')' }],
+    },
+    mutator: draft => { applyEntityMovedToDraft(draft, payload); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, movement: movementAfter, events: [result.event] };
 }
@@ -340,7 +370,7 @@ export function advanceMovement(manager, entityId, ticks, options = {}) {
   const swept = sweepReservations(manager);
   if (!swept.ok) return { ok: false, reason: 'DISPATCH_FAILED', events };
   events.push(...swept.events);
-  const state = manager.getState();
+  const { state } = spatialView(manager, ['spatial.routes', 'world.time']);
   let movement = findMovementByEntity(state, entityId);
   if (!movement) return { ok: false, reason: 'MOVEMENT_NOT_FOUND', events };
   const tick = options.tick ?? state.currentTime.tick;
@@ -368,11 +398,16 @@ export function advanceMovement(manager, entityId, ticks, options = {}) {
     const after = {
       ...canonicalClone(movement), ticksIntoStep: accumulated, updatedTick: tick,
     };
-    const result = manager.dispatchNew({
-      type: 'MOVEMENT_UPDATED', targetIds: [entityId], causeType: 'SYSTEM',
-      payload: { movement: after },
-      effects: [{ system: 'spatial-engine', description: 'Progres gerakan ' + entityId + ' ' + accumulated + '/' + duration + ' tick' }],
-    }, draft => { applyMovementUpdatedToDraft(draft, { movement: after }); });
+    const { revision } = spatialView(manager, ['spatial.routes', 'world.time']);
+    const result = dispatchSystemCommand(manager, {
+      systemId: 'spatial-engine', reads: ['spatial.routes', 'world.time'], expectedRevision: revision,
+      event: {
+        type: 'MOVEMENT_UPDATED', targetIds: [entityId], causeType: 'SYSTEM',
+        payload: { movement: after },
+        effects: [{ system: 'spatial-engine', description: 'Progres gerakan ' + entityId + ' ' + accumulated + '/' + duration + ' tick' }],
+      },
+      mutator: draft => { applyMovementUpdatedToDraft(draft, { movement: after }); },
+    });
     if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', movement, events };
     events.push(result.event);
     movement = after;
@@ -388,7 +423,7 @@ export function advanceMovement(manager, entityId, ticks, options = {}) {
 export function reserveNextTile(manager, entityId, options = {}) {
   const fn = 'reserveNextTile';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = spatialView(manager, ['spatial.routes']);
   const movement = findMovementByEntity(state, entityId);
   if (!movement) return { ok: false, reason: 'MOVEMENT_NOT_FOUND', events: [] };
   if (movement.status !== 'active') return { ok: false, reason: 'MOVEMENT_NOT_ACTIVE', events: [] };
@@ -412,7 +447,7 @@ export function reserveNextTile(manager, entityId, options = {}) {
 export function cancelMovement(manager, entityId) {
   const fn = 'cancelMovement';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state, revision } = spatialView(manager, ['spatial.routes', 'world.time']);
   const movement = findMovementByEntity(state, entityId);
   if (!movement) {
     const any = (Array.isArray(state.movements) ? state.movements : [])
@@ -424,11 +459,15 @@ export function cancelMovement(manager, entityId) {
   const after = {
     ...canonicalClone(movement), status: 'cancelled', updatedTick: tick,
   };
-  const result = manager.dispatchNew({
-    type: 'MOVEMENT_UPDATED', targetIds: [entityId], causeType: 'SYSTEM',
-    payload: { movement: after, outcome: 'cancelled' },
-    effects: [{ system: 'spatial-engine', description: 'Gerakan ' + entityId + ' dibatalkan' }],
-  }, draft => { applyMovementUpdatedToDraft(draft, { movement: after }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'spatial-engine', reads: ['spatial.routes', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'MOVEMENT_UPDATED', targetIds: [entityId], causeType: 'SYSTEM',
+      payload: { movement: after, outcome: 'cancelled' },
+      effects: [{ system: 'spatial-engine', description: 'Gerakan ' + entityId + ' dibatalkan' }],
+    },
+    mutator: draft => { applyMovementUpdatedToDraft(draft, { movement: after }); },
+  });
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, changed: true, movement: after, events: [result.event] };
 }
@@ -442,7 +481,7 @@ export function cancelMovement(manager, entityId) {
 export function traversePortal(manager, entityId, portalId, options = {}) {
   const fn = 'traversePortal';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state, revision } = spatialView(manager, ['spatial.maps', 'spatial.occupancy', 'spatial.routes']);
   const from = findEntityPosition(state, entityId);
   if (!from) return { ok: false, reason: 'ENTITY_NOT_PLACED', events: [] };
   if (findMovementByEntity(state, entityId)) {
@@ -480,11 +519,15 @@ export function traversePortal(manager, entityId, portalId, options = {}) {
   const payload = {
     entityId, from, to, portalId, occupanciesAfter, movement: null, reservation: null,
   };
-  const result = manager.dispatchNew({
-    type: 'PORTAL_TRAVERSED', targetIds: [entityId], causeType: 'SYSTEM',
-    payload,
-    effects: [{ system: 'spatial-engine', description: entityId + ' melewati portal ' + portalId + ' ke peta ' + portal.toMapId }],
-  }, draft => { applyEntityMovedToDraft(draft, payload); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'spatial-engine', reads: ['spatial.maps', 'spatial.occupancy', 'spatial.routes'], expectedRevision: revision,
+    event: {
+      type: 'PORTAL_TRAVERSED', targetIds: [entityId], causeType: 'SYSTEM',
+      payload,
+      effects: [{ system: 'spatial-engine', description: entityId + ' melewati portal ' + portalId + ' ke peta ' + portal.toMapId }],
+    },
+    mutator: draft => { applyEntityMovedToDraft(draft, payload); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, position: to, events: [result.event] };
 }

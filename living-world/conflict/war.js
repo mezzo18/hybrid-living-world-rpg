@@ -8,6 +8,8 @@
 // nama literal daftar §87.5.
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const WAR_FIELDS = Object.freeze([
   'id', 'factionIds', 'objectives', 'frontRefs', 'status',
@@ -33,6 +35,14 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView conflict-engine.
+function warView(manager) {
+  const { view, revision } = createManagerReadView(manager, 'conflict-engine');
+  return {
+    state: { wars: view.read('conflict.wars'), currentTime: view.read('world.time').currentTime },
+    revision,
+  };
 }
 function stringArrayValid(v) {
   return Array.isArray(v) && v.every(isNonEmptyString) && new Set(v).size === v.length;
@@ -98,11 +108,15 @@ export function warActivatedReducer(draft, event) { applyWarToDraft(draft, event
 export function ceasefireAcceptedReducer(draft, event) { applyWarToDraft(draft, event.payload); }
 export function warEndedReducer(draft, event) { applyWarToDraft(draft, event.payload); }
 
-function dispatchWar(manager, type, war, description) {
-  return manager.dispatchNew({
-    type, targetIds: [], causeType: 'SYSTEM', payload: { war },
-    effects: [{ system: 'conflict-engine', description }],
-  }, draft => { applyWarToDraft(draft, { war }); });
+function dispatchWar(manager, type, war, description, revision) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'conflict-engine', reads: ['conflict.wars', 'world.time'], expectedRevision: revision,
+    event: {
+      type, targetIds: [], causeType: 'SYSTEM', payload: { war },
+      effects: [{ system: 'conflict-engine', description }],
+    },
+    mutator: draft => { applyWarToDraft(draft, { war }); },
+  });
 }
 function authorized(options, context) {
   if (typeof options.authorize !== 'function') return true;
@@ -123,7 +137,7 @@ export function declareWar(manager, input, options = {}) {
     const unmet = options.preconditions.filter(p => !p || p.met !== true);
     if (unmet.length > 0) return { ok: false, reason: 'PRECONDITIONS_UNMET', events: [] };
   }
-  const state = manager.getState();
+  const { state, revision } = warView(manager);
   const tick = options.tick ?? state.currentTime.tick;
   const war = {
     id: input.id ?? createWarId(input.factionIds ?? [], input.objectives ?? [], tick),
@@ -139,7 +153,7 @@ export function declareWar(manager, input, options = {}) {
     return { ok: false, reason: 'UNAUTHORIZED', events: [] };
   }
   const result = dispatchWar(manager, 'WAR_DECLARED', war,
-    'Perang dideklarasikan antara ' + war.factionIds.join(' vs '));
+    'Perang dideklarasikan antara ' + war.factionIds.join(' vs '), revision);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, war, events: [result.event] };
 }
@@ -147,7 +161,7 @@ export function declareWar(manager, input, options = {}) {
 /** activateWar: declared→active. */
 export function activateWar(manager, warId, options = {}) {
   assertManager(manager, 'activateWar');
-  const state = manager.getState();
+  const { state, revision } = warView(manager);
   const current = findWar(state, warId);
   if (!current) throw codedError('WAR_NOT_FOUND', 'war tidak ditemukan: ' + warId);
   if (current.status !== 'declared') {
@@ -158,7 +172,7 @@ export function activateWar(manager, warId, options = {}) {
   }
   const tick = options.tick ?? state.currentTime.tick;
   const after = { ...canonicalClone(current), status: 'active', updatedTick: tick };
-  const result = dispatchWar(manager, 'WAR_ACTIVATED', after, 'Perang ' + warId + ' diaktifkan');
+  const result = dispatchWar(manager, 'WAR_ACTIVATED', after, 'Perang ' + warId + ' diaktifkan', revision);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, war: after, events: [result.event] };
 }
@@ -170,7 +184,7 @@ export function offerCeasefire(manager, warId, input = {}, options = {}) {
   if (!isPlainObject(input) || !Array.isArray(input.acceptedByFactionIds)) {
     throw new TypeError(fn + ': input.acceptedByFactionIds wajib array');
   }
-  const state = manager.getState();
+  const { state, revision } = warView(manager);
   const current = findWar(state, warId);
   if (!current) throw codedError('WAR_NOT_FOUND', 'war tidak ditemukan: ' + warId);
   if (current.status !== 'declared' && current.status !== 'active') {
@@ -185,7 +199,7 @@ export function offerCeasefire(manager, warId, input = {}, options = {}) {
   const tick = options.tick ?? state.currentTime.tick;
   const after = { ...canonicalClone(current), status: 'ceasefire', updatedTick: tick };
   const result = dispatchWar(manager, 'CEASEFIRE_ACCEPTED', after,
-    'Gencatan senjata ' + warId + ' diterima semua faksi');
+    'Gencatan senjata ' + warId + ' diterima semua faksi', revision);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, war: after, events: [result.event] };
 }
@@ -193,7 +207,7 @@ export function offerCeasefire(manager, warId, input = {}, options = {}) {
 /** endWar: declared/active/ceasefire→ended (terminal). */
 export function endWar(manager, warId, options = {}) {
   assertManager(manager, 'endWar');
-  const state = manager.getState();
+  const { state, revision } = warView(manager);
   const current = findWar(state, warId);
   if (!current) throw codedError('WAR_NOT_FOUND', 'war tidak ditemukan: ' + warId);
   if (current.status === 'ended') {
@@ -204,7 +218,7 @@ export function endWar(manager, warId, options = {}) {
   }
   const tick = options.tick ?? state.currentTime.tick;
   const after = { ...canonicalClone(current), status: 'ended', updatedTick: tick };
-  const result = dispatchWar(manager, 'WAR_ENDED', after, 'Perang ' + warId + ' berakhir');
+  const result = dispatchWar(manager, 'WAR_ENDED', after, 'Perang ' + warId + ' berakhir', revision);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, changed: true, war: after, events: [result.event] };
 }

@@ -6,7 +6,14 @@
 // increasing per adapter/player; intentId deterministik
 // `${playerId}:${inputSeq}`.
 import { canonicalClone } from '../../shared/utilities/stable-stringify.js';
-import { createPlayerIntent } from '../../player/player-engine.js';
+import { createPlayerIntent } from '../../player/public-api.js';
+import { findMap } from '../../spatial/public-api.js';
+import { findEntityPosition } from '../../spatial/public-api.js';
+import {
+  advanceMovement, cancelMovement, createMovementId, findMovement,
+  startMovement, stepDurationTicks,
+} from '../../spatial/public-api.js';
+import { createManagerReadView } from '../../core/system-read-view.js';
 
 export const DEFAULT_KEYMAP = Object.freeze({
   moveNorth: 'ArrowUp',
@@ -122,4 +129,74 @@ export function createPixel2DInputAdapter(options = {}) {
     },
   };
   return Object.freeze(adapter);
+}
+
+export const STEP_MOVE_DELTAS = Object.freeze({
+  north: Object.freeze([0, -1]), south: Object.freeze([0, 1]),
+  west: Object.freeze([-1, 0]), east: Object.freeze([1, 0]),
+});
+
+/**
+ * createStepMoveExecutor(options{speedMmPerTick?}): executor
+ * PlayerIntent resmi untuk SATU langkah keyboard (koreksi Tahap E).
+ * Gerakan berjalan lewat B8 Movement (startMovement +
+ * advanceMovement) — placeEntity BUKAN relokasi (canOccupy menolak
+ * ENTITY_ELSEWHERE), jadi hanya movement yang memindahkan aktor
+ * terpasang secara sah & replayable. Speed default = tileSizeMm
+ * peta (durasi 1 tick/langkah). Label tick movement dibuat unik
+ * per (entity,state) karena ID movement diturunkan dari
+ * (entityId, startedTick) dan beberapa langkah dapat terjadi
+ * pada tick dunia yang sama (key-press tidak memajukan jam).
+ * Hasil: {ok:true, detail{to,movementId}} |
+ * {ok:false, reason} — kegagalan TIDAK mengubah posisi; langkah
+ * terblokir (okupan) dibatalkan agar intent berikutnya dapat
+ * mencoba lagi. Executor bukan wewenang waktu: ia tidak pernah
+ * memajukan clock dunia.
+ */
+export function createStepMoveExecutor(options = {}) {
+  if (!isPlainObject(options)) {
+    throw new TypeError('createStepMoveExecutor: options wajib plain object');
+  }
+  if (options.speedMmPerTick !== undefined
+    && (!Number.isSafeInteger(options.speedMmPerTick) || options.speedMmPerTick < 1)) {
+    throw new RangeError('createStepMoveExecutor: speedMmPerTick wajib integer >= 1');
+  }
+  return function pixelStepMoveExecutor(manager, intent) {
+    const direction = intent?.parameters?.direction;
+    const delta = STEP_MOVE_DELTAS[direction];
+    if (!delta || intent.intentType !== 'move-to') {
+      return { ok: false, reason: 'NOT_A_MOVE_INTENT' };
+    }
+    // Koreksi Tahap G: posisi/peta/label dibaca lewat SystemReadView
+    // player-engine (domain spasial terdeklarasi), bukan state penuh.
+    const { view } = createManagerReadView(manager, 'player-engine');
+    const routes = view.read('spatial.routes');
+    const state = {
+      maps: view.read('spatial.maps'),
+      occupancies: view.read('spatial.occupancy'),
+      movements: routes.movements,
+      currentTime: view.read('world.time').currentTime,
+    };
+    const pos = findEntityPosition(state, intent.playerId);
+    if (!pos) return { ok: false, reason: 'PLAYER_NOT_PLACED' };
+    const map = findMap(state, pos.mapId);
+    if (!map) return { ok: false, reason: 'MAP_NOT_FOUND' };
+    const dest = { x: pos.x + delta[0], y: pos.y + delta[1] };
+    const speed = options.speedMmPerTick ?? map.tileSizeMm;
+    let label = state.currentTime.tick;
+    while (findMovement(state, createMovementId(intent.playerId, label))) label += 1;
+    const started = startMovement(manager, intent.playerId,
+      [{ x: pos.x, y: pos.y }, dest], { speedMmPerTick: speed, tick: label });
+    if (!started.ok) return { ok: false, reason: started.reason };
+    const advanced = advanceMovement(manager, intent.playerId,
+      stepDurationTicks(map.tileSizeMm, speed), { tick: label });
+    if (!advanced.ok) {
+      try { cancelMovement(manager, intent.playerId); } catch { /* posisi tetap otoritatif */ }
+      return { ok: false, reason: advanced.reason, detail: { blockedAt: dest } };
+    }
+    return {
+      ok: true,
+      detail: { to: { mapId: pos.mapId, x: dest.x, y: dest.y }, movementId: advanced.movement?.id ?? null },
+    };
+  };
 }

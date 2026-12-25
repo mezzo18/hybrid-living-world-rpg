@@ -21,6 +21,8 @@ import {
   applySchedulerState,
   createDefaultActionRegistry,
 } from '../character/character-simulation.js';
+import { createSystemRegistry } from './system-registry.js';
+import { createSystemReadView, freezeDeep } from './system-read-view.js';
 
 export const ADVANCE_CAUSES = Object.freeze(['HOST_ELAPSED', 'PLAYER_ACTIVITY', 'ADMIN_ADVANCE']);
 export const RUNTIME_MAX_IDEMPOTENCY_KEYS = 10000;
@@ -44,7 +46,11 @@ function classifyHandlerError(err) {
   const code = (err && err.code) || '';
   const message = String((err && err.message) ?? err);
   if (code.startsWith('VALIDATION_') || code.startsWith('OWNERSHIP_')
-    || code.startsWith('CONTRACT_') || code.startsWith('SCHEDULED_')) {
+    || code.startsWith('CONTRACT_') || code.startsWith('SCHEDULED_')
+    // Koreksi Tahap A/B: pelanggaran read/write barrier & registry adalah
+    // kegagalan permanen deterministik dengan kode aslinya dipertahankan.
+    || code.startsWith('SYSTEM_') || code.startsWith('WRITE_') || code.startsWith('DOMAIN_')
+    || code === 'EXPECTED_REVISION_MISMATCH') {
     return { kind: 'permanent', code, message };
   }
   if (code.startsWith('RESOURCE_') || code.startsWith('PRECONDITION_')) {
@@ -91,25 +97,42 @@ export function createLegacyLifeSimulationHandler({ actionRegistry = null } = {}
           taskOutcomes: claimed.map(t => ({ taskId: t.taskId, outcome: 'completed' })),
         };
       }
-      const prepared = canonicalClone(readView);
-      const hourTime = clock.advance(readView.currentTime, elapsed);
+      // Koreksi Tahap B (§4.2): proposal murni dari SystemReadView terdeklarasi
+      // — tidak ada manager, tidak ada referensi state aktif. Adapter bekerja
+      // pada salinan sendiri yang dibangun dari irisan domain yang dibaca.
+      const timeSlice = readView.read('world.time');
+      const needsSlice = readView.read('character.needs');
+      const hasLife = !!(needsSlice && Array.isArray(needsSlice.lifeStates));
+      const prepared = {
+        characters: canonicalClone(readView.read('character.identity') || []),
+        locations: canonicalClone(readView.read('world.locations') || []),
+        resources: canonicalClone(readView.read('ecology.resources') || []),
+      };
+      if (hasLife) prepared.lifeStates = canonicalClone(needsSlice.lifeStates);
+      const hourTime = clock.advance(timeSlice.currentTime, elapsed);
       const outcomes = applySchedulerState(prepared, hourTime, registry, elapsed);
-      const hasLife = Array.isArray(prepared.lifeStates);
       return {
-        patches: [{
-          domainId: 'character.needs',
-          apply(draft) {
-            draft.characters = canonicalClone(prepared.characters);
-            if (hasLife) draft.lifeStates = canonicalClone(prepared.lifeStates);
+        patches: [
+          {
+            domainId: 'character.identity', writerSystemId: 'character-engine',
+            apply(draft) {
+              draft.characters = canonicalClone(prepared.characters);
+            },
           },
-        }],
+          {
+            domainId: 'character.needs', writerSystemId: 'character-engine',
+            apply(draft) {
+              if (hasLife) draft.lifeStates = canonicalClone(prepared.lifeStates);
+            },
+          },
+        ],
         events: [{
           type: 'TIME_ADVANCED',
           cause: { type: 'SIMULATION', eventIds: [] },
           targetIds: [],
           payload: {
             minutes: elapsed,
-            fromTime: canonicalClone(readView.currentTime),
+            fromTime: canonicalClone(timeSlice.currentTime),
             toTime: canonicalClone(hourTime),
             simulatedHours: elapsed / 60,
             npcOutcomes: outcomes,
@@ -143,7 +166,6 @@ export function createWorldRuntime(options = {}) {
   if (!isPlainObject(options)) throw new TypeError(fn + ': options wajib berupa objek');
   const {
     manager,
-    registry = null,
     scheduler = null,
     handlers = [],
     persistence = null,
@@ -152,6 +174,23 @@ export function createWorldRuntime(options = {}) {
     maxSegmentsPerAdvance = RUNTIME_MAX_SEGMENTS_PER_ADVANCE,
   } = options;
   assertManager(manager, fn);
+  // Koreksi audit Pegi Tahap A §3.2C: registry WAJIB pada runtime produksi.
+  // Bila opsi registry tidak diberikan, runtime memakai registry terikat
+  // manager (manager.registry, default bootstrap penuh) — bukan mode tanpa
+  // registry. registry:null eksplisit atau bentuk tidak valid → konstruktor
+  // gagal jelas. Mode tanpa registry hanya untuk fixture komponen terisolasi
+  // di luar bootstrap runtime ini.
+  const registry = Object.prototype.hasOwnProperty.call(options, 'registry')
+    ? options.registry
+    : (manager.registry ?? createSystemRegistry());
+  if (!registry || typeof registry.getManifest !== 'function'
+    || typeof registry.assertCanWrite !== 'function' || typeof registry.hasSystem !== 'function'
+    || typeof registry.getDomainOwner !== 'function') {
+    throw new TypeError(fn + ': registry wajib SystemRegistry yang valid — runtime produksi tidak boleh berjalan tanpa registry');
+  }
+  if (!registry.hasSystem('world-orchestrator')) {
+    throw new TypeError(fn + ': registry wajib memuat koordinator world-orchestrator (registry kosong bukan registry runtime produksi)');
+  }
   if (!Number.isSafeInteger(retryBackoffTicks) || retryBackoffTicks < 1) {
     throw new TypeError(fn + ': retryBackoffTicks wajib integer >= 1');
   }
@@ -202,6 +241,9 @@ export function createWorldRuntime(options = {}) {
     for (const patch of patches) {
       if (!isPlainObject(patch) || !isNonEmptyString(patch.domainId) || typeof patch.apply !== 'function') {
         throw codedError('CONTRACT_PROPOSAL_INVALID', handler.systemId + ': patch wajib {domainId string, apply fungsi}');
+      }
+      if (patch.writerSystemId !== undefined && !isNonEmptyString(patch.writerSystemId)) {
+        throw codedError('CONTRACT_PROPOSAL_INVALID', handler.systemId + ': patch.writerSystemId bila tersedia wajib string tidak kosong');
       }
     }
     for (const event of events) {
@@ -265,6 +307,11 @@ export function createWorldRuntime(options = {}) {
     const boundaryDiagnostics = [];
     const claimedTaskIds = new Set();
 
+    // Fase proposal: WorldManager menolak semua jalur mutasi publik
+    // (RUNTIME_PROPOSAL_PHASE) — termasuk dari handler yang menangkap
+    // manager lewat closure. Flag selalu dipulihkan via finally.
+    manager._proposalPhase = true;
+    try {
     for (const handler of orderedHandlers) {
       const tasksForHandler = handlerTasksFor(handler, dueTasks);
       const cadenceDue = handler.cadence && !isRecovery
@@ -273,13 +320,31 @@ export function createWorldRuntime(options = {}) {
       for (const t of tasksForHandler) claimedTaskIds.add(t.taskId);
       let proposal;
       try {
-        proposal = handler.executeProposal(canonicalClone(stateNow), {
+        // Koreksi Tahap B §4.2: handler menerima SystemReadView beku miliknya
+        // sendiri (bukan clone state bebas, bukan manager) + clock kalkulasi
+        // murni + RNG runtime yang di-checkpoint per segmen. `manager` TIDAK
+        // tersedia dalam kontrak handler — handler tidak dapat memutasi
+        // state aktif saat menyusun proposal; ia hanya mengembalikan proposal.
+        const readView = createSystemReadView({
+          systemId: handler.systemId,
+          state: stateNow,
+          registry,
+        });
+        const pureClock = Object.freeze({
+          advance: (time, minutes) => manager.clock.advance(time, minutes),
+          fromTick: (tick) => manager.clock.fromTick(tick),
+          createTime: (partial) => manager.clock.createTime(partial),
+          isValidTime: (time) => manager.clock.isValidTime(time),
+          calendar: freezeDeep(canonicalClone(manager.clock.calendar)),
+          minutesPerDay: manager.clock.minutesPerDay,
+        });
+        proposal = handler.executeProposal(readView, {
           boundaryTick,
           fromTick,
           isRecovery,
-          tasks: canonicalClone(tasksForHandler),
-          clock: manager.clock,
-          manager,
+          tasks: freezeDeep(canonicalClone(tasksForHandler)),
+          clock: pureClock,
+          rng: manager.rng,
         });
       } catch (err) {
         const classified = classifyHandlerError(err);
@@ -323,6 +388,9 @@ export function createWorldRuntime(options = {}) {
       }
       proposals.push({ handler, ...validated });
     }
+    } finally {
+      manager._proposalPhase = false;
+    }
 
     const unclaimed = dueTasks.filter(t => !claimedTaskIds.has(t.taskId));
     if (unclaimed.length > 0) {
@@ -335,8 +403,13 @@ export function createWorldRuntime(options = {}) {
       };
     }
 
-    // Konflik patch antar-handler pada domain yang sama → tolak (§75.4.6).
+    // Konflik patch antar-handler pada domain yang sama → tolak (§75.4.6 +
+    // koreksi Tahap B §4.3: seluruh segmen ditolak, tidak dipilih pemenang
+    // berdasarkan urutan handler, tidak ada merge otomatis).
+    // Writer setiap patch DITENTUKAN runtime dari pemilik domain terdaftar;
+    // patch.writerSystemId hanya boleh mengonfirmasi pemilik tsb.
     const domainOwners = new Map();
+    const writeAuthorities = { 'world.time': 'world-core' };
     for (const proposal of proposals) {
       for (const patch of proposal.patches) {
         const existing = domainOwners.get(patch.domainId);
@@ -350,6 +423,27 @@ export function createWorldRuntime(options = {}) {
           };
         }
         domainOwners.set(patch.domainId, proposal.handler.systemId);
+        const owner = registry.getDomainOwner(patch.domainId);
+        if (!owner) {
+          return {
+            ok: false,
+            error: {
+              code: 'DOMAIN_OWNER_UNKNOWN',
+              message: 'domain ' + patch.domainId + ' tidak mempunyai pemilik terdaftar pada registry',
+            },
+          };
+        }
+        const writer = patch.writerSystemId ?? owner;
+        if (writer !== owner) {
+          return {
+            ok: false,
+            error: {
+              code: 'WRITE_AUTHORITY_MISMATCH',
+              message: 'patch.writerSystemId ' + writer + ' != pemilik domain ' + patch.domainId + ' (' + owner + ')',
+            },
+          };
+        }
+        writeAuthorities[patch.domainId] = writer;
       }
     }
 
@@ -357,10 +451,10 @@ export function createWorldRuntime(options = {}) {
     const boundaryTime = manager.clock.fromTick(boundaryTick);
     let seq = stateNow.nextEventSeq;
     const eventDrafts = [];
+    const eventWriters = {};
     const eventByProposal = proposals.map(proposal => {
       const mine = [];
-      for (const draft of proposal.events) {
-        const event = {
+      for (const draft of proposal.events) {        const event = {
           id: 'evt_' + String(seq).padStart(6, '0'),
           worldId: stateNow.worldId,
           type: draft.type,
@@ -373,6 +467,7 @@ export function createWorldRuntime(options = {}) {
         if (draft.actorId !== undefined) event.actorId = draft.actorId;
         seq += 1;
         eventDrafts.push(event);
+        eventWriters[event.id] = proposal.handler.systemId;
         mine.push(event);
       }
       return mine;
@@ -467,8 +562,9 @@ export function createWorldRuntime(options = {}) {
       });
     }
     for (const draft of canonicalDrafts) {
+      const canonicalId = 'evt_' + String(seq).padStart(6, '0');
       eventDrafts.push({
-        id: 'evt_' + String(seq).padStart(6, '0'),
+        id: canonicalId,
         worldId: stateNow.worldId,
         type: draft.type,
         timestamp: canonicalClone(boundaryTime),
@@ -477,6 +573,7 @@ export function createWorldRuntime(options = {}) {
         payload: draft.payload,
         effects: draft.effects,
       });
+      eventWriters[canonicalId] = 'world-orchestrator';
       seq += 1;
     }
     const declaredWriteSet = [...new Set([
@@ -486,6 +583,7 @@ export function createWorldRuntime(options = {}) {
 
     const internalPatch = {
       domainId: 'world.time',
+      writerSystemId: 'world-core',
       apply(draft) {
         draft.nextEventSeq += eventDrafts.length;
         if (!isRecovery) draft.currentTime = canonicalClone(boundaryTime);
@@ -503,6 +601,7 @@ export function createWorldRuntime(options = {}) {
       for (const patch of proposal.patches) {
         patches.push({
           domainId: patch.domainId,
+          writerSystemId: writeAuthorities[patch.domainId],
           apply(draft) {
             const ev = eventByProposal[index][patch.eventIndex ?? 0] || null;
             patch.apply(draft, ev ? canonicalClone(ev) : null);
@@ -518,12 +617,19 @@ export function createWorldRuntime(options = {}) {
       correlationId: request.correlationId ?? request.idempotencyKey,
       idempotencyKey: request.idempotencyKey + ':seg:' + fromTick + '-' + boundaryTick + ':r' + stateNow.revision,
       declaredWriteSet,
+      writeAuthorities,
       expectedRevision: stateNow.revision,
       rulesetHash: String(stateNow.rulesetVersion),
       policyVersions: { scheduler: '1' },
       causeEventIds: [],
     };
-    const result = manager.dispatchPlan({ context, eventDrafts, patches }, registry);
+    manager._runtimeCommit = true;
+    let result;
+    try {
+      result = manager.dispatchPlan({ context, eventDrafts, patches, eventWriters }, registry);
+    } finally {
+      manager._runtimeCommit = false;
+    }
     if (!result.ok) {
       return {
         ok: false,
@@ -561,9 +667,14 @@ export function createWorldRuntime(options = {}) {
       diagnostics: [],
       error: null,
     };
-    const rngSnapshot = manager.rng.getState();
+    // Koreksi Tahap B §4.4: checkpoint RNG PER SEGMEN. committedRngState
+    // hanya maju setelah segmen/recovery benar-benar commit; kegagalan
+    // request memulihkan RNG ke checkpoint segmen committed TERAKHIR,
+    // bukan snapshot awal seluruh request (segmen sukses tidak diulang dan
+    // konsumsi RNG-nya tidak dibatalkan).
+    let committedRngState = manager.rng.getState();
     const fail = (error, atTick) => {
-      manager.rng.setState(rngSnapshot);
+      manager.rng.setState(committedRngState);
       result.ok = false;
       result.error = error;
       result.interrupted = true;
@@ -587,6 +698,7 @@ export function createWorldRuntime(options = {}) {
       if (overdue.length === 0) break;
       const rec = executeBoundary(request, { boundaryTick: nowTick, fromTick: nowTick, isRecovery: true });
       if (!rec.ok) return fail(rec.error, nowTick);
+      committedRngState = manager.rng.getState();
       result.recovery.executed += 1;
       result.recovery.taskIds.push(...rec.taskIds);
       result.eventsCommitted += rec.eventsCommitted;
@@ -607,6 +719,7 @@ export function createWorldRuntime(options = {}) {
       if (overdueNow) {
         const rec = executeBoundary(request, { boundaryTick: fromTick, fromTick, isRecovery: true });
         if (!rec.ok) return fail(rec.error, fromTick);
+        committedRngState = manager.rng.getState();
         result.recovery.executed += 1;
         result.recovery.taskIds.push(...rec.taskIds);
         result.eventsCommitted += rec.eventsCommitted;
@@ -624,6 +737,10 @@ export function createWorldRuntime(options = {}) {
         if (seg.error && String(seg.error.code).startsWith('INTERNAL_')) status = 'PAUSED';
         return fail(seg.error, fromTick);
       }
+      // Segmen commit: checkpoint RNG ikut maju SEBELUM checkpoint
+      // persistence — kegagalan persistence setelah commit TIDAK boleh
+      // membatalkan konsumsi RNG segmen yang sudah tersimpan (§4.4/§4.5).
+      committedRngState = manager.rng.getState();
       result.segmentsCommitted += 1;
       result.eventsCommitted += seg.eventsCommitted;
       result.committedThroughTick = boundary;
@@ -709,10 +826,12 @@ export function createWorldRuntime(options = {}) {
       }
       if (busy) throw codedError('RUNTIME_REENTRANT', 'advanceWorld tidak boleh dipanggil ulang dari dalam handler segmen');
       if (status === 'STOPPED') {
-        return { ok: false, error: { code: 'RUNTIME_STOPPED', message: 'runtime STOPPED; advanceWorld ditolak' }, committedThroughTick: manager.getState().currentTime.tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
+        const tick = manager.getState().currentTime.tick;
+        return { ok: false, error: { code: 'RUNTIME_STOPPED', message: 'runtime STOPPED; advanceWorld ditolak' }, requestedFromTick: tick, requestedTargetTick: tick + request.minutes, committedThroughTick: tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
       }
       if (status === 'PAUSED' && request.cause !== 'ADMIN_ADVANCE') {
-        return { ok: false, error: { code: 'RUNTIME_PAUSED', message: 'runtime PAUSED; hanya ADMIN_ADVANCE yang diizinkan' }, committedThroughTick: manager.getState().currentTime.tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
+        const tick = manager.getState().currentTime.tick;
+        return { ok: false, error: { code: 'RUNTIME_PAUSED', message: 'runtime PAUSED; hanya ADMIN_ADVANCE yang diizinkan' }, requestedFromTick: tick, requestedTargetTick: tick + request.minutes, committedThroughTick: tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
       }
       const requestIdentity = stableStringify({
         minutes: request.minutes,
@@ -723,7 +842,8 @@ export function createWorldRuntime(options = {}) {
       const prior = idempotency.get(request.idempotencyKey);
       if (prior) {
         if (prior.requestIdentity !== requestIdentity) {
-          return { ok: false, error: { code: 'IDEMPOTENCY_KEY_CONFLICT', message: 'idempotencyKey ' + request.idempotencyKey + ' sudah dipakai untuk request berbeda' }, committedThroughTick: manager.getState().currentTime.tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
+          const tick = manager.getState().currentTime.tick;
+          return { ok: false, error: { code: 'IDEMPOTENCY_KEY_CONFLICT', message: 'idempotencyKey ' + request.idempotencyKey + ' sudah dipakai untuk request berbeda' }, requestedFromTick: tick, requestedTargetTick: tick + request.minutes, committedThroughTick: tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
         }
         return canonicalClone(prior.result);
       }

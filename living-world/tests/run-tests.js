@@ -28,8 +28,11 @@ import { getMemoryRetrievalTests } from './memory-retrieval.test.js';
 import { getSystemRegistryTests } from './system-registry.test.js';
 import { getTransactionOwnershipTests } from './transaction-ownership.test.js';
 import { getSessionDriverTests } from './session-driver.test.js';
+import { getSessionPendingTests } from './session-pending.test.js';
 import { getGlobalSchedulerTests } from './global-scheduler.test.js';
 import { getWorldRuntimeTests } from './world-runtime.test.js';
+import { getOwnershipBarrierTests } from './ownership-barrier.test.js';
+import { getRuntimePurityTests } from './runtime-purity.test.js';
 import { getLifeStateTests } from './life-state.test.js';
 import { getBiologySimulationTests } from './biology-simulation.test.js';
 import { getLifeStateMigrationTests } from './life-state-migration.test.js';
@@ -69,7 +72,11 @@ import { getPlayerEngineTests } from './player-engine.test.js';
 import { getAIGatewayTests } from './ai-gateway.test.js';
 import { getWorldReadModelTests } from './world-read-model.test.js';
 import { getPixel2DTests } from './pixel2d.test.js';
+import { getPixelIntegrationTests } from './pixel-integration.test.js';
+import { getSystemBoundaryTests } from './system-boundary.test.js';
+import { getSessionPersistenceTests } from './session-persistence.test.js';
 import { getSnapshotEnvelopeTests } from './snapshot-envelope.test.js';
+import { getJournalAmbiguousTests } from './journal-ambiguous.test.js';
 import { getLodPolicyTests } from './lod-policy.test.js';
 import { WorldManager, ENGINE_VERSION } from '../core/world-manager.js';
 
@@ -111,8 +118,11 @@ const SUITES = [
   ['system-registry', getSystemRegistryTests],
   ['transaction-ownership', getTransactionOwnershipTests],
   ['session-driver', getSessionDriverTests],
+  ['session-pending', getSessionPendingTests],
   ['global-scheduler', getGlobalSchedulerTests],
   ['world-runtime', getWorldRuntimeTests],
+  ['ownership-barrier', getOwnershipBarrierTests],
+  ['runtime-purity', getRuntimePurityTests],
   ['life-state', getLifeStateTests],
   ['biology-simulation', getBiologySimulationTests],
   ['life-state-migration', getLifeStateMigrationTests],
@@ -152,7 +162,11 @@ const SUITES = [
   ['ai-gateway', getAIGatewayTests],
   ['world-read-model', getWorldReadModelTests],
   ['pixel2d', getPixel2DTests],
+  ['pixel-integration', getPixelIntegrationTests],
+  ['system-boundary', getSystemBoundaryTests],
+  ['session-persistence', getSessionPersistenceTests],
   ['snapshot-envelope', getSnapshotEnvelopeTests],
+  ['journal-ambiguous', getJournalAmbiguousTests],
   ['lod-policy', getLodPolicyTests],
 ];
 

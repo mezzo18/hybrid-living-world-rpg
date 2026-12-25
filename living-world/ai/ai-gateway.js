@@ -12,6 +12,8 @@
 // lewat pipeline validator yang sama (Player/NPC).
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const AI_REQUEST_FIELDS = Object.freeze([
   'requestId', 'providerId', 'modelId', 'promptVersion', 'contextHash',
@@ -50,6 +52,16 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView ai-engine.
+function aiView(manager, domains = ['ai.records', 'character.identity', 'world.locations', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'ai-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('ai.records')) state.aiResponseRecords = view.read('ai.records');
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('world.locations')) state.locations = view.read('world.locations');
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function checkClosed(errors, obj, fields, path) {
   for (const key of Object.keys(obj)) {
@@ -203,19 +215,27 @@ export function applyAIResponseRecordToDraft(draft, payload) {
 export function aiResponseRecordedReducer(draft, event) { applyAIResponseRecordToDraft(draft, event.payload); }
 export function aiProposalRecordedReducer(draft, event) { applyAIResponseRecordToDraft(draft, event.payload); }
 
-function dispatchRecord(manager, record, description) {
-  return manager.dispatchNew({
-    type: 'AI_RESPONSE_RECORDED', targetIds: [], causeType: 'SYSTEM',
-    payload: { record },
-    effects: [{ system: 'ai-gateway', description }],
-  }, draft => { applyAIResponseRecordToDraft(draft, { record }); });
+function dispatchRecord(manager, record, description, revision) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'ai-engine', reads: ['ai.records', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'AI_RESPONSE_RECORDED', targetIds: [], causeType: 'SYSTEM',
+      payload: { record },
+      effects: [{ system: 'ai-gateway', description }],
+    },
+    mutator: draft => { applyAIResponseRecordToDraft(draft, { record }); },
+  });
 }
-function dispatchProposal(manager, record) {
-  return manager.dispatchNew({
-    type: 'AI_PROPOSAL_RECORDED', targetIds: [], causeType: 'SYSTEM',
-    payload: { record },
-    effects: [{ system: 'ai-gateway', description: 'Proposal AI tervalidasi untuk ' + record.requestId }],
-  }, draft => { applyAIResponseRecordToDraft(draft, { record }); });
+function dispatchProposal(manager, record, revision) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'ai-engine', reads: ['ai.records', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'AI_PROPOSAL_RECORDED', targetIds: [], causeType: 'SYSTEM',
+      payload: { record },
+      effects: [{ system: 'ai-gateway', description: 'Proposal AI tervalidasi untuk ' + record.requestId }],
+    },
+    mutator: draft => { applyAIResponseRecordToDraft(draft, { record }); },
+  });
 }
 
 function fallbackFor(options, allowedKind) {
@@ -248,7 +268,7 @@ export async function requestAIResponse(manager, requestInput, options = {}) {
   const fn = 'requestAIResponse';
   assertManager(manager, fn);
   const request = createAIRequest(requestInput);
-  const state = manager.getState();
+  const { state } = aiView(manager);
   const prior = findAIResponseRecord(state, request.requestId);
   if (prior) {
     return { ok: prior.status === 'accepted', duplicate: true, status: prior.status, record: canonicalClone(prior), events: [] };
@@ -275,12 +295,14 @@ export async function requestAIResponse(manager, requestInput, options = {}) {
       outputHash, outputKind, proposal, fallback, recordedTick,
     };
     const events = [];
+    const { revision } = aiView(manager, ['ai.records', 'world.time']);
     const recorded = dispatchRecord(manager, record,
-      'Respons AI ' + request.requestId + ': ' + status + (reasonCode ? ' (' + reasonCode + ')' : ''));
+      'Respons AI ' + request.requestId + ': ' + status + (reasonCode ? ' (' + reasonCode + ')' : ''), revision);
     if (!recorded.ok) return { ok: false, reason: 'DISPATCH_FAILED', result: recorded, events };
     events.push(recorded.event);
     if (status === 'accepted' && proposal !== null) {
-      const proposed = dispatchProposal(manager, record);
+      const fresh = aiView(manager, ['ai.records', 'world.time']);
+      const proposed = dispatchProposal(manager, record, fresh.revision);
       if (!proposed.ok) return { ok: false, reason: 'DISPATCH_FAILED', result: proposed, events };
       events.push(proposed.event);
     }
@@ -329,7 +351,7 @@ export async function requestAIResponse(manager, requestInput, options = {}) {
     if (!allowedActions.includes(proposal.intentType)) {
       return finish('invalid', 'INVALID_ACTION', null, null);
     }
-    if (!knownTarget(manager.getState(), proposal.targetRef)) {
+    if (!knownTarget(aiView(manager, ['character.identity', 'world.locations']).state, proposal.targetRef)) {
       return finish('invalid', 'INVALID_TARGET', null, null);
     }
   }

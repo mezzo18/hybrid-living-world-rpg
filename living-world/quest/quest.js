@@ -13,8 +13,10 @@
 // tidak mendaftar event registrasi definisi (audit).
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
-import { getAccount, postLedgerTransaction } from '../economy/ledger.js';
-import { createInventoryStack, findInventoryStack, getInventoryStack } from '../economy/inventory.js';
+import { getAccount, postLedgerTransaction } from '../economy/public-api.js';
+import { createInventoryStack, findInventoryStack, getInventoryStack } from '../economy/public-api.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const QUEST_DEFINITION_FIELDS = Object.freeze([
   'questId', 'version', 'titleKey', 'descriptionKey', 'giverRuleId',
@@ -63,6 +65,21 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView quest-engine.
+function questView(manager, domains = ['quest.definitions', 'quest.instances', 'narrative.worldFlags', 'society.groups', 'character.identity', 'economy.accounts', 'economy.inventory', 'world.events', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'quest-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('quest.definitions')) state.questDefinitions = view.read('quest.definitions');
+  if (domains.includes('quest.instances')) state.questInstances = view.read('quest.instances');
+  if (domains.includes('narrative.worldFlags')) state.worldFlags = view.read('narrative.worldFlags');
+  if (domains.includes('society.groups')) Object.assign(state, view.read('society.groups'));
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('economy.accounts')) state.ledgerAccounts = view.read('economy.accounts');
+  if (domains.includes('economy.inventory')) Object.assign(state, view.read('economy.inventory'));
+  if (domains.includes('world.events')) state.eventLog = view.read('world.events');
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function checkClosed(errors, obj, fields, path) {
   for (const key of Object.keys(obj)) {
@@ -420,12 +437,16 @@ export function questFailedReducer(draft, event) { applyQuestInstanceToDraft(dra
 export function questAbandonedReducer(draft, event) { applyQuestInstanceToDraft(draft, event.payload); }
 export function questRewardClaimedReducer(draft, event) { applyQuestInstanceToDraft(draft, event.payload); }
 
-function dispatchQuest(manager, type, instance, description) {
-  return manager.dispatchNew({
-    type, targetIds: [instance.ownerRef], causeType: 'SYSTEM',
-    payload: { instance },
-    effects: [{ system: 'quest-engine', description }],
-  }, draft => { applyQuestInstanceToDraft(draft, { instance }); });
+function dispatchQuest(manager, type, instance, description, revision, reads) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'quest-engine', reads, expectedRevision: revision,
+    event: {
+      type, targetIds: [instance.ownerRef], causeType: 'SYSTEM',
+      payload: { instance },
+      effects: [{ system: 'quest-engine', description }],
+    },
+    mutator: draft => { applyQuestInstanceToDraft(draft, { instance }); },
+  });
 }
 
 /** registerQuestDefinition: validasi + semua predicate wajib terdaftar; dispatch definisi ke state. */
@@ -441,17 +462,21 @@ export function registerQuestDefinition(manager, definition, options = {}) {
         'predicate tidak terdaftar untuk objective ' + objective.objectiveId + ': ' + objective.predicateId);
     }
   }
-  const state = manager.getState();
+  const { state, revision } = questView(manager, ['quest.definitions']);
   if (findQuestDefinition(state, definition.questId, definition.version)) {
     throw codedError('QUEST_DEFINITION_DUPLICATE',
       'definisi sudah ada: ' + definition.questId + '@' + definition.version);
   }
   const stored = canonicalClone(definition);
-  const result = manager.dispatchNew({
-    type: 'QUEST_DEFINITION_REGISTERED', targetIds: [], causeType: 'SYSTEM',
-    payload: { definition: stored },
-    effects: [{ system: 'quest-engine', description: 'Definisi quest ' + stored.questId + ' v' + stored.version + ' terdaftar' }],
-  }, draft => { applyQuestDefinitionToDraft(draft, { definition: stored }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'quest-engine', reads: ['quest.definitions'], expectedRevision: revision,
+    event: {
+      type: 'QUEST_DEFINITION_REGISTERED', targetIds: [], causeType: 'SYSTEM',
+      payload: { definition: stored },
+      effects: [{ system: 'quest-engine', description: 'Definisi quest ' + stored.questId + ' v' + stored.version + ' terdaftar' }],
+    },
+    mutator: draft => { applyQuestDefinitionToDraft(draft, { definition: stored }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, definition: stored, events: [result.event] };
 }
@@ -463,7 +488,7 @@ export function offerQuest(manager, input, options = {}) {
   if (!isPlainObject(input) || !isNonEmptyString(input.questId) || !isNonEmptyString(input.ownerRef)) {
     throw new TypeError(fn + ': input wajib {questId, ownerRef, version?}');
   }
-  const state = manager.getState();
+  const { state, revision } = questView(manager, ['quest.definitions', 'quest.instances', 'society.groups', 'character.identity']);
   const definition = lookupDefinition(state, input.questId, input.version ?? null, options);
   if (!definition) {
     throw codedError('QUEST_DEFINITION_NOT_FOUND', 'definisi quest tidak ditemukan: ' + input.questId);
@@ -504,7 +529,8 @@ export function offerQuest(manager, input, options = {}) {
     throw codedError('QUEST_DUPLICATE', 'instance quest sudah ada: ' + instance.id);
   }
   const result = dispatchQuest(manager, 'QUEST_OFFERED', instance,
-    'Quest ' + definition.questId + ' ditawarkan kepada ' + input.ownerRef);
+    'Quest ' + definition.questId + ' ditawarkan kepada ' + input.ownerRef,
+    revision, ['quest.definitions', 'quest.instances', 'society.groups', 'character.identity']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, instance, events: [result.event] };
 }
@@ -522,7 +548,7 @@ function canTakeQuest(state, definition, instance, actorId) {
 /** acceptQuest: offered→active; permission sharePolicy; deadline = acceptedTick+expiryTicks. */
 export function acceptQuest(manager, instanceId, input = {}, options = {}) {
   assertManager(manager, 'acceptQuest');
-  const state = manager.getState();
+  const { state, revision } = questView(manager, ['quest.definitions', 'quest.instances', 'society.groups', 'character.identity', 'world.time']);
   const current = findQuestInstance(state, instanceId);
   if (!current) throw codedError('QUEST_NOT_FOUND', 'instance quest tidak ditemukan: ' + instanceId);
   if (current.status !== 'offered') {
@@ -544,7 +570,8 @@ export function acceptQuest(manager, instanceId, input = {}, options = {}) {
     deadlineTick: definition.expiryTicks === null ? null : tick + definition.expiryTicks,
   };
   const result = dispatchQuest(manager, 'QUEST_ACCEPTED', after,
-    'Quest ' + current.questId + ' diterima oleh ' + actorId);
+    'Quest ' + current.questId + ' diterima oleh ' + actorId,
+    revision, ['quest.definitions', 'quest.instances', 'society.groups', 'character.identity', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, instance: after, events: [result.event] };
 }
@@ -568,7 +595,7 @@ function allRequiredCompleted(definition, instance) {
 export function evaluateQuestProgress(manager, instanceId, sourceEvent, options = {}) {
   const fn = 'evaluateQuestProgress';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = questView(manager);
   const current = findQuestInstance(state, instanceId);
   if (!current) throw codedError('QUEST_NOT_FOUND', 'instance quest tidak ditemukan: ' + instanceId);
   if (current.status !== 'active') {
@@ -617,15 +644,19 @@ export function evaluateQuestProgress(manager, instanceId, sourceEvent, options 
   const events = [];
   let latest = working;
   if (changed) {
+    const { revision } = questView(manager, ['quest.instances']);
     const progressed = dispatchQuest(manager, 'QUEST_OBJECTIVE_UPDATED', latest,
-      'Progress objective quest ' + current.questId + ' dari event ' + committed.id);
+      'Progress objective quest ' + current.questId + ' dari event ' + committed.id,
+      revision, ['quest.definitions', 'quest.instances', 'world.events', 'world.time']);
     if (!progressed.ok) return { ok: false, reason: 'DISPATCH_FAILED', result: progressed, events };
     events.push(progressed.event);
   }
   if (allRequiredCompleted(definition, latest)) {
     const completed = { ...canonicalClone(latest), status: 'completed' };
+    const { revision } = questView(manager, ['quest.instances']);
     const result = dispatchQuest(manager, 'QUEST_COMPLETED', completed,
-      'Quest ' + current.questId + ' selesai');
+      'Quest ' + current.questId + ' selesai',
+      revision, ['quest.definitions', 'quest.instances', 'world.events', 'world.time']);
     if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events };
     events.push(result.event);
     return { ok: true, changed: true, completed: true, failed: false, instance: completed, events };
@@ -633,8 +664,10 @@ export function evaluateQuestProgress(manager, instanceId, sourceEvent, options 
   const tick = options.tick ?? state.currentTime.tick;
   if (latest.deadlineTick !== null && tick >= latest.deadlineTick) {
     const failed = { ...canonicalClone(latest), status: 'failed' };
+    const { revision } = questView(manager, ['quest.instances']);
     const result = dispatchQuest(manager, 'QUEST_FAILED', failed,
-      'Quest ' + current.questId + ' gagal pada deadline');
+      'Quest ' + current.questId + ' gagal pada deadline',
+      revision, ['quest.definitions', 'quest.instances', 'world.events', 'world.time']);
     if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events };
     events.push(result.event);
     return { ok: true, changed: true, completed: false, failed: true, instance: failed, events };
@@ -645,7 +678,7 @@ export function evaluateQuestProgress(manager, instanceId, sourceEvent, options 
 /** sweepQuestDeadlines: instance active melewati deadlineTick → failed (urut id). */
 export function sweepQuestDeadlines(manager, options = {}) {
   assertManager(manager, 'sweepQuestDeadlines');
-  const state = manager.getState();
+  const { state } = questView(manager, ['quest.instances', 'world.time']);
   const tick = options.tick ?? state.currentTime.tick;
   const due = (Array.isArray(state.questInstances) ? state.questInstances : [])
     .filter(q => q && q.status === 'active' && q.deadlineTick !== null && q.deadlineTick <= tick)
@@ -654,8 +687,10 @@ export function sweepQuestDeadlines(manager, options = {}) {
   const events = [];
   for (const instance of due) {
     const after = { ...canonicalClone(instance), status: 'failed' };
+    const { revision } = questView(manager, ['quest.instances', 'world.time']);
     const result = dispatchQuest(manager, 'QUEST_FAILED', after,
-      'Quest ' + instance.questId + ' gagal melewati deadline');
+      'Quest ' + instance.questId + ' gagal melewati deadline',
+      revision, ['quest.instances', 'world.time']);
     if (!result.ok) return { ok: false, failedIds, events, result };
     failedIds.push(instance.id);
     events.push(result.event);
@@ -666,7 +701,7 @@ export function sweepQuestDeadlines(manager, options = {}) {
 /** completeQuest manual: hanya bila semua objective required telah completed. */
 export function completeQuest(manager, instanceId, options = {}) {
   assertManager(manager, 'completeQuest');
-  const state = manager.getState();
+  const { state, revision } = questView(manager, ['quest.definitions', 'quest.instances']);
   const current = findQuestInstance(state, instanceId);
   if (!current) throw codedError('QUEST_NOT_FOUND', 'instance quest tidak ditemukan: ' + instanceId);
   if (current.status !== 'active') {
@@ -678,7 +713,8 @@ export function completeQuest(manager, instanceId, options = {}) {
     return { ok: false, reason: 'OBJECTIVES_INCOMPLETE', instance: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: 'completed' };
-  const result = dispatchQuest(manager, 'QUEST_COMPLETED', after, 'Quest ' + current.questId + ' selesai manual');
+  const result = dispatchQuest(manager, 'QUEST_COMPLETED', after, 'Quest ' + current.questId + ' selesai manual',
+    revision, ['quest.definitions', 'quest.instances']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, instance: after, events: [result.event] };
 }
@@ -686,14 +722,15 @@ export function completeQuest(manager, instanceId, options = {}) {
 /** failQuest: offered/active→failed. */
 export function failQuest(manager, instanceId, options = {}) {
   assertManager(manager, 'failQuest');
-  const state = manager.getState();
+  const { state, revision } = questView(manager, ['quest.instances']);
   const current = findQuestInstance(state, instanceId);
   if (!current) throw codedError('QUEST_NOT_FOUND', 'instance quest tidak ditemukan: ' + instanceId);
   if (current.status !== 'offered' && current.status !== 'active') {
     return { ok: false, reason: 'QUEST_NOT_FAILABLE', instance: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: 'failed' };
-  const result = dispatchQuest(manager, 'QUEST_FAILED', after, 'Quest ' + current.questId + ' digagalkan');
+  const result = dispatchQuest(manager, 'QUEST_FAILED', after, 'Quest ' + current.questId + ' digagalkan',
+    revision, ['quest.instances']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, instance: after, events: [result.event] };
 }
@@ -701,7 +738,7 @@ export function failQuest(manager, instanceId, options = {}) {
 /** abandonQuest: offered/active→abandoned dengan permission sharePolicy yang sama seperti accept. */
 export function abandonQuest(manager, instanceId, input = {}, options = {}) {
   assertManager(manager, 'abandonQuest');
-  const state = manager.getState();
+  const { state, revision } = questView(manager, ['quest.definitions', 'quest.instances', 'society.groups', 'character.identity']);
   const current = findQuestInstance(state, instanceId);
   if (!current) throw codedError('QUEST_NOT_FOUND', 'instance quest tidak ditemukan: ' + instanceId);
   if (current.status !== 'offered' && current.status !== 'active') {
@@ -714,7 +751,8 @@ export function abandonQuest(manager, instanceId, input = {}, options = {}) {
     return { ok: false, reason: 'SHARE_NOT_ALLOWED', instance: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: 'abandoned' };
-  const result = dispatchQuest(manager, 'QUEST_ABANDONED', after, 'Quest ' + current.questId + ' ditinggalkan oleh ' + actorId);
+  const result = dispatchQuest(manager, 'QUEST_ABANDONED', after, 'Quest ' + current.questId + ' ditinggalkan oleh ' + actorId,
+    revision, ['quest.definitions', 'quest.instances', 'society.groups', 'character.identity']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, instance: after, events: [result.event] };
 }
@@ -728,7 +766,7 @@ export function abandonQuest(manager, instanceId, input = {}, options = {}) {
 export function claimQuestReward(manager, instanceId, options = {}) {
   const fn = 'claimQuestReward';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { state } = questView(manager, ['quest.definitions', 'quest.instances', 'economy.accounts', 'economy.inventory']);
   const current = findQuestInstance(state, instanceId);
   if (!current) throw codedError('QUEST_NOT_FOUND', 'instance quest tidak ditemukan: ' + instanceId);
   if (current.status !== 'completed') {
@@ -790,8 +828,10 @@ export function claimQuestReward(manager, instanceId, options = {}) {
     }
   }
   const after = { ...canonicalClone(current), rewardState: 'claimed' };
+  const { revision } = questView(manager, ['quest.instances']);
   const result = dispatchQuest(manager, 'QUEST_REWARD_CLAIMED', after,
-    'Reward quest ' + current.questId + ' diklaim ' + current.ownerRef);
+    'Reward quest ' + current.questId + ' diklaim ' + current.ownerRef,
+    revision, ['quest.definitions', 'quest.instances', 'economy.accounts', 'economy.inventory']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events };
   events.push(result.event);
   return { ok: true, changed: true, instance: after, events };

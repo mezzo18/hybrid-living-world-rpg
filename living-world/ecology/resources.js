@@ -8,6 +8,8 @@
 // pemilik lain. Event RESOURCE_NODE_CREATED/HABITAT_CREATED
 // ditambahkan karena §86.4 tidak mendaftarnya (audit).
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const RESOURCE_NODE_FIELDS = Object.freeze([
   'id', 'regionId', 'resourceType', 'quantityMilli', 'capacityMilli',
@@ -163,7 +165,11 @@ export function createResourceNode(manager, input, options = {}) {
   const fn = 'createResourceNode';
   assertManager(manager, fn);
   if (!isPlainObject(input)) throw new TypeError(fn + ': input wajib objek');
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'ecology-engine');
+  const state = {
+    resourceNodes: view.read('ecology.resources'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const node = {
     id: input.id, regionId: input.regionId, resourceType: input.resourceType,
     quantityMilli: input.quantityMilli ?? 0,
@@ -177,11 +183,15 @@ export function createResourceNode(manager, input, options = {}) {
   const check = validateResourceNode(node);
   if (!check.valid) throw codedError('RESOURCE_NODE_INVALID', check.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
   if (getResourceNode(state, node.id)) throw codedError('RESOURCE_NODE_DUPLICATE', 'node sudah ada: ' + node.id);
-  const result = manager.dispatchNew({
-    type: 'RESOURCE_NODE_CREATED', targetIds: [], causeType: 'SYSTEM',
-    payload: { node },
-    effects: [{ system: 'ecology-engine', description: 'Node sumber daya ' + node.resourceType + ' dibuat' }],
-  }, draft => { upsertNode(draft, node); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'ecology-engine', reads: ['ecology.resources', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'RESOURCE_NODE_CREATED', targetIds: [], causeType: 'SYSTEM',
+      payload: { node },
+      effects: [{ system: 'ecology-engine', description: 'Node sumber daya ' + node.resourceType + ' dibuat' }],
+    },
+    mutator: draft => { upsertNode(draft, node); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, node, events: [result.event] };
 }
@@ -198,7 +208,11 @@ export function harvestResource(manager, nodeId, amountMilli, actorId, options =
     throw new RangeError(fn + ': amountMilli wajib integer >= 1');
   }
   if (!isNonEmptyString(actorId)) throw new TypeError(fn + ': actorId wajib string tidak kosong');
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'ecology-engine');
+  const state = {
+    resourceNodes: view.read('ecology.resources'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const node = getResourceNode(state, nodeId);
   if (!node) throw codedError('RESOURCE_NODE_NOT_FOUND', 'node tidak ditemukan: ' + nodeId);
   if (amountMilli > node.quantityMilli) {
@@ -211,19 +225,28 @@ export function harvestResource(manager, nodeId, amountMilli, actorId, options =
     depleted: quantityMilli === 0, updatedTick: tick,
   };
   const events = [];
-  const harvested = manager.dispatchNew({
-    type: 'RESOURCE_HARVESTED', targetIds: [actorId], causeType: 'SYSTEM',
-    payload: { node: after, amountMilli, actorId },
-    effects: [{ system: 'ecology-engine', description: actorId + ' memanen ' + amountMilli + 'm ' + node.resourceType }],
-  }, draft => { upsertNode(draft, after); });
+  const harvested = dispatchSystemCommand(manager, {
+    systemId: 'ecology-engine', reads: ['ecology.resources', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'RESOURCE_HARVESTED', targetIds: [actorId], causeType: 'SYSTEM',
+      payload: { node: after, amountMilli, actorId },
+      effects: [{ system: 'ecology-engine', description: actorId + ' memanen ' + amountMilli + 'm ' + node.resourceType }],
+    },
+    mutator: draft => { upsertNode(draft, after); },
+  });
   if (!harvested.ok) return { ok: false, reason: 'DISPATCH_FAILED', result: harvested, events };
   events.push(harvested.event);
   if (after.depleted) {
-    const depleted = manager.dispatchNew({
-      type: 'RESOURCE_DEPLETED', targetIds: [actorId], causeType: 'SYSTEM',
-      payload: { node: after },
-      effects: [{ system: 'ecology-engine', description: 'Node ' + node.resourceType + ' habis' }],
-    }, draft => { upsertNode(draft, after); });
+    const freshDepleted = createManagerReadView(manager, 'ecology-engine');
+    const depleted = dispatchSystemCommand(manager, {
+      systemId: 'ecology-engine', reads: ['ecology.resources', 'world.time'], expectedRevision: freshDepleted.revision,
+      event: {
+        type: 'RESOURCE_DEPLETED', targetIds: [actorId], causeType: 'SYSTEM',
+        payload: { node: after },
+        effects: [{ system: 'ecology-engine', description: 'Node ' + node.resourceType + ' habis' }],
+      },
+      mutator: draft => { upsertNode(draft, after); },
+    });
     if (!depleted.ok) return { ok: false, reason: 'DISPATCH_FAILED', result: depleted, events };
     events.push(depleted.event);
   }
@@ -244,7 +267,11 @@ export function harvestResource(manager, nodeId, amountMilli, actorId, options =
 export function regenerateResource(manager, nodeId, options = {}) {
   const fn = 'regenerateResource';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'ecology-engine');
+  const state = {
+    resourceNodes: view.read('ecology.resources'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const node = getResourceNode(state, nodeId);
   if (!node) throw codedError('RESOURCE_NODE_NOT_FOUND', 'node tidak ditemukan: ' + nodeId);
   const toTick = options.toTick ?? state.currentTime.tick;
@@ -266,11 +293,15 @@ export function regenerateResource(manager, nodeId, options = {}) {
     depleted: quantityMilli === 0,
     updatedTick: toTick,
   };
-  const result = manager.dispatchNew({
-    type: 'RESOURCE_REGENERATED', targetIds: [], causeType: 'SYSTEM',
-    payload: { node: after, gainedMilli: quantityMilli - node.quantityMilli },
-    effects: [{ system: 'ecology-engine', description: 'Node ' + node.resourceType + ' beregenerasi ke ' + quantityMilli + 'm' }],
-  }, draft => { upsertNode(draft, after); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'ecology-engine', reads: ['ecology.resources', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'RESOURCE_REGENERATED', targetIds: [], causeType: 'SYSTEM',
+      payload: { node: after, gainedMilli: quantityMilli - node.quantityMilli },
+      effects: [{ system: 'ecology-engine', description: 'Node ' + node.resourceType + ' beregenerasi ke ' + quantityMilli + 'm' }],
+    },
+    mutator: draft => { upsertNode(draft, after); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, changed: true, gainedMilli: quantityMilli - node.quantityMilli, node: after, events: [result.event] };
 }
@@ -287,14 +318,20 @@ export function createHabitat(manager, input, options = {}) {
   };
   const check = validateHabitat(habitat);
   if (!check.valid) throw codedError('HABITAT_INVALID', check.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
-  if (getHabitat(manager.getState(), habitat.id)) {
+  const { view, revision } = createManagerReadView(manager, 'ecology-engine');
+  const state = { habitats: view.read('ecology.habitats') };
+  if (getHabitat(state, habitat.id)) {
     throw codedError('HABITAT_DUPLICATE', 'habitat sudah ada: ' + habitat.id);
   }
-  const result = manager.dispatchNew({
-    type: 'HABITAT_CREATED', targetIds: [], causeType: 'SYSTEM',
-    payload: { habitat },
-    effects: [{ system: 'ecology-engine', description: 'Habitat ' + habitat.biomeId + ' dibuat' }],
-  }, draft => { upsertHabitat(draft, habitat); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'ecology-engine', reads: ['ecology.habitats'], expectedRevision: revision,
+    event: {
+      type: 'HABITAT_CREATED', targetIds: [], causeType: 'SYSTEM',
+      payload: { habitat },
+      effects: [{ system: 'ecology-engine', description: 'Habitat ' + habitat.biomeId + ' dibuat' }],
+    },
+    mutator: draft => { upsertHabitat(draft, habitat); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, habitat, events: [result.event] };
 }
@@ -306,7 +343,8 @@ export function updateHabitatStress(manager, habitatId, input = {}) {
   if (!isPlainObject(input) || !Number.isSafeInteger(input.deltaMilli)) {
     throw new RangeError(fn + ': deltaMilli wajib integer');
   }
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'ecology-engine');
+  const state = { habitats: view.read('ecology.habitats') };
   const habitat = getHabitat(state, habitatId);
   if (!habitat) throw codedError('HABITAT_NOT_FOUND', 'habitat tidak ditemukan: ' + habitatId);
   const stressMilli = Math.min(100000, Math.max(0, habitat.stressMilli + input.deltaMilli));
@@ -314,11 +352,15 @@ export function updateHabitatStress(manager, habitatId, input = {}) {
     return { ok: true, changed: false, habitat, events: [] };
   }
   const after = { ...canonicalClone(habitat), stressMilli };
-  const result = manager.dispatchNew({
-    type: 'HABITAT_STRESS_CHANGED', targetIds: [], causeType: 'SYSTEM',
-    payload: { habitat: after, deltaMilli: input.deltaMilli },
-    effects: [{ system: 'ecology-engine', description: 'Stress habitat ' + habitat.biomeId + ' kini ' + stressMilli }],
-  }, draft => { upsertHabitat(draft, after); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'ecology-engine', reads: ['ecology.habitats'], expectedRevision: revision,
+    event: {
+      type: 'HABITAT_STRESS_CHANGED', targetIds: [], causeType: 'SYSTEM',
+      payload: { habitat: after, deltaMilli: input.deltaMilli },
+      effects: [{ system: 'ecology-engine', description: 'Stress habitat ' + habitat.biomeId + ' kini ' + stressMilli }],
+    },
+    mutator: draft => { upsertHabitat(draft, after); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, changed: true, habitat: after, events: [result.event] };
 }

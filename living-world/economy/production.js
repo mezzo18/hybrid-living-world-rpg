@@ -13,6 +13,8 @@ import {
   releaseInventoryReservation,
   reserveInventory,
 } from './inventory.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const RECIPE_FIELDS = Object.freeze([
   'recipeId', 'inputs', 'outputs', 'durationTicks', 'workstationTag', 'policyVersion',
@@ -177,11 +179,15 @@ export function productionStartedReducer(draft, event) { applyProductionUpdatedT
 export function productionCompletedReducer(draft, event) { applyProductionUpdatedToDraft(draft, event.payload); }
 export function productionCancelledReducer(draft, event) { applyProductionUpdatedToDraft(draft, event.payload); }
 
-function dispatchProduction(manager, type, payload, description) {
-  return manager.dispatchNew({
-    type, targetIds: [], causeType: 'SYSTEM', payload,
-    effects: [{ system: 'economy-engine', description }],
-  }, draft => { applyProductionUpdatedToDraft(draft, payload); });
+function dispatchProduction(manager, type, payload, description, revision, reads) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'economy-engine', reads, expectedRevision: revision,
+    event: {
+      type, targetIds: [], causeType: 'SYSTEM', payload,
+      effects: [{ system: 'economy-engine', description }],
+    },
+    mutator: draft => { applyProductionUpdatedToDraft(draft, payload); },
+  });
 }
 
 /**
@@ -200,7 +206,13 @@ export function startProduction(manager, input, options = {}) {
   const registry = resolveRecipeRegistry(options.recipes ?? null);
   const recipe = registry.get(input.recipeId);
   if (!recipe) throw codedError('RECIPE_NOT_FOUND', 'resep tidak terdaftar: ' + input.recipeId);
-  const state = manager.getState();
+  // Koreksi Tahap G: precondition via readView (inventory, productions, waktu).
+  const { view } = createManagerReadView(manager, 'economy-engine');
+  const state = {
+    inventoryStacks: view.read('economy.inventory').inventoryStacks,
+    productions: view.read('economy.production'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const tick = options.tick ?? state.currentTime.tick;
   for (const component of recipe.inputs) {
     const stack = findInventoryStack(state, input.producerRef, component.itemId, input.locationRef);
@@ -216,8 +228,11 @@ export function startProduction(manager, input, options = {}) {
   const reservationIds = [];
   for (const [index, component] of recipe.inputs.entries()) {
     const commandId = productionId + ':in:' + index;
+    // Segar per komponen: reservasi sebelumnya mengubah revision & stack.
+    const freshView = createManagerReadView(manager, 'economy-engine');
+    const freshStacks = freshView.view.read('economy.inventory').inventoryStacks;
     const reserved = reserveInventory(manager, {
-      commandId, inventoryId: findInventoryStack(manager.getState(), input.producerRef, component.itemId, input.locationRef).inventoryId,
+      commandId, inventoryId: findInventoryStack({ inventoryStacks: freshStacks }, input.producerRef, component.itemId, input.locationRef).inventoryId,
       quantityMilli: component.quantityMilli,
     }, { tick });
     if (!reserved.ok) {
@@ -236,8 +251,10 @@ export function startProduction(manager, input, options = {}) {
     completionTick: tick + recipe.durationTicks,
     reservationIds, policyVersion: recipe.policyVersion,
   };
+  const freshStart = createManagerReadView(manager, 'economy-engine');
   const result = dispatchProduction(manager, 'PRODUCTION_STARTED', { production },
-    'Produksi ' + recipe.recipeId + ' dimulai oleh ' + input.producerRef);
+    'Produksi ' + recipe.recipeId + ' dimulai oleh ' + input.producerRef,
+    freshStart.revision, ['economy.inventory', 'economy.production', 'world.time']);
   if (!result.ok) {
     for (const reservationId of reservationIds) releaseInventoryReservation(manager, reservationId, {});
     return { ok: false, reason: 'DISPATCH_FAILED', result, events };
@@ -272,7 +289,11 @@ function stacksAfterOutputs(state, production, recipe) {
 export function completeProduction(manager, productionId, options = {}) {
   const fn = 'completeProduction';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { view } = createManagerReadView(manager, 'economy-engine');
+  const state = {
+    productions: view.read('economy.production'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const production = findProduction(state, productionId);
   if (!production) throw codedError('PRODUCTION_NOT_FOUND', 'produksi tidak ditemukan: ' + productionId);
   if (production.status !== 'active') {
@@ -293,10 +314,14 @@ export function completeProduction(manager, productionId, options = {}) {
     }
     events.push(...consumed.events);
   }
-  const stacks = stacksAfterOutputs(manager.getState(), production, recipe);
+  const freshStacksView = createManagerReadView(manager, 'economy-engine');
+  const stacks = stacksAfterOutputs(
+    { inventoryStacks: freshStacksView.view.read('economy.inventory').inventoryStacks },
+    production, recipe);
   const after = { ...canonicalClone(production), status: 'completed' };
   const result = dispatchProduction(manager, 'PRODUCTION_COMPLETED', { production: after, stacks },
-    'Produksi ' + production.recipeId + ' selesai');
+    'Produksi ' + production.recipeId + ' selesai',
+    freshStacksView.revision, ['economy.inventory', 'economy.production', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events };
   events.push(result.event);
   return { ok: true, production: after, stacks, events };
@@ -306,7 +331,8 @@ export function completeProduction(manager, productionId, options = {}) {
 export function cancelProduction(manager, productionId, options = {}) {
   const fn = 'cancelProduction';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { view } = createManagerReadView(manager, 'economy-engine');
+  const state = { productions: view.read('economy.production') };
   const production = findProduction(state, productionId);
   if (!production) throw codedError('PRODUCTION_NOT_FOUND', 'produksi tidak ditemukan: ' + productionId);
   if (production.status !== 'active') {
@@ -321,8 +347,10 @@ export function cancelProduction(manager, productionId, options = {}) {
     events.push(...(released.events ?? []));
   }
   const after = { ...canonicalClone(production), status: 'cancelled' };
+  const freshCancel = createManagerReadView(manager, 'economy-engine');
   const result = dispatchProduction(manager, 'PRODUCTION_CANCELLED', { production: after },
-    'Produksi ' + production.recipeId + ' dibatalkan');
+    'Produksi ' + production.recipeId + ' dibatalkan',
+    freshCancel.revision, ['economy.production']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events };
   events.push(result.event);
   return { ok: true, changed: true, production: after, events };

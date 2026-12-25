@@ -8,6 +8,8 @@ import { canonicalClone, stableStringify } from '../shared/utilities/stable-stri
 import { hashString53 } from '../shared/utilities/hash.js';
 import { getAccount, validateLedgerTransaction } from './ledger.js';
 import { findInventoryStack, getInventoryStack } from './inventory.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const TRADE_OFFER_FIELDS = Object.freeze([
   'id', 'sellerRef', 'buyerRef', 'itemId', 'quantityMilli',
@@ -150,7 +152,11 @@ export function createTradeOffer(manager, input, options = {}) {
   const fn = 'createTradeOffer';
   assertManager(manager, fn);
   if (!isPlainObject(input)) throw new TypeError(fn + ': input wajib objek');
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'economy-engine');
+  const state = {
+    tradeOffers: view.read('economy.trade'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const tick = options.tick ?? state.currentTime.tick;
   const offer = {
     id: input.id ?? createTradeOfferId(input.sellerRef, input.buyerRef, input.itemId, tick),
@@ -163,11 +169,15 @@ export function createTradeOffer(manager, input, options = {}) {
   const check = validateTradeOffer(offer);
   if (!check.valid) throw codedError('TRADE_INVALID', check.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
   if (findTradeOffer(state, offer.id)) throw codedError('TRADE_DUPLICATE', 'offer sudah ada: ' + offer.id);
-  const result = manager.dispatchNew({
-    type: 'TRADE_OFFER_CREATED', targetIds: [], causeType: 'SYSTEM',
-    payload: { offer },
-    effects: [{ system: 'economy-engine', description: 'Offer dagang ' + offer.itemId + ' dari ' + offer.sellerRef }],
-  }, draft => { applyTradeOfferCreatedToDraft(draft, { offer }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'economy-engine', reads: ['economy.trade', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'TRADE_OFFER_CREATED', targetIds: [], causeType: 'SYSTEM',
+      payload: { offer },
+      effects: [{ system: 'economy-engine', description: 'Offer dagang ' + offer.itemId + ' dari ' + offer.sellerRef }],
+    },
+    mutator: draft => { applyTradeOfferCreatedToDraft(draft, { offer }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, offer, events: [result.event] };
 }
@@ -181,7 +191,14 @@ export function createTradeOffer(manager, input, options = {}) {
 export function acceptTradeOffer(manager, offerId, options = {}) {
   const fn = 'acceptTradeOffer';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'economy-engine');
+  const inv = view.read('economy.inventory');
+  const state = {
+    tradeOffers: view.read('economy.trade'),
+    inventoryStacks: inv.inventoryStacks,
+    ledgerAccounts: view.read('economy.accounts'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const offer = findTradeOffer(state, offerId);
   if (!offer) throw codedError('TRADE_NOT_FOUND', 'offer tidak ditemukan: ' + offerId);
   if (offer.status !== 'open') {
@@ -262,33 +279,49 @@ export function acceptTradeOffer(manager, offerId, options = {}) {
     payload.transaction = null;
     payload.accounts = [];
     const zeroPayload = { offer: offerAfter, stacks: [sellerStackAfter, buyerStackAfter] };
-    const result = manager.dispatchNew({
-      type: 'TRADE_ACCEPTED', targetIds: [], causeType: 'SYSTEM',
-      payload: { ...zeroPayload, transaction: null },
-      effects: [{ system: 'economy-engine', description: 'Offer ' + offer.itemId + ' diterima (gratis)' }],
-    }, draft => {
-      if (!Array.isArray(draft.inventoryStacks)) draft.inventoryStacks = [];
-      for (const stack of zeroPayload.stacks) {
-        const index = draft.inventoryStacks.findIndex(s => s && s.inventoryId === stack.inventoryId);
-        if (index >= 0) draft.inventoryStacks[index] = canonicalClone(stack);
-        else draft.inventoryStacks.push(canonicalClone(stack));
-      }
-      upsertOffer(draft, offerAfter);
+    const result = dispatchSystemCommand(manager, {
+      systemId: 'economy-engine',
+      reads: ['economy.trade', 'economy.inventory', 'economy.accounts', 'world.time'],
+      expectedRevision: revision,
+      event: {
+        type: 'TRADE_ACCEPTED', targetIds: [], causeType: 'SYSTEM',
+        payload: { ...zeroPayload, transaction: null },
+        effects: [{ system: 'economy-engine', description: 'Offer ' + offer.itemId + ' diterima (gratis)' }],
+      },
+      mutator: draft => {
+        if (!Array.isArray(draft.inventoryStacks)) draft.inventoryStacks = [];
+        for (const stack of zeroPayload.stacks) {
+          const index = draft.inventoryStacks.findIndex(s => s && s.inventoryId === stack.inventoryId);
+          if (index >= 0) draft.inventoryStacks[index] = canonicalClone(stack);
+          else draft.inventoryStacks.push(canonicalClone(stack));
+        }
+        upsertOffer(draft, offerAfter);
+      },
     });
     if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
     return { ok: true, offer: offerAfter, transaction: null, events: [result.event] };
   }
-  const result = manager.dispatchNew({
-    type: 'TRADE_ACCEPTED', targetIds: [], causeType: 'SYSTEM', payload,
-    effects: [{ system: 'economy-engine', description: 'Offer ' + offer.itemId + ' diterima seharga ' + total + ' minor' }],
-  }, draft => { applyTradeAcceptedToDraft(draft, payload); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'economy-engine',
+    reads: ['economy.trade', 'economy.inventory', 'economy.accounts', 'world.time'],
+    expectedRevision: revision,
+    event: {
+      type: 'TRADE_ACCEPTED', targetIds: [], causeType: 'SYSTEM', payload,
+      effects: [{ system: 'economy-engine', description: 'Offer ' + offer.itemId + ' diterima seharga ' + total + ' minor' }],
+    },
+    mutator: draft => { applyTradeAcceptedToDraft(draft, payload); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, offer: offerAfter, transaction, events: [result.event] };
 }
 
 /** expireTradeOffers(manager): offer open dengan expiresTick < tick kini → expired. */
 export function expireTradeOffers(manager) {
-  const state = manager.getState();
+  const { view } = createManagerReadView(manager, 'economy-engine');
+  const state = {
+    tradeOffers: view.read('economy.trade'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const tick = state.currentTime.tick;
   const due = (Array.isArray(state.tradeOffers) ? state.tradeOffers : [])
     .filter(o => o && o.status === 'open' && o.expiresTick < tick)
@@ -297,11 +330,17 @@ export function expireTradeOffers(manager) {
   const events = [];
   for (const offer of due) {
     const after = { ...canonicalClone(offer), status: 'expired' };
-    const result = manager.dispatchNew({
-      type: 'TRADE_EXPIRED', targetIds: [], causeType: 'SYSTEM',
-      payload: { offer: after },
-      effects: [{ system: 'economy-engine', description: 'Offer ' + offer.itemId + ' kedaluwarsa' }],
-    }, draft => { applyTradeOfferUpdatedToDraft(draft, { offer: after }); });
+    // Revision segar per iterasi (dispatch sebelumnya mengubah revision).
+    const fresh = createManagerReadView(manager, 'economy-engine');
+    const result = dispatchSystemCommand(manager, {
+      systemId: 'economy-engine', reads: ['economy.trade', 'world.time'], expectedRevision: fresh.revision,
+      event: {
+        type: 'TRADE_EXPIRED', targetIds: [], causeType: 'SYSTEM',
+        payload: { offer: after },
+        effects: [{ system: 'economy-engine', description: 'Offer ' + offer.itemId + ' kedaluwarsa' }],
+      },
+      mutator: draft => { applyTradeOfferUpdatedToDraft(draft, { offer: after }); },
+    });
     if (!result.ok) return { ok: false, expiredIds, events, result };
     expiredIds.push(offer.id);
     events.push(result.event);

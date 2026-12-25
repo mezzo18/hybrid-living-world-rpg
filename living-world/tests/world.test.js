@@ -25,7 +25,7 @@ export function getWorldTests() {
     {
       name: 'dunia baru: kosong, revision 0, waktu epoch, seed tercatat',
       run() {
-        const m = new WorldManager({ worldId: 'w-test', seed: 42 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: 'w-test', seed: 42 });
         const s = m.getState();
         assertEqual(s.worldId, 'w-test');
         assertEqual(s.revision, 0);
@@ -39,7 +39,7 @@ export function getWorldTests() {
     {
       name: 'advance 60 menit: waktu +60, revision 1, satu event TIME_ADVANCED, data lain tidak berubah',
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const before = m.getState();
         const res = m.advanceMinutes(60);
         assert(res.ok, 'advance harus sukses: ' + JSON.stringify(res.errors));
@@ -60,7 +60,7 @@ export function getWorldTests() {
     {
       name: 'advance 0 menit: sukses tanpa event baru dan tanpa revision baru',
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         m.advanceMinutes(30);
         const before = m.hash();
         const res = m.advanceMinutes(0);
@@ -73,7 +73,7 @@ export function getWorldTests() {
     {
       name: 'id event deterministik berurutan (evt_000001, evt_000002, ...) tanpa wall-clock',
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         m.advanceMinutes(10);
         m.advanceMinutes(10);
         m.advanceDays(1);
@@ -84,7 +84,7 @@ export function getWorldTests() {
     {
       name: 'getState mengembalikan salinan defensif (mutasi dari luar tidak mengubah dunia)',
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const leaked = m.getState();
         leaked.locations.push({ id: 'hantu', name: 'Tidak sah' });
         leaked.currentTime.tick = 999999;
@@ -95,7 +95,7 @@ export function getWorldTests() {
     {
       name: 'event duplikat ditolak dan state tidak berubah sama sekali',
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const first = m.dispatch(manualEvent(m));
         assert(first.ok, 'event pertama harus diterima: ' + JSON.stringify(first.errors));
         const hashBefore = m.hash();
@@ -109,7 +109,7 @@ export function getWorldTests() {
     {
       name: 'event dengan worldId asing ditolak, state utuh',
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const hashBefore = m.hash();
         const res = m.dispatch(manualEvent(m, { worldId: 'dunia-lain' }));
         assert(!res.ok);
@@ -120,7 +120,7 @@ export function getWorldTests() {
     {
       name: 'mutator yang melempar error → transaksi rollback (tidak ada efek samping, revision tetap)',
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const hashBefore = m.hash();
         const res = m.dispatch(manualEvent(m), draft => {
           draft.locations.push({ id: 'jahat', name: 'Bocor' });
@@ -136,7 +136,7 @@ export function getWorldTests() {
     {
       name: 'event bus menerima event yang ter-commit saja, dan handler menerima clone aman',
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const seen = [];
         m.bus.subscribe('TIME_ADVANCED', (event, state) => {
           seen.push(event.id);
@@ -157,9 +157,9 @@ export function getWorldTests() {
     {
       name: 'advanceHours/advanceDays setara advanceMinutes yang sesuai',
       run() {
-        const a = new WorldManager({ seed: 3 });
+        const a = new WorldManager({ allowNoRegistryFixture: true, seed: 3 });
         a.advanceHours(2); a.advanceDays(1);
-        const b = new WorldManager({ seed: 3 });
+        const b = new WorldManager({ allowNoRegistryFixture: true, seed: 3 });
         b.advanceMinutes(120 + 24 * 60);
         assertDeepEqual(a.getState().currentTime, b.getState().currentTime);
         assertEqual(a.getState().currentTime.tick, 120 + 1440);
@@ -168,7 +168,7 @@ export function getWorldTests() {
     {
       name: 'snapshot → JSON → restore: state & hash identik (tutup–buka kembali, Tahap 0)',
       run() {
-        const m = new WorldManager({ seed: 99, worldId: 'w-snap' });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 99, worldId: 'w-snap' });
         m.advanceMinutes(90);
         m.advanceDays(2);
         const snap = JSON.parse(JSON.stringify(m.snapshot()));
@@ -181,7 +181,7 @@ export function getWorldTests() {
     {
       name: 'snapshot yang dirusak (checksum) ditolak saat restore',
       run() {
-        const m = new WorldManager({ seed: 99 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 99 });
         m.advanceMinutes(10);
         const snap = JSON.parse(JSON.stringify(m.snapshot()));
         snap.state.currentTime.minute = 59; // ubah isi tanpa mengubah checksum
@@ -194,7 +194,7 @@ export function getWorldTests() {
         const repo = new WorldRepository(createMemoryDatabase());
         assertEqual(await repo.loadWorld('belum-ada'), null);
         assertEqual(await repo.loadSnapshot('belum-ada'), null);
-        const m = new WorldManager({ seed: 5, worldId: 'w-repo' });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 5, worldId: 'w-repo' });
         m.advanceHours(3);
         await repo.saveWorld(m);
         assertDeepEqual(await repo.listWorldIds(), ['w-repo']);
@@ -209,7 +209,7 @@ export function getWorldTests() {
     {
       name: 'serialisasi snapshot stabil: JSON.stringify state hasil restore == aslinya',
       run() {
-        const m = new WorldManager({ seed: 11 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 11 });
         m.advanceMinutes(45);
         const restored = WorldManager.restore(JSON.parse(JSON.stringify(m.snapshot())));
         assertEqual(stableStringify(restored.getState()), stableStringify(m.getState()));

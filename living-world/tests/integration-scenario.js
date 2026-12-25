@@ -14,7 +14,7 @@ import { stableStringify } from '../shared/utilities/stable-stringify.js';
 
 function rngDraw(manager, drawId) {
   return manager.dispatchNew(
-    { type: 'RNG_DRAW', payload: { draw: drawId } },
+    { type: 'RNG_DRAW', writerSystemId: 'world-core', writeDomains: ['world.time'], payload: { draw: drawId } },
     draft => {
       const value = manager.rng.nextFloat();
       draft.activeEvents.push({ id: drawId, value });
@@ -34,8 +34,8 @@ function injectFailures(manager) {
     cause: { type: 'TEST', eventIds: [] },
     payload: {},
     effects: [],
-  });
-  manager.dispatchNew({ type: 'INJECTED_FAIL' }, () => {
+  }, undefined, { writerSystemId: 'world-core', writeDomains: ['world.time'] });
+  manager.dispatchNew({ type: 'INJECTED_FAIL', writerSystemId: 'world-core', writeDomains: ['world.time'] }, () => {
     manager.rng.nextFloat();
     manager.rng.nextFloat();
     throw new Error('injected failure');

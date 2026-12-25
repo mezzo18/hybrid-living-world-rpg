@@ -72,6 +72,9 @@ export function buildWorldReadModel(state, options = {}) {
     weatherStates: pickSorted(state, 'weatherStates'),
     worldFlags: pickSorted(state, 'worldFlags'),
     occupancies: pickSorted(state, 'occupancies'),
+    // Koreksi Tahap E: peta dunia (termasuk tiles) agar presentasi Pixel2D
+    // menampilkan data dunia aktual dari committed state, bukan grid khayalan.
+    maps: pickSorted(state, 'maps'),
   };
   return deepFreeze(model);
 }

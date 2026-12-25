@@ -4,6 +4,8 @@
 // Definisi mata uang adalah registry konfigurasi pemanggil.
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const CURRENCY_DEFINITION_FIELDS = Object.freeze(['currencyId', 'minorUnitScale', 'maxBalance']);
 export const ACCOUNT_FIELDS = Object.freeze([
@@ -218,15 +220,22 @@ export function createAccount(manager, input, options = {}) {
   if (account.balanceMinor > currency.maxBalance) {
     throw codedError('ACCOUNT_INVALID', 'balanceMinor melebihi maxBalance ' + currency.maxBalance);
   }
-  const state = manager.getState();
+  // Koreksi Tahap G: precondition membaca HANYA domain terdeklarasi via
+  // SystemReadView; tulis lewat dispatchSystemCommand (actor economy-engine).
+  const { view, revision } = createManagerReadView(manager, 'economy-engine');
+  const state = { ledgerAccounts: view.read('economy.accounts') };
   if (getAccount(state, account.accountId)) {
     throw codedError('ACCOUNT_DUPLICATE', 'akun sudah ada: ' + account.accountId);
   }
-  const result = manager.dispatchNew({
-    type: 'ACCOUNT_CREATED', targetIds: [], causeType: 'SYSTEM',
-    payload: { account },
-    effects: [{ system: 'economy-engine', description: 'Akun ' + account.accountType + ' untuk ' + account.ownerRef + ' dibuat' }],
-  }, draft => { applyAccountCreatedToDraft(draft, { account }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'economy-engine', reads: ['economy.accounts'], expectedRevision: revision,
+    event: {
+      type: 'ACCOUNT_CREATED', targetIds: [], causeType: 'SYSTEM',
+      payload: { account },
+      effects: [{ system: 'economy-engine', description: 'Akun ' + account.accountType + ' untuk ' + account.ownerRef + ' dibuat' }],
+    },
+    mutator: draft => { applyAccountCreatedToDraft(draft, { account }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, account, events: [result.event] };
 }
@@ -241,7 +250,13 @@ export function postLedgerTransaction(manager, input, options = {}) {
   const fn = 'postLedgerTransaction';
   assertManager(manager, fn);
   if (!isPlainObject(input)) throw new TypeError(fn + ': input wajib objek');
-  const state = manager.getState();
+  // Koreksi Tahap G: baca precondition hanya domain terdeklarasi.
+  const { view, revision } = createManagerReadView(manager, 'economy-engine');
+  const state = {
+    ledgerAccounts: view.read('economy.accounts'),
+    ledgerTransactions: view.read('economy.ledger'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const tick = options.tick ?? state.currentTime.tick;
   const registry = resolveCurrencyRegistry(options.currencies ?? null);
   const currency = registry.get(input.currencyId);
@@ -279,10 +294,16 @@ export function postLedgerTransaction(manager, input, options = {}) {
     accountsAfter.push({ ...account, balanceMinor: balance });
   }
   const payload = { transaction, accounts: accountsAfter };
-  const result = manager.dispatchNew({
-    type: 'LEDGER_POSTED', targetIds: [], causeType: 'SYSTEM', payload,
-    effects: [{ system: 'economy-engine', description: 'Transaksi ledger ' + transaction.sourceCommandId + ' diposting' }],
-  }, draft => { applyLedgerPostedToDraft(draft, payload); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'economy-engine',
+    reads: ['economy.accounts', 'economy.ledger', 'world.time'],
+    expectedRevision: revision,
+    event: {
+      type: 'LEDGER_POSTED', targetIds: [], causeType: 'SYSTEM', payload,
+      effects: [{ system: 'economy-engine', description: 'Transaksi ledger ' + transaction.sourceCommandId + ' diposting' }],
+    },
+    mutator: draft => { applyLedgerPostedToDraft(draft, payload); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, transaction, accounts: accountsAfter, events: [result.event] };
 }

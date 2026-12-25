@@ -6,6 +6,8 @@
 // tie-break persis §81.4 tanpa RNG.
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const DECISION_RECORD_FIELDS = Object.freeze([
   'id', 'ownerId', 'tick', 'candidateId', 'scoreMilli', 'breakdown', 'selected', 'policyVersion',
@@ -48,6 +50,24 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView cognition-engine.
+function cognitionView(manager, domains = ['cognition.decisions', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'cognition-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('cognition.goals')) state.goals = view.read('cognition.goals');
+  if (domains.includes('cognition.plans')) Object.assign(state, view.read('cognition.plans'));
+  if (domains.includes('cognition.decisions')) state.decisionRecords = view.read('cognition.decisions');
+  if (domains.includes('character.identity')) state.characters = view.read('character.identity');
+  if (domains.includes('character.needs')) {
+    const needs = view.read('character.needs');
+    state.lifeStates = needs.lifeStates;
+    state.lifeStatesV2 = needs.lifeStatesV2;
+  }
+  if (domains.includes('psychology.motivation')) state.motivations = view.read('psychology.motivation');
+  if (domains.includes('knowledge.beliefs')) Object.assign(state, view.read('knowledge.beliefs'));
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 function componentValid(v) {
   return Number.isSafeInteger(v) && v >= 0 && v <= 100000;
@@ -387,7 +407,7 @@ export function recordDecisions(manager, evaluation, options = {}) {
     || !Array.isArray(evaluation.candidates)) {
     throw new TypeError(fn + ': evaluation wajib hasil evaluateActionCandidates');
   }
-  const state = manager.getState();
+  const { state } = cognitionView(manager);
   const tick = options.tick ?? evaluation.tick ?? state.currentTime.tick;
   const events = [];
   for (const candidate of evaluation.candidates) {
@@ -401,11 +421,16 @@ export function recordDecisions(manager, evaluation, options = {}) {
       selected: candidate.selected === true,
       policyVersion: candidate.policyVersion ?? evaluation.policyVersion ?? DEFAULT_DECISION_POLICY_VERSION,
     };
-    const result = manager.dispatchNew({
-      type: 'DECISION_RECORDED', targetIds: [evaluation.ownerId], causeType: 'SYSTEM',
-      payload: { decision },
-      effects: [{ system: 'character-engine', description: 'Keputusan ' + decision.id + ' direkam untuk ' + evaluation.ownerId }],
-    }, draft => { applyDecisionRecordedToDraft(draft, { decision }); });
+    const { revision } = cognitionView(manager);
+    const result = dispatchSystemCommand(manager, {
+      systemId: 'cognition-engine', reads: ['cognition.decisions', 'world.time'], expectedRevision: revision,
+      event: {
+        type: 'DECISION_RECORDED', targetIds: [evaluation.ownerId], causeType: 'SYSTEM',
+        payload: { decision },
+        effects: [{ system: 'character-engine', description: 'Keputusan ' + decision.id + ' direkam untuk ' + evaluation.ownerId }],
+      },
+      mutator: draft => { applyDecisionRecordedToDraft(draft, { decision }); },
+    });
     if (!result.ok) return { ok: false, events, result };
     events.push(result.event);
   }

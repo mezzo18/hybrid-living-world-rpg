@@ -8,6 +8,8 @@ import { WorldClock } from './world-clock.js';
 import { EventBus } from './event-bus.js';
 import { TransactionManager } from './transaction-manager.js';
 import { executeCommand } from './transaction-context.js';
+import { createSystemRegistry } from './system-registry.js';
+import { resolveEventWriteAuthority } from './event-write-authority.js';
 import { SeededRNG } from './seeded-rng.js';
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { computeHash } from '../shared/utilities/hash.js';
@@ -44,7 +46,7 @@ export class WorldManager {
    *   secara kanonik dengan ruleset transactionManager bila keduanya diberikan
    *   (M1.0.2 §1 — lihat badan constructor).
    */
-  constructor({ worldId = 'living-village-01', seed = 12345, rulesetVersion = 1, calendar, startTime, clock, bus, transactionManager, characterRules } = {}) {
+  constructor({ worldId = 'living-village-01', seed = 12345, rulesetVersion = 1, calendar, startTime, clock, bus, transactionManager, characterRules, registry, allowNoRegistryFixture = false } = {}) {
     if (typeof worldId !== 'string' || worldId.trim().length === 0) throw new TypeError('WorldManager: worldId harus string tidak kosong');
     assertPositiveInt(rulesetVersion, 'rulesetVersion');
     this.clock = clock || new WorldClock(calendar);
@@ -78,6 +80,27 @@ export class WorldManager {
     // B1 (§74.3/§75.2): registry hasil command per idempotencyKey (runtime
     // saja, BUKAN bagian WorldState — tidak memengaruhi hash/golden).
     this._commandResults = new Map();
+    // Koreksi audit Pegi Tahap A §3.2C/D: manager produksi SELALU terikat
+    // registry (default bootstrap penuh bila tidak diberikan). Registry
+    // null hanya untuk fixture tes komponen terisolasi yang secara eksplisit
+    // meminta allowNoRegistryFixture — jalur legacy tanpa registry tidak
+    // pernah menjadi mode diam-diam manager produksi.
+    if (registry === undefined && allowNoRegistryFixture) {
+      this.registry = null;
+    } else if (registry === undefined) {
+      this.registry = createSystemRegistry();
+    } else if (registry === null) {
+      if (!allowNoRegistryFixture) {
+        throw new TypeError('WorldManager: registry null hanya diizinkan untuk fixture terisolasi dengan allowNoRegistryFixture: true');
+      }
+      this.registry = null;
+    } else {
+      if (!registry || typeof registry.getManifest !== 'function'
+        || typeof registry.assertCanWrite !== 'function' || typeof registry.assertCanRead !== 'function') {
+        throw new TypeError('WorldManager: registry wajib SystemRegistry (getManifest/assertCanWrite/assertCanRead)');
+      }
+      this.registry = registry;
+    }
     this._state = {
       worldId,
       rulesetVersion,
@@ -239,11 +262,106 @@ export class WorldManager {
   }
 
   /**
+   * Koreksi audit Pegi Tahap A §3.2D: validasi otoritas tulis jalur tunggal
+   * SEBELUM mutator mana pun berjalan. Writer ditentukan runtime:
+   * meta eksplisit pemanggil adalah KONFIRMASI yang harus sama dengan peta
+   * EVENT_WRITE_AUTHORITY untuk eventType tsb (bila terdaftar); domains
+   * dari meta atau peta. Tanpa keduanya → WRITE_AUTHORITY_MISSING.
+   * @returns {null|Object} null bila lolos / mode fixture; objek kegagalan bila ditolak.
+   */
+  _validateWriteAuthority(event, meta) {
+    if (!this.registry) return null;
+    const fail = (code, message) => ({
+      ok: false,
+      errors: [code + ': ' + message],
+      errorDetails: [{ code, component: 'world-manager', operation: 'dispatch', message }],
+      event: event ? canonicalClone(event) : null,
+      state: this.getState(),
+    });
+    const type = event && event.type;
+    const authority = resolveEventWriteAuthority(type);
+    const writerFromEffects = Array.isArray(event?.effects) && event.effects.length > 0
+      ? event.effects[0].system : null;
+    const writerSystemId = (meta && meta.writerSystemId) || (authority && authority.writerSystemId) || writerFromEffects;
+    const writeDomains = (meta && meta.writeDomains) || (authority && authority.domains) || null;
+    if (meta && meta.writerSystemId && authority && meta.writerSystemId !== authority.writerSystemId) {
+      return fail('WRITE_AUTHORITY_MISMATCH',
+        'writerSystemId ' + meta.writerSystemId + ' != otoritas terdaftar event ' + type + ' (' + authority.writerSystemId + ')');
+    }
+    if (meta && meta.writeDomains && authority) {
+      const a = [...authority.domains].sort().join('|');
+      const b = [...meta.writeDomains].sort().join('|');
+      if (a !== b) {
+        return fail('WRITE_AUTHORITY_MISMATCH',
+          'writeDomains untuk event ' + type + ' harus sama dengan otoritas terdaftar [' + authority.domains.join(', ') + ']');
+      }
+    }
+    if (meta && meta.writeAuthorities && typeof meta.writeAuthorities === 'object') {
+      // Mode multi-writer (mis. adapter legacy advanceLifeSimulation yang
+      // menyentuh world.time milik world-core + domain karakter): setiap
+      // domain dideklarasikan mempunyai tepat satu writer pemiliknya.
+      const domains = meta.writeDomains;
+      if (!Array.isArray(domains) || domains.length === 0) {
+        return fail('WRITE_AUTHORITY_MISSING', 'meta.writeAuthorities wajib disertai writeDomains tidak kosong');
+      }
+      if (new Set(domains).size !== domains.length) {
+        return fail('WRITE_AUTHORITY_MISMATCH', 'writeDomains mengandung domain duplikat');
+      }
+      for (const domainId of domains) {
+        const writer = meta.writeAuthorities[domainId];
+        if (!writer) {
+          return fail('WRITE_AUTHORITY_MISSING', 'domain ' + domainId + ' tidak mempunyai writer pada meta.writeAuthorities');
+        }
+        try {
+          this.registry.assertCanWrite(writer, domainId);
+        } catch (err) {
+          return fail(err.code || 'WRITE_AUTHORITY_MISMATCH', String(err.message ?? err));
+        }
+      }
+      return null;
+    }
+    if (!writerSystemId || !writeDomains || (Array.isArray(writeDomains) && writeDomains.length === 0)) {
+      return fail('WRITE_AUTHORITY_MISSING',
+        'dispatch event ' + String(type) + ' wajib writerSystemId + writeDomains eksplisit (meta pemanggil atau EVENT_WRITE_AUTHORITY)');
+    }
+    if (!Array.isArray(writeDomains) || writeDomains.some(d => typeof d !== 'string' || d.length === 0)) {
+      return fail('WRITE_AUTHORITY_MISSING', 'writeDomains wajib array string tidak kosong');
+    }
+    if (new Set(writeDomains).size !== writeDomains.length) {
+      return fail('WRITE_AUTHORITY_MISMATCH', 'writeDomains mengandung domain duplikat');
+    }
+    for (const domainId of writeDomains) {
+      try {
+        this.registry.assertCanWrite(writerSystemId, domainId);
+      } catch (err) {
+        return fail(err.code || 'WRITE_AUTHORITY_MISMATCH', String(err.message ?? err));
+      }
+    }
+    return null;
+  }
+
+  /**
    * Commit satu event lewat TransactionManager; bila sukses, terbitkan ke EventBus.
    * @param {Object} event event lengkap (atau hasil createEvent)
    * @param {(draft: Object, event: Object) => void} [mutator]
+   * @param {Object} [meta] konfirmasi otoritas {writerSystemId, writeDomains} (Tahap A)
    */
-  dispatch(event, mutator) {
+  dispatch(event, mutator, meta = null) {
+    // Koreksi Tahap B §4.2/§4.6: selama fase proposal runtime, jalur mutasi
+    // publik ditolak total — handler yang menangkap manager lewat closure
+    // tidak dapat membuat perubahan yang lolos dari proposal (state aktif
+    // hanya berubah pada commit segmen oleh runtime sendiri).
+    if (this._proposalPhase && !this._runtimeCommit) {
+      return {
+        ok: false,
+        errors: ['RUNTIME_PROPOSAL_PHASE: mutasi dilarang selama handler menyusun proposal'],
+        errorDetails: [{ code: 'RUNTIME_PROPOSAL_PHASE', component: 'world-manager', operation: 'dispatch', message: 'mutasi dilarang selama fase proposal' }],
+        event: event ? canonicalClone(event) : null,
+        state: this.getState(),
+      };
+    }
+    const authorityFailure = this._validateWriteAuthority(event, meta);
+    if (authorityFailure) return authorityFailure;
     // Event buatan createEvent memakai nextEventSeq: naikkan seq hanya di dalam
     // draft transaksi agar kegagalan tidak membakar nomor (tetap deterministik).
     const usesGeneratedId = !!(event && event.id === this._nextEventId());
@@ -265,7 +383,13 @@ export class WorldManager {
 
   /** Seperti dispatch, tapi event+id dibuatkan otomatis. @returns hasil dispatch */
   dispatchNew(input, mutator) {
-    return this.dispatch(this.createEvent(input), mutator);
+    // Meta otoritas boleh menyertai input ({writerSystemId, writeDomains});
+    // createEvent tidak menyalin field asing ke event, jadi meta diteruskan
+    // terpisah ke dispatch untuk validasi Tahap A.
+    const meta = (input && (input.writerSystemId !== undefined || input.writeDomains !== undefined || input.writeAuthorities !== undefined))
+      ? { writerSystemId: input.writerSystemId, writeDomains: input.writeDomains, writeAuthorities: input.writeAuthorities }
+      : null;
+    return this.dispatch(this.createEvent(input), mutator, meta);
   }
 
   /**
@@ -274,6 +398,14 @@ export class WorldManager {
    * diterbitkan ke EventBus berurutan SETELAH commit atomik.
    */
   dispatchPlan(plan, registry = null) {
+    if (this._proposalPhase && !this._runtimeCommit) {
+      return {
+        ok: false,
+        errors: ['RUNTIME_PROPOSAL_PHASE: commit dilarang selama handler menyusun proposal'],
+        errorDetails: [{ code: 'RUNTIME_PROPOSAL_PHASE', component: 'world-manager', operation: 'dispatchPlan', message: 'commit dilarang selama fase proposal' }],
+        events: [], event: null, state: this.getState(),
+      };
+    }
     const rngBefore = this.rng.getState();
     const result = this.transactions.executePlan(this._state, plan, registry);
     if (!result.ok) {
@@ -326,6 +458,7 @@ export class WorldManager {
     return this.dispatchNew(
       {
         type: 'TIME_ADVANCED',
+        writerSystemId: 'world-core', writeDomains: ['world.time'],
         timestamp: to,
         causeType,
         causeEventIds,

@@ -8,6 +8,8 @@
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
 import { storeMemory } from './memory-simulation.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const MEMORY_LIFECYCLE_STATUSES = Object.freeze(['active', 'consolidated', 'archived', 'forgotten']);
 export const MEMORY_RETENTION_CLASSES = Object.freeze(['episodic', 'semantic', 'procedural']);
@@ -48,6 +50,18 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: precondition dibaca lewat SystemReadView memory-engine.
+function memoryView(manager, domains = ['memory.longTerm', 'memory.lifecycle', 'knowledge.observations', 'knowledge.beliefs', 'world.events', 'world.time']) {
+  const { view, revision } = createManagerReadView(manager, 'memory-engine');
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes('memory.longTerm')) state.memories = view.read('memory.longTerm');
+  if (domains.includes('memory.lifecycle')) state.memoryLifecycle = view.read('memory.lifecycle');
+  if (domains.includes('knowledge.observations')) state.observations = view.read('knowledge.observations');
+  if (domains.includes('knowledge.beliefs')) Object.assign(state, view.read('knowledge.beliefs'));
+  if (domains.includes('world.events')) state.eventLog = view.read('world.events');
+  if (domains.includes('world.time')) state.currentTime = view.read('world.time').currentTime;
+  return { state, revision };
 }
 
 // --- Skema metadata & grup (§80.2) ---
@@ -349,7 +363,7 @@ export function captureMemory(manager, input, ruleOrId, options = {}) {
     throw new RangeError(fn + ': importanceMilli wajib integer 0..100000 (input eksplisit; tidak dikarang modul)');
   }
   const rule = resolveMemoryCaptureRule(ruleOrId, options);
-  const state = manager.getState();
+  const { state } = memoryView(manager);
   const currentTick = state.currentTime.tick;
   const observation = (Array.isArray(state.observations) ? state.observations : [])
     .find(o => o && o.id === input.observationId);
@@ -465,8 +479,12 @@ export function captureMemory(manager, input, ruleOrId, options = {}) {
     archivedTick: null,
     policyVersion: rule.policyVersion,
   };
-  const captured = manager.dispatchNew(
-    {
+  const { revision } = memoryView(manager, ['memory.lifecycle']);
+  const captured = dispatchSystemCommand(manager, {
+    systemId: 'memory-engine',
+    reads: ['memory.longTerm', 'memory.lifecycle', 'knowledge.observations', 'knowledge.beliefs', 'world.events', 'world.time'],
+    expectedRevision: revision,
+    event: {
       type: 'MEMORY_CAPTURED',
       targetIds: [input.ownerId],
       causeType: 'SYSTEM',
@@ -474,8 +492,8 @@ export function captureMemory(manager, input, ruleOrId, options = {}) {
       payload: { metadata, ruleId: rule.ruleId, observationId: observation.id },
       effects: [{ system: 'memory-engine', description: 'Lifecycle capture ' + stored.memory.id + ' (' + rule.retentionClass + ')' }],
     },
-    draft => { applyMemoryCapturedToDraft(draft, { metadata }); },
-  );
+    mutator: draft => { applyMemoryCapturedToDraft(draft, { metadata }); },
+  });
   if (!captured.ok) return { ok: false, duplicate: false, result: captured, memory: stored.memory, events: [stored.event] };
   return {
     ok: true, duplicate: false, memory: stored.memory, metadata,
@@ -485,13 +503,13 @@ export function captureMemory(manager, input, ruleOrId, options = {}) {
 
 // --- Layanan reinforce/archive (§80.4) ---
 
-function requireMetadata(manager, memoryId, fn) {
-  const state = manager.getState();
+function requireMetadata(manager, memoryId, fn, domains = ['memory.lifecycle', 'knowledge.observations', 'world.events', 'world.time']) {
+  const { state, revision } = memoryView(manager, domains);
   const meta = findMemoryLifecycle(state, memoryId);
   if (!meta) {
     throw codedError('MEMORY_LIFECYCLE_NOT_FOUND', 'metadata lifecycle tidak ditemukan: ' + memoryId);
   }
-  return { state, meta };
+  return { state, meta, revision };
 }
 
 /**
@@ -508,7 +526,7 @@ export function reinforceMemory(manager, memoryId, evidenceRef) {
     || (evidenceRef.observationId !== undefined && evidenceRef.eventId !== undefined)) {
     throw new TypeError(fn + ': evidenceRef wajib tepat satu {observationId} atau {eventId}');
   }
-  const { state, meta } = requireMetadata(manager, memoryId, fn);
+  const { state, meta, revision } = requireMetadata(manager, memoryId, fn);
   if (evidenceRef.observationId !== undefined
     && !(Array.isArray(state.observations) ? state.observations : []).some(o => o && o.id === evidenceRef.observationId)) {
     throw codedError('OBSERVATION_NOT_FOUND', 'observasi bukti tidak ditemukan: ' + evidenceRef.observationId);
@@ -528,16 +546,19 @@ export function reinforceMemory(manager, memoryId, evidenceRef) {
     status: meta.status === 'archived' ? 'active' : meta.status,
     archivedTick: meta.status === 'archived' ? null : meta.archivedTick,
   };
-  const result = manager.dispatchNew(
-    {
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'memory-engine',
+    reads: ['memory.lifecycle', 'knowledge.observations', 'world.events', 'world.time'],
+    expectedRevision: revision,
+    event: {
       type: 'MEMORY_REINFORCED',
       targetIds: [meta.memoryId],
       causeType: 'SYSTEM',
       payload: { metadata: after, evidenceRef: canonicalClone(evidenceRef) },
       effects: [{ system: 'memory-engine', description: 'Memory ' + memoryId + ' diperkuat (ke-' + after.reinforcementCount + ')' }],
     },
-    draft => { applyMemoryLifecycleUpdatedToDraft(draft, { metadata: after }); },
-  );
+    mutator: draft => { applyMemoryLifecycleUpdatedToDraft(draft, { metadata: after }); },
+  });
   if (!result.ok) return { ok: false, changed: false, result };
   return { ok: true, changed: true, metadata: after, events: [result.event] };
 }
@@ -552,7 +573,7 @@ export function archiveMemory(manager, memoryId, reason = null) {
   assertManager(manager, fn);
   if (!isNonEmptyString(memoryId)) throw new TypeError(fn + ': memoryId wajib string tidak kosong');
   if (reason !== null && typeof reason !== 'string') throw new TypeError(fn + ': reason bila tersedia wajib string');
-  const { state, meta } = requireMetadata(manager, memoryId, fn);
+  const { state, meta, revision } = requireMetadata(manager, memoryId, fn, ['memory.lifecycle', 'world.time']);
   if (meta.status === 'forgotten') {
     throw codedError('MEMORY_LIFECYCLE_INVALID', 'archive pada metadata forgotten ditolak (terminal): ' + memoryId);
   }
@@ -564,16 +585,17 @@ export function archiveMemory(manager, memoryId, reason = null) {
     status: 'archived',
     archivedTick: state.currentTime.tick,
   };
-  const result = manager.dispatchNew(
-    {
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'memory-engine', reads: ['memory.lifecycle', 'world.time'], expectedRevision: revision,
+    event: {
       type: 'MEMORY_ARCHIVED',
       targetIds: [memoryId],
       causeType: 'SYSTEM',
       payload: { metadata: after, reason },
       effects: [{ system: 'memory-engine', description: 'Memory ' + memoryId + ' diarsipkan (soft; record utuh)' }],
     },
-    draft => { applyMemoryLifecycleUpdatedToDraft(draft, { metadata: after }); },
-  );
+    mutator: draft => { applyMemoryLifecycleUpdatedToDraft(draft, { metadata: after }); },
+  });
   if (!result.ok) return { ok: false, changed: false, result };
   return { ok: true, changed: true, metadata: after, events: [result.event] };
 }
@@ -595,7 +617,7 @@ export function createConsolidationGroup(manager, ownerId, memoryIds, options = 
   if (!Array.isArray(memoryIds) || memoryIds.length === 0 || !stringArrayValid(memoryIds)) {
     throw new TypeError(fn + ': memoryIds wajib array ID tidak kosong unik');
   }
-  const state = manager.getState();
+  const { state } = memoryView(manager, ['memory.longTerm', 'memory.lifecycle', 'world.time']);
   const nowTick = options.tick ?? state.currentTime.tick;
   if (!Number.isSafeInteger(nowTick) || nowTick < 0) {
     throw new RangeError(fn + ': tick wajib integer >= 0');
@@ -674,7 +696,7 @@ export function commitConsolidation(manager, group, summaryInput, options = {}) 
   if (revalidated.id !== group.id) {
     throw codedError('CONSOLIDATION_GROUP_INVALID', 'isi grup tidak cocok lagi dengan state terkini');
   }
-  const state = manager.getState();
+  const { state } = memoryView(manager, ['memory.longTerm', 'memory.lifecycle', 'world.time']);
   const nowTick = state.currentTime.tick;
   const memberRecords = group.memberMemoryIds.map(id => (state.memories ?? []).find(m => m && m.id === id));
   const minConfidence = Math.min(...memberRecords.map(r => r.confidence));
@@ -711,7 +733,7 @@ export function commitConsolidation(manager, group, summaryInput, options = {}) 
     policyVersion: group.policyVersion,
   };
   const memberMetadata = group.memberMemoryIds.map(id => {
-    const meta = findMemoryLifecycle(manager.getState(), id);
+    const meta = findMemoryLifecycle(memoryView(manager, ['memory.lifecycle']).state, id);
     return {
       ...canonicalClone(meta),
       status: 'consolidated',
@@ -721,21 +743,26 @@ export function commitConsolidation(manager, group, summaryInput, options = {}) 
   });
   // Metadata ringkasan dimasukkan lewat jalur CAPTURED sebelum konsolidasi agar
   // seluruh after-state grup hadir dalam satu payload MEMORY_CONSOLIDATED.
-  const capturedSummary = manager.dispatchNew(
-    {
+  const capReads = ['memory.longTerm', 'memory.lifecycle', 'world.time'];
+  const { revision: capRevision } = memoryView(manager, ['memory.lifecycle']);
+  const capturedSummary = dispatchSystemCommand(manager, {
+    systemId: 'memory-engine', reads: capReads, expectedRevision: capRevision,
+    event: {
       type: 'MEMORY_CAPTURED',
       targetIds: [group.ownerId],
       causeType: 'SYSTEM',
       payload: { metadata: summaryMeta, ruleId: 'consolidation-summary', observationId: null },
       effects: [{ system: 'memory-engine', description: 'Lifecycle ringkasan konsolidasi ' + stored.memory.id }],
     },
-    draft => { applyMemoryCapturedToDraft(draft, { metadata: summaryMeta }); },
-  );
+    mutator: draft => { applyMemoryCapturedToDraft(draft, { metadata: summaryMeta }); },
+  });
   if (!capturedSummary.ok) {
     return { ok: false, committed: false, result: capturedSummary, memory: stored.memory, events: [stored.event] };
   }
-  const consolidated = manager.dispatchNew(
-    {
+  const { revision: consRevision } = memoryView(manager, ['memory.lifecycle']);
+  const consolidated = dispatchSystemCommand(manager, {
+    systemId: 'memory-engine', reads: capReads, expectedRevision: consRevision,
+    event: {
       type: 'MEMORY_CONSOLIDATED',
       targetIds: [group.ownerId],
       causeType: 'SYSTEM',
@@ -743,8 +770,8 @@ export function commitConsolidation(manager, group, summaryInput, options = {}) 
       payload: { group: committedGroup, memberMetadata, summaryMemoryId: stored.memory.id },
       effects: [{ system: 'memory-engine', description: 'Konsolidasi ' + group.id + ' → ' + stored.memory.id + ' (' + group.memberMemoryIds.length + ' anggota)' }],
     },
-    draft => { applyMemoryConsolidatedToDraft(draft, { group: committedGroup, memberMetadata, summaryMemoryId: stored.memory.id }); },
-  );
+    mutator: draft => { applyMemoryConsolidatedToDraft(draft, { group: committedGroup, memberMetadata, summaryMemoryId: stored.memory.id }); },
+  });
   if (!consolidated.ok) {
     return { ok: false, committed: false, result: consolidated, memory: stored.memory, events: [stored.event, capturedSummary.event] };
   }

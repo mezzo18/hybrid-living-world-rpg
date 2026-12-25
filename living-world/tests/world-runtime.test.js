@@ -25,7 +25,7 @@ function recordingHandler(systemId, log, over = {}) {
         systemId,
         boundaryTick: input.boundaryTick,
         fromTick: input.fromTick,
-        readTick: readView.currentTime.tick,
+        readTick: readView.read('world.time').currentTime.tick,
         taskKeys: input.tasks.map(t => t.taskKey),
         isRecovery: input.isRecovery,
       });
@@ -204,7 +204,10 @@ export function getWorldRuntimeTests() {
         const w = manager(555);
         generatePopulation(w, 2);
         const handler = {
-          systemId: 'character-engine',
+          // Koreksi Tahap B: handler aksi adalah action-system; patch needs
+          // ditulis writer pemilik domainnya (character-engine) — runtime
+          // memvalidasi writer == pemilik domain terdaftar.
+          systemId: 'action-system',
           taskTypes: ['GRAB_FOOD'],
           executeProposal(readView, input) {
             // Handler menyelesaikan contention dari SATU read view yang sama:
@@ -212,7 +215,7 @@ export function getWorldRuntimeTests() {
             const [winner, loser] = input.tasks;
             return {
               patches: [{
-                domainId: 'character.needs',
+                domainId: 'character.needs', writerSystemId: 'character-engine',
                 apply(draft) {
                   const life = draft.lifeStates.find(l => l.characterId === winner.ownerEntityId);
                   life.inventory.foodUnits += 1;
@@ -231,8 +234,8 @@ export function getWorldRuntimeTests() {
         };
         const rt = createWorldRuntime({ manager: w, handlers: [handler] });
         const before = canonicalClone(w.getState().lifeStates);
-        scheduleTask(w, { taskKey: 'grab-npc2', taskType: 'GRAB_FOOD', ownerSystemId: 'character-engine', ownerEntityId: 'npc_000002', dueTick: 60, priority: 1 });
-        scheduleTask(w, { taskKey: 'grab-npc1', taskType: 'GRAB_FOOD', ownerSystemId: 'character-engine', ownerEntityId: 'npc_000001', dueTick: 60, priority: 9 });
+        scheduleTask(w, { taskKey: 'grab-npc2', taskType: 'GRAB_FOOD', ownerSystemId: 'action-system', ownerEntityId: 'npc_000002', dueTick: 60, priority: 1 });
+        scheduleTask(w, { taskKey: 'grab-npc1', taskType: 'GRAB_FOOD', ownerSystemId: 'action-system', ownerEntityId: 'npc_000001', dueTick: 60, priority: 9 });
         const res = rt.advanceWorld({ minutes: 60, cause: 'ADMIN_ADVANCE', idempotencyKey: 'grab-60' });
         assertEqual(res.ok, true, JSON.stringify(res.error));
         const after = w.getState().lifeStates;

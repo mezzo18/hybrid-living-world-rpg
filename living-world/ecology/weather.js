@@ -7,6 +7,8 @@
 // (calendar engine tidak punya konsep musim — season boundary
 // memaksa reevaluasi karena seasonId adalah bagian kunci tabel).
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const WEATHER_STATE_FIELDS = Object.freeze([
   'regionId', 'seasonId', 'conditionId', 'temperatureMilliC',
@@ -208,7 +210,11 @@ export function advanceWeather(manager, regionId, input, options = {}) {
   const table = options.table;
   const cadence = options.cadenceTicks ?? WEATHER_DEFAULT_CADENCE_TICKS;
   if (!Number.isSafeInteger(cadence) || cadence < 1) throw new RangeError(fn + ': cadenceTicks wajib integer >= 1');
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'ecology-engine');
+  const state = {
+    weatherStates: view.read('ecology.weather'),
+    currentTime: view.read('world.time').currentTime,
+  };
   const toTick = input.toTick ?? state.currentTime.tick;
   if (!Number.isSafeInteger(toTick) || toTick < 0) throw new RangeError(fn + ': toTick wajib integer >= 0');
   const seasonId = input.seasonId;
@@ -246,11 +252,15 @@ export function advanceWeather(manager, regionId, input, options = {}) {
   if (unchanged && getWeather(state, regionId)) {
     return { ok: true, changed: false, weather: current, events: [] };
   }
-  const result = manager.dispatchNew({
-    type: 'WEATHER_CHANGED', targetIds: [], causeType: 'SYSTEM',
-    payload: { weather: after },
-    effects: [{ system: 'ecology-engine', description: 'Cuaca ' + regionId + ' menjadi ' + conditionId + ' (' + seasonId + ')' }],
-  }, draft => { applyWeatherChangedToDraft(draft, { weather: after }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'ecology-engine', reads: ['ecology.weather', 'world.time'], expectedRevision: revision,
+    event: {
+      type: 'WEATHER_CHANGED', targetIds: [], causeType: 'SYSTEM',
+      payload: { weather: after },
+      effects: [{ system: 'ecology-engine', description: 'Cuaca ' + regionId + ' menjadi ' + conditionId + ' (' + seasonId + ')' }],
+    },
+    mutator: draft => { applyWeatherChangedToDraft(draft, { weather: after }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, changed: true, weather: after, events: [result.event] };
 }

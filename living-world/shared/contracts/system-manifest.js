@@ -42,6 +42,13 @@ export const DOMAIN_OWNERSHIP_V2 = Object.freeze({
   'knowledge.factsKnown': 'perception-engine',
   'memory.longTerm': 'memory-engine',
   'memory.working': 'memory-engine',
+  // Koreksi audit Pegi Tahap A/F: collection aktual yang sudah ada sebelum
+  // koreksi tetapi belum mempunyai domain §74.4 — 'memory.lifecycle' untuk
+  // state.memoryLifecycle (B7a) dan 'ai.records' untuk provenance AI
+  // untrusted state.aiResponseRecords (B11). Ditambahkan eksplisit agar
+  // write barrier jalur tunggal dapat menilainya, bukan dikecualikan senyap.
+  'memory.lifecycle': 'memory-engine',
+  'ai.records': 'ai-engine',
   'cognition.goals': 'cognition-engine',
   'cognition.plans': 'cognition-engine',
   'cognition.decisions': 'cognition-engine',
@@ -73,6 +80,19 @@ export const DOMAIN_OWNERSHIP_V2 = Object.freeze({
   'player.profile': 'player-engine',
   'player.inputState': 'player-engine',
   'persistence.metadata': 'persistence',
+  // Koreksi lanjutan Tahap G: domain untuk collection aktual yang sudah
+  // dibaca layanan B1–B13 tetapi belum mempunyai domain §74.4 —
+  // 'world.events' (eventLog, dibaca read-only sebagai evidence; tidak
+  // pernah ditulis langsung sistem mana pun — TM yang menambahkannya),
+  // 'world.identity' (worldId/rulesetVersion/calendar/seed),
+  // 'world.scheduler' (scheduledTasks milik world-orchestrator),
+  // 'narrative.texts' (narrativeTexts milik quest-engine). Ditambahkan
+  // eksplisit agar read barrier Tahap C dapat menegakkannya, bukan
+  // dikecualikan senyap.
+  'world.events': 'world-core',
+  'world.identity': 'world-core',
+  'world.scheduler': 'world-orchestrator',
+  'narrative.texts': 'quest-engine',
 });
 
 function isPlainObject(v) {
@@ -200,17 +220,55 @@ export function createDefaultSystemManifests(implementationVersion = '1.0.0') {
   for (const [domainId, owner] of Object.entries(DOMAIN_OWNERSHIP_V2)) {
     bySystem.get(owner).push(domainId);
   }
-  return [...bySystem.entries()].map(([systemId, owns]) => ({
-    systemId,
-    contractVersion: 1,
-    implementationVersion,
-    owns: [...owns].sort(),
-    reads: [],
-    dependsOn: [],
-    publishes: [],
-    consumes: [],
-    replayModes: {},
-    deterministic: true,
-    policyVersions: {},
-  }));
+  // Koreksi audit Pegi Tahap A: deklarasi reads/publishes default yang
+  // BENAR-BENAR dipakai jalur runtime produksi (bukan dipetakan dari tebakan):
+  // world-core membaca waktu/lokasi untuk koordinasi segmen; character-engine
+  // (adapter legacy B3) membaca waktu, identitas+needs karakter, lokasi &
+  // resources untuk menyusun proposalnya. Publishes: event kanonik runtime
+  // milik world-orchestrator dan TIME_ADVANCED segmen legacy milik
+  // character-engine — keduanya direplay reducer state-reducer yang ada.
+  const DEFAULT_READS = {
+    'world-core': ['world.locations', 'world.time'],
+    'character-engine': ['character.identity', 'character.needs', 'character.biology', 'ecology.resources', 'world.locations', 'world.time'],
+    // Koreksi lanjutan Tahap G: reads terdeklarasi per sistem baru sesuai
+    // domain yang benar-benar dibaca layanan mereka (diverifikasi per
+    // fungsi saat migrasi; readView menolak domain di luar daftar ini).
+    'economy-engine': ['economy.accounts', 'economy.inventory', 'economy.jobs', 'economy.ledger', 'economy.production', 'economy.trade', 'world.identity', 'world.time'],
+    'ecology-engine': ['ecology.habitats', 'ecology.resources', 'ecology.weather', 'world.time'],
+    'spatial-engine': ['spatial.maps', 'spatial.occupancy', 'spatial.routes', 'world.time'],
+    'action-system': ['action.instances', 'action.reservations', 'character.identity', 'character.needs', 'spatial.maps', 'spatial.occupancy', 'spatial.routes', 'world.time'],
+    'society-engine': ['society.relationships', 'society.groups', 'society.norms', 'society.politics', 'character.identity', 'world.events', 'world.time'],
+    'conflict-engine': ['conflict.cases', 'conflict.wars', 'character.identity', 'society.norms', 'world.events', 'world.identity', 'world.time'],
+    'quest-engine': ['quest.definitions', 'quest.instances', 'narrative.worldFlags', 'narrative.texts', 'society.groups', 'character.identity', 'economy.accounts', 'economy.inventory', 'world.events', 'world.time'],
+    'player-engine': ['player.inputState', 'character.identity', 'spatial.maps', 'spatial.occupancy', 'spatial.routes', 'world.time'],
+    'ai-engine': ['ai.records', 'character.identity', 'world.locations', 'world.time'],
+    'cognition-engine': ['cognition.goals', 'cognition.plans', 'cognition.decisions', 'character.identity', 'character.needs', 'psychology.motivation', 'knowledge.beliefs', 'world.time'],
+    'psychology-engine': ['psychology.personality', 'psychology.emotion', 'psychology.motivation', 'psychology.conflict', 'character.identity', 'character.needs', 'knowledge.beliefs', 'society.relationships', 'world.events', 'world.time'],
+    'perception-engine': ['knowledge.observations', 'knowledge.beliefs', 'knowledge.factsKnown', 'character.identity', 'world.time'],
+    'memory-engine': ['memory.longTerm', 'memory.lifecycle', 'character.identity', 'knowledge.observations', 'knowledge.beliefs', 'world.events', 'world.locations', 'world.time'],
+    'world-orchestrator': ['world.scheduler', 'world.identity', 'world.time'],
+  };
+  const DEFAULT_PUBLISHES = {
+    'world-orchestrator': [
+      'SCHEDULED_TASK_CANCELLED', 'SCHEDULED_TASK_COMPLETED',
+      'SCHEDULED_TASK_RESCHEDULED', 'SCHEDULED_TASK_SCHEDULED',
+    ],
+    'character-engine': ['TIME_ADVANCED'],
+  };
+  return [...bySystem.entries()].map(([systemId, owns]) => {
+    const publishes = DEFAULT_PUBLISHES[systemId] || [];
+    return {
+      systemId,
+      contractVersion: 1,
+      implementationVersion,
+      owns: [...owns].sort(),
+      reads: DEFAULT_READS[systemId] || [],
+      dependsOn: [],
+      publishes,
+      consumes: [],
+      replayModes: Object.fromEntries(publishes.map(t => [t, 'state-reducer'])),
+      deterministic: true,
+      policyVersions: {},
+    };
+  });
 }

@@ -21,7 +21,7 @@ export function getTransactionIntegrityTests() {
     {
       name: 'draft tidak valid (tick negatif) → rollback, state & hash utuh, event tidak tercatat',
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const before = m.hash();
         const res = m.dispatchNew({ type: 'BREAK_TICK' }, draft => {
           draft.currentTime = { year: 1, month: 1, day: 1, hour: 0, minute: 0, tick: -1 };
@@ -36,7 +36,7 @@ export function getTransactionIntegrityTests() {
     {
       name: 'draft tidak valid (locations bukan array) → rollback',
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const before = m.hash();
         const res = m.dispatchNew({ type: 'BREAK_ARRAY' }, draft => { draft.locations = {}; });
         assert(!res.ok);
@@ -47,7 +47,7 @@ export function getTransactionIntegrityTests() {
     {
       name: 'draft tidak valid (angka non-finite) → rollback',
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const before = m.hash();
         const res = m.dispatchNew({ type: 'BREAK_NUMBER' }, draft => {
           draft.activeEvents.push({ id: 'x', value: NaN });
@@ -61,7 +61,7 @@ export function getTransactionIntegrityTests() {
     {
       name: 'event invalid → ditolak dan TIDAK diterbitkan ke subscriber',
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         let published = 0;
         m.bus.subscribe('*', () => { published++; });
         const res = m.dispatch(manualEvent(m, { type: '' }));
@@ -73,7 +73,7 @@ export function getTransactionIntegrityTests() {
     {
       name: 'event hanya diterbitkan setelah commit berhasil',
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const seen = [];
         m.bus.subscribe('TIME_ADVANCED', ev => seen.push(ev.id));
         m.dispatch(manualEvent(m, { worldId: 'dunia-lain' })); // gagal
@@ -86,7 +86,7 @@ export function getTransactionIntegrityTests() {
     {
       name: 'nested transaction ditolak eksplisit; transaksi luar tetap commit bersih',
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         let inner = null;
         const outer = m.dispatchNew({ type: 'OUTER' }, () => {
           inner = m.dispatchNew({ type: 'INNER' });
@@ -101,7 +101,7 @@ export function getTransactionIntegrityTests() {
     {
       name: 'RNG pulih setelah transaksi gagal (stream berikutnya tidak bergeser)',
       run() {
-        const m = new WorldManager({ seed: 99 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 99 });
         m.rng.nextFloat(); m.rng.nextFloat();
         const res = m.dispatchNew({ type: 'DRAW_FAIL' }, () => {
           m.rng.nextFloat(); m.rng.nextFloat(); m.rng.nextFloat();
@@ -117,7 +117,7 @@ export function getTransactionIntegrityTests() {
     {
       name: 'RNG tetap maju setelah transaksi berhasil',
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const res = m.dispatchNew({ type: 'DRAW_OK' }, () => { m.rng.nextFloat(); });
         assert(res.ok);
         const actualNext = m.rng.nextFloat();
@@ -130,7 +130,7 @@ export function getTransactionIntegrityTests() {
     {
       name: 'error subscriber TIDAK me-rollback transaksi yang sudah committed',
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         m.bus.subscribe('TIME_ADVANCED', () => { throw new Error('subscriber boom'); });
         const res = m.advanceMinutes(30);
         assert(res.ok, 'commit harus sukses meski subscriber gagal');
@@ -143,7 +143,7 @@ export function getTransactionIntegrityTests() {
     {
       name: 'transaksi berikutnya tetap berjalan setelah transaksi gagal',
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const failed = m.dispatchNew({ type: 'FAIL' }, () => { throw new Error('gagal pertama'); });
         assert(!failed.ok);
         const ok = m.advanceMinutes(15);
@@ -155,7 +155,7 @@ export function getTransactionIntegrityTests() {
     {
       name: 'idempotensi: event ID yang sama ditolak, tidak diterapkan dua kali',
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const ev = manualEvent(m);
         const first = m.dispatch(ev);
         assert(first.ok);

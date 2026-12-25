@@ -6,7 +6,9 @@
 // mendaftar event pembuatan stack (dicatat untuk audit).
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { hashString53 } from '../shared/utilities/hash.js';
-import { isJsonSafeValue } from '../perception/observation.js';
+import { isJsonSafeValue } from '../perception/public-api.js';
+import { dispatchSystemCommand } from '../core/transaction-context.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const ITEM_DEFINITION_FIELDS = Object.freeze([
   'itemId', 'weightUnits', 'volumeUnits', 'stackable', 'durabilityPolicy', 'tags',
@@ -227,24 +229,34 @@ export function createInventoryStack(manager, input, options = {}) {
   };
   const check = validateInventoryStack(stack);
   if (!check.valid) throw codedError('INVENTORY_INVALID', check.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
-  const state = manager.getState();
+  // Koreksi Tahap G: precondition via readView; tulis via command resmi.
+  const { view, revision } = createManagerReadView(manager, 'economy-engine');
+  const state = { inventoryStacks: view.read('economy.inventory').inventoryStacks };
   if (getInventoryStack(state, stack.inventoryId)) {
     throw codedError('INVENTORY_DUPLICATE', 'stack sudah ada: ' + stack.inventoryId);
   }
-  const result = manager.dispatchNew({
-    type: 'INVENTORY_STACK_CREATED', targetIds: [], causeType: 'SYSTEM',
-    payload: { stack },
-    effects: [{ system: 'economy-engine', description: 'Stack ' + stack.itemId + ' dibuat untuk ' + stack.ownerRef }],
-  }, draft => { inventoryStackCreatedReducer(draft, { payload: { stack } }); });
+  const result = dispatchSystemCommand(manager, {
+    systemId: 'economy-engine', reads: ['economy.inventory'], expectedRevision: revision,
+    event: {
+      type: 'INVENTORY_STACK_CREATED', targetIds: [], causeType: 'SYSTEM',
+      payload: { stack },
+      effects: [{ system: 'economy-engine', description: 'Stack ' + stack.itemId + ' dibuat untuk ' + stack.ownerRef }],
+    },
+    mutator: draft => { inventoryStackCreatedReducer(draft, { payload: { stack } }); },
+  });
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, stack, events: [result.event] };
 }
 
-function dispatchInventory(manager, type, payload, description) {
-  return manager.dispatchNew({
-    type, targetIds: [], causeType: 'SYSTEM', payload,
-    effects: [{ system: 'economy-engine', description }],
-  }, draft => { applyStackAndReservation(draft, payload); });
+function dispatchInventory(manager, type, payload, description, revision, reads) {
+  return dispatchSystemCommand(manager, {
+    systemId: 'economy-engine', reads, expectedRevision: revision,
+    event: {
+      type, targetIds: [], causeType: 'SYSTEM', payload,
+      effects: [{ system: 'economy-engine', description }],
+    },
+    mutator: draft => { applyStackAndReservation(draft, payload); },
+  });
 }
 
 /**
@@ -261,7 +273,14 @@ export function reserveInventory(manager, input, options = {}) {
   if (!Number.isSafeInteger(input.quantityMilli) || input.quantityMilli < 1) {
     throw new RangeError(fn + ': quantityMilli wajib integer >= 1');
   }
-  const state = manager.getState();
+  // Koreksi Tahap G: precondition via readView domain inventory + waktu.
+  const { view, revision } = createManagerReadView(manager, 'economy-engine');
+  const inv = view.read('economy.inventory');
+  const state = {
+    inventoryStacks: inv.inventoryStacks,
+    inventoryReservations: inv.inventoryReservations,
+    currentTime: view.read('world.time').currentTime,
+  };
   const stack = getInventoryStack(state, input.inventoryId);
   if (!stack) return { ok: false, reason: 'STACK_NOT_FOUND', events: [] };
   const reservationId = createInventoryReservationId(input.commandId, input.inventoryId);
@@ -285,7 +304,8 @@ export function reserveInventory(manager, input, options = {}) {
   const stackAfter = { ...canonicalClone(stack), reservedMilli: stack.reservedMilli + input.quantityMilli };
   const payload = { reservation, stack: stackAfter };
   const result = dispatchInventory(manager, 'INVENTORY_RESERVED', payload,
-    'Reservasi ' + input.quantityMilli + 'm ' + stack.itemId + ' (' + input.commandId + ')');
+    'Reservasi ' + input.quantityMilli + 'm ' + stack.itemId + ' (' + input.commandId + ')',
+    revision, ['economy.inventory', 'world.time']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, reservation, stack: stackAfter, events: [result.event] };
 }
@@ -303,7 +323,9 @@ function ownedReservationOrFail(state, reservationId, commandId) {
 export function releaseInventoryReservation(manager, reservationId, options = {}) {
   const fn = 'releaseInventoryReservation';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'economy-engine');
+  const inv = view.read('economy.inventory');
+  const state = { inventoryStacks: inv.inventoryStacks, inventoryReservations: inv.inventoryReservations };
   const { reservation, failure } = ownedReservationOrFail(state, reservationId, options.commandId);
   if (failure) return failure;
   const stack = getInventoryStack(state, reservation.inventoryId);
@@ -314,7 +336,7 @@ export function releaseInventoryReservation(manager, reservationId, options = {}
   const stackAfter = { ...canonicalClone(stack), reservedMilli: stack.reservedMilli - reservation.quantityMilli };
   const payload = { reservation: after, stack: stackAfter };
   const result = dispatchInventory(manager, 'INVENTORY_RELEASED', payload,
-    'Reservasi ' + reservation.commandId + ' dilepas');
+    'Reservasi ' + reservation.commandId + ' dilepas', revision, ['economy.inventory']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, changed: true, reservation: after, stack: stackAfter, events: [result.event] };
 }
@@ -323,7 +345,9 @@ export function releaseInventoryReservation(manager, reservationId, options = {}
 export function consumeReserved(manager, reservationId, options = {}) {
   const fn = 'consumeReserved';
   assertManager(manager, fn);
-  const state = manager.getState();
+  const { view, revision } = createManagerReadView(manager, 'economy-engine');
+  const inv = view.read('economy.inventory');
+  const state = { inventoryStacks: inv.inventoryStacks, inventoryReservations: inv.inventoryReservations };
   const { reservation, failure } = ownedReservationOrFail(state, reservationId, options.commandId);
   if (failure) return failure;
   if (reservation.status === 'consumed') {
@@ -341,14 +365,18 @@ export function consumeReserved(manager, reservationId, options = {}) {
   };
   const payload = { reservation: after, stack: stackAfter };
   const result = dispatchInventory(manager, 'INVENTORY_CONSUMED', payload,
-    'Reservasi ' + reservation.commandId + ' dikonsumsi');
+    'Reservasi ' + reservation.commandId + ' dikonsumsi', revision, ['economy.inventory']);
   if (!result.ok) return { ok: false, reason: 'DISPATCH_FAILED', result, events: [] };
   return { ok: true, reservation: after, stack: stackAfter, events: [result.event] };
 }
 
 /** sweepInventoryReservations(manager): reservasi aktif kedaluwarsa → expired (reserve dilepas). */
 export function sweepInventoryReservations(manager) {
-  const state = manager.getState();
+  const { view } = createManagerReadView(manager, 'economy-engine');
+  const state = {
+    inventoryReservations: view.read('economy.inventory').inventoryReservations,
+    currentTime: view.read('world.time').currentTime,
+  };
   const tick = state.currentTime.tick;
   const due = (Array.isArray(state.inventoryReservations) ? state.inventoryReservations : [])
     .filter(r => r && r.status === 'active' && r.expiresTick <= tick)

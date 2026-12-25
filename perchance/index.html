@@ -32,6 +32,7 @@
   ul.tests .detail { opacity: .8; font-size: .82rem; }
   code.hash { font-family: ui-monospace, monospace; font-size: .85em; }
   .foot { font-size: .85rem; opacity: .75; }
+  .pixel-canvas { border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 8px; image-rendering: pixelated; max-width: 100%; height: auto; background: #33475b; }
 </style>
 
 <div class="wrap">
@@ -57,6 +58,27 @@
       <div><dt>Penyimpanan</dt><dd id="storageStatEl">&mdash;</dd></div>
     </dl>
     <p class="status" id="statusEl" role="status">Memuat engine M2.2&hellip;</p>
+  </section>
+
+  <section class="panel" id="pixelPanel">
+    <h2>Top-down 2D Pixel RPG &mdash; aplikasi utama (Blueprint v1.4 B12, koreksi Tahap E)</h2>
+    <p class="note">Jalur aplikasi utama: keyboard &rarr; Pixel2D Input Adapter &rarr; PlayerIntent (PlayerEngine)
+      &rarr; executor validasi spasial &rarr; committed World State &rarr; World Read Model &rarr; Pixel2D Renderer (canvas).
+      Waktu dunia hanya maju lewat SessionDriver/WorldRuntime &mdash; tidak ada jalur UI utama yang memanggil
+      <code>advanceLifeSimulation()</code> manual. Panel-panel diagnostik legacy di bawah dipertahankan hanya sebagai
+      alat pemeriksaan, bukan aplikasi utama. Refresh halaman tidak menambah waktu dunia: sesi baru selalu STOPPED
+      tanpa offline catch-up.</p>
+    <div class="row">
+      <button type="button" id="pixelBootstrapBtn">Siapkan Dunia Pixel2D</button>
+      <button type="button" id="pixelPlayBtn">Play</button>
+      <button type="button" id="pixelPauseBtn">Pause</button>
+      <button type="button" id="pixelResumeBtn">Resume</button>
+      <button type="button" id="pixelSleepBtn">Sleep 480</button>
+    </div>
+    <canvas id="pixelCanvasEl" class="pixel-canvas" width="512" height="384"></canvas>
+    <p class="status" id="pixelStatusEl" role="status">Belum disiapkan &mdash; klik &ldquo;Siapkan Dunia Pixel2D&rdquo;.</p>
+    <p class="note">Gerakan: WASD atau tombol panah. Spasi: pause. Intent yang ditolak (tile terhalang/terisi/di luar batas)
+      tidak mengubah posisi &mdash; alasan penolakan ditampilkan di atas.</p>
   </section>
 
   <section class="panel">
@@ -144,9 +166,9 @@
       <button type="button" id="copyScenarioBtn">Salin JSON Skenario</button>
     </div>
     <p class="note">Untuk pembaca web / AI teks yang tidak bisa menjalankan JavaScript di iframe:
-      laporan publik <a href="https://user.uploads.dev/file/51dc6a8e5446c7a4acfb0c35499446c6.json" target="_blank" rel="noopener">m0-test-report.json</a>,
-      bundle sandbox <a href="https://user.uploads.dev/file/d3edbb994276fe2b21cdc61cabceb188.js" target="_blank" rel="noopener">m0-test-bundle.js</a>,
-      atau salinan teksnya <a href="https://user.uploads.dev/file/40f70f9859ce06d1525da28496d30d0a.txt" target="_blank" rel="noopener">m0-test-bundle.txt</a>
+      laporan publik <a href="https://user.uploads.dev/file/bb74966fc872d9ec35a063f41588d740.json" target="_blank" rel="noopener">m0-test-report.json</a>,
+      bundle sandbox <a href="https://user.uploads.dev/file/11db2648566a29ed462e942477a264d7.js" target="_blank" rel="noopener">m0-test-bundle.js</a>,
+      atau salinan teksnya <a href="https://user.uploads.dev/file/65de7b3b79323fd92c9a27cec396f0ce.txt" target="_blank" rel="noopener">m0-test-bundle.txt</a>
       — semuanya bisa diambil langsung dari URL tersebut (M2.3.1).</p>
     <pre class="json" id="m0TestJsonEl">&mdash;</pre>
   </section>
@@ -181,6 +203,21 @@ import {
   TEST_SUITE_VERSION,
   generatePopulation,
   advanceLifeSimulation,
+  createWorldRuntime,
+  createLegacyLifeSimulationHandler,
+  createSessionDriver,
+  createPixel2DInputAdapter,
+  createStepMoveExecutor,
+  buildFrame,
+  drawFrame,
+  createWorldReadModelStore,
+  describeTimeControls,
+  createTimeControls,
+  submitPlayerIntent,
+  createMap,
+  updateTile,
+  findMap,
+  placeEntity,
 } from './src/living-world/index.js';
 
 const $ = id => document.getElementById(id);
@@ -266,6 +303,191 @@ function createWorldFromInputs(announce = true) {
 
 async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
+// --- Aplikasi utama Pixel2D (koreksi Tahap E, Blueprint §89.3/§7.4-7.5) ---
+// Bootstrap resmi: peta demo + populasi deterministik + penempatan spasial
+// tervalidasi, lalu WorldRuntime (handler legacy cadence) + SessionDriver
+// (host clock adapter) + WorldReadModelStore + Pixel2D renderer di canvas.
+// Renderer hanya membaca read model committed; input hanya menjadi
+// PlayerIntent yang divalidasi PlayerEngine + executor spasial.
+const PIXEL_MAP_ID = 'demo-village';
+const PIXEL_W = 16;
+const PIXEL_H = 12;
+let pixelApp = null;
+
+function pixelSetStatus(message, isError = false) {
+  const el = $('pixelStatusEl');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle('err', isError);
+}
+
+function pixelBootstrap() {
+  if (!manager) throw new Error('belum ada dunia — buat dunia dulu');
+  if (pixelApp && pixelApp.rafId) cancelAnimationFrame(pixelApp.rafId);
+  let state = manager.getState();
+  if (!findMap(state, PIXEL_MAP_ID)) {
+    const created = createMap(manager, {
+      id: PIXEL_MAP_ID, regionId: 'demo-region', width: PIXEL_W, height: PIXEL_H,
+      tileSizeMm: 1000, policyVersion: '1',
+      fill: { terrainId: 'grass', passable: true, movementCostMilli: 1000, occupancyMode: 'exclusive', capacity: 1, flags: [] },
+    });
+    if (!created.ok) throw new Error('createMap gagal: ' + (created.result?.errors || []).join('; '));
+    const wall = updateTile(manager, PIXEL_MAP_ID, {
+      x: 8, y: 5, terrainId: 'wall', passable: false, movementCostMilli: 1000,
+      occupancyMode: 'exclusive', capacity: 1, flags: [],
+    });
+    if (!wall.ok) throw new Error('updateTile gagal: ' + (wall.result?.errors || []).join('; '));
+  }
+  state = manager.getState();
+  if (state.characters.length === 0) {
+    const gen = generatePopulation(manager, 4);
+    if (!gen.ok) throw new Error('generatePopulation gagal: ' + (gen.errors || []).join('; '));
+    state = manager.getState();
+  }
+  const playerId = state.characters[0].identity.id;
+  const spots = [[1, 1], [3, 2], [12, 3], [6, 9], [14, 10]];
+  state.characters.slice(0, spots.length).forEach((c, i) => {
+    placeEntity(manager, c.identity.id, PIXEL_MAP_ID, spots[i][0], spots[i][1]);
+  });
+  const runtime = createWorldRuntime({ manager, handlers: [createLegacyLifeSimulationHandler()] });
+  const session = createSessionDriver({
+    runtime,
+    hostClock: { nowMs: () => Math.trunc(performance.now()) },
+    maxFrameDeltaMs: 60000,
+  });
+  const controls = createTimeControls({ sessionDriver: session });
+  const readStore = createWorldReadModelStore(manager, { engineVersion: ENGINE_VERSION });
+  const input = createPixel2DInputAdapter({ playerId });
+  pixelApp = {
+    managerRef: manager, runtime, session, controls, readStore, input,
+    playerId, lastDir: 'south', rafId: 0, lastRevision: -1,
+  };
+  pixelSetStatus('Dunia Pixel2D siap. Pemain: ' + playerId + ' — klik Play, lalu WASD/panah untuk bergerak.');
+  renderPixel(true);
+  render();
+  pixelApp.rafId = requestAnimationFrame(pixelLoop);
+}
+
+function renderPixel(force = false) {
+  if (!pixelApp || pixelApp.managerRef !== manager) return;
+  const model = pixelApp.readStore.update();
+  if (!force && model.revision === pixelApp.lastRevision) return;
+  pixelApp.lastRevision = model.revision;
+  // Sinkronkan tombol waktu dari deskriptor SessionDriver (bukan clock manager).
+  const buttons = describeTimeControls({ sessionStatus: pixelApp.session.getStatus().status });
+  const btnById = { play: 'pixelPlayBtn', pause: 'pixelPauseBtn', resume: 'pixelResumeBtn', sleep: 'pixelSleepBtn' };
+  for (const b of buttons) {
+    const el = $(btnById[b.id]);
+    if (el) el.disabled = !b.enabled;
+  }
+  const canvas = $('pixelCanvasEl');
+  const ctx = canvas?.getContext('2d');
+  if (!ctx) return;
+  const frame = buildFrame(model, {
+    camera: { x: 0, y: 0 },
+    viewport: { widthTiles: PIXEL_W, heightTiles: PIXEL_H },
+    mapId: PIXEL_MAP_ID,
+    entityVisuals: { [pixelApp.playerId]: { state: 'active', direction: pixelApp.lastDir } },
+  });
+  drawFrame(ctx, frame, { tileSize: 32 });
+  // Tile impassable dari data peta pada read model committed (presentasi saja).
+  const map = (model.maps || []).find(m => m.id === PIXEL_MAP_ID);
+  if (map) {
+    ctx.fillStyle = '#7a2d1d';
+    for (const t of map.tiles) if (!t.passable) ctx.fillRect(t.x * 32, t.y * 32, 32, 32);
+  }
+  const ps = frame.sprites.find(s => s.entityId === pixelApp.playerId);
+  if (ps && ps.visible) {
+    ctx.fillStyle = '#ffd700';
+    ctx.fillRect(ps.screenX * 32 + 9, ps.screenY * 32 + 9, 14, 14);
+  }
+  render();
+}
+
+function pixelLoop() {
+  if (!pixelApp) return;
+  if (pixelApp.managerRef !== manager) {
+    cancelAnimationFrame(pixelApp.rafId);
+    pixelApp = null;
+    pixelSetStatus('Dunia telah diganti — klik “Siapkan Dunia Pixel2D” lagi.', true);
+    return;
+  }
+  try {
+    const frame = pixelApp.session.onFrame();
+    if (frame && frame.ok === false && frame.pendingWorldMinutes > 0) {
+      pixelSetStatus('Runtime belum commit penuh — ' + frame.pendingWorldMinutes + ' menit pending di SessionDriver (dicoba ulang otomatis; tidak hilang, tidak ganda).', true);
+    }
+  } catch (err) {
+    pixelSetStatus('Error runtime: ' + err.message, true);
+  }
+  renderPixel(false);
+  pixelApp.rafId = requestAnimationFrame(pixelLoop);
+}
+
+// Executor gerakan resmi engine (koreksi Tahap E): SATU langkah
+// lewat B8 Movement (startMovement+advanceMovement) — placeEntity
+// bukan relokasi sehingga tidak dapat dipakai berpindah. Kegagalan
+// executor berarti posisi TIDAK berubah.
+const pixelMoveExecutor = createStepMoveExecutor();
+
+function pixelHandleIntent(intent) {
+  if (!intent || !pixelApp || pixelApp.managerRef !== manager) return;
+  const store = pixelApp.readStore;
+  store.setPending(intent.intentId, intent.intentType);
+  try {
+    if (intent.intentType === 'sleep') {
+      // Sleep resmi lewat SessionDriver (PLAYER_ACTIVITY), BUKAN jalur
+      // advanceMinutes legacy pada executor bawaan player-engine.
+      const minutes = intent.parameters?.minutes ?? 480;
+      const res = pixelApp.controls.pressSleep(minutes, { activityId: 'pixel2d-sleep', idempotencyKey: 'pixel-sleep-' + intent.inputSeq });
+      pixelSetStatus(res.ok ? ('Tidur ' + minutes + ' menit lewat SessionDriver (tick ' + manager.getState().currentTime.tick + ').') : ('Gagal tidur: ' + JSON.stringify(res.error || res)), !res.ok);
+      return;
+    }
+    const submitted = submitPlayerIntent(manager, intent, { executor: pixelMoveExecutor });
+    if (intent.intentType === 'pause' && submitted.ok) {
+      const r = pixelApp.controls.pressPause();
+      pixelSetStatus(r.ok ? 'Dieda (PAUSED) — simulasi berhenti; waktu tidak bertambah.' : 'Pause gagal: ' + JSON.stringify(r), !r.ok);
+    } else if (intent.intentType === 'resume' && submitted.ok) {
+      const r = pixelApp.controls.pressResume();
+      pixelSetStatus(r.ok ? 'Dilanjutkan (ACTIVE).' : 'Resume gagal: ' + JSON.stringify(r), !r.ok);
+    } else if (intent.intentType === 'move-to') {
+      if (submitted.ok) pixelApp.lastDir = intent.parameters?.direction ?? pixelApp.lastDir;
+      pixelSetStatus(
+        submitted.ok
+          ? ('Bergerak ke ' + JSON.stringify(submitted.executorResult?.detail?.to ?? '') + '.')
+          : ('Intent ditolak: ' + (submitted.reasonCode || submitted.reason || 'gagal') + ' — posisi tidak berubah.'),
+        !submitted.ok,
+      );
+    } else {
+      pixelSetStatus(
+        submitted.ok ? ('Intent ' + intent.intentType + ' diterima.') : ('Intent ditolak: ' + (submitted.reasonCode || submitted.reason || 'gagal')),
+        !submitted.ok,
+      );
+    }
+  } catch (err) {
+    pixelSetStatus('Error intent: ' + err.message, true);
+  } finally {
+    store.clearPending(intent.intentId);
+    renderPixel(true);
+  }
+}
+
+document.addEventListener('keydown', ev => {
+  if (!pixelApp || pixelApp.managerRef !== manager) return;
+  const tag = (ev.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  let intent = null;
+  try {
+    intent = pixelApp.input.handleKey(ev, { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick });
+  } catch (err) {
+    pixelSetStatus('Error input: ' + err.message, true);
+    return;
+  }
+  if (!intent) return;
+  ev.preventDefault();
+  pixelHandleIntent(intent);
+});
+
 async function initStorage() {
   for (let i = 0; i < 24; i++) {
     const folder = globalThis.root?.kv?.livingWorldM0;
@@ -315,6 +537,29 @@ $('simulate30DaysBtn').addEventListener('click', () => {
     setStatus('Simulasi 30 hari selesai: ' + result.activeCount + '/' + result.characterCount +
       ' NPC aktif, ' + result.actionCount + ' tindakan tercatat, tick ' + result.tick + ', hash ' + result.worldHash + '.');
   } catch (err) { setStatus('Simulasi NPC gagal: ' + err.message, true); }
+});
+
+$('pixelBootstrapBtn')?.addEventListener('click', () => {
+  try { pixelBootstrap(); }
+  catch (err) { pixelSetStatus('Bootstrap Pixel2D gagal: ' + err.message, true); }
+});
+$('pixelPlayBtn')?.addEventListener('click', () => {
+  if (!pixelApp) return;
+  const r = pixelApp.controls.pressPlay();
+  pixelSetStatus(r.ok ? 'Sesi ACTIVE — waktu dunia berjalan lewat SessionDriver.' : 'Play gagal: ' + JSON.stringify(r), !r.ok);
+  renderPixel(true);
+});
+$('pixelPauseBtn')?.addEventListener('click', () => {
+  if (!pixelApp) return;
+  pixelHandleIntent(pixelApp.input.handleButton('pause', { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick }));
+});
+$('pixelResumeBtn')?.addEventListener('click', () => {
+  if (!pixelApp) return;
+  pixelHandleIntent(pixelApp.input.handleButton('resume', { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick }));
+});
+$('pixelSleepBtn')?.addEventListener('click', () => {
+  if (!pixelApp) return;
+  pixelHandleIntent(pixelApp.input.handleButton('sleep', { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick, parameters: { minutes: 480 } }));
 });
 
 $('createWorldBtn').addEventListener('click', () => {
@@ -483,6 +728,21 @@ window.LivingWorldM0 = {
   getEmotions() { return manager ? manager.getEmotions() : []; },
   advanceMinutes(minutes) { const r = manager.advanceMinutes(minutes); render(); return r; },
   hash() { return manager ? manager.hash() : null; },
+  // Koreksi Tahap E: akses integrasi Pixel2D untuk pengujian browser oleh AI.
+  pixel: {
+    bootstrap() {
+      pixelBootstrap();
+      return { playerId: pixelApp.playerId, tick: manager.getState().currentTime.tick };
+    },
+    getApp() { return pixelApp; },
+    renderNow() { renderPixel(true); },
+    handleKey(ev) {
+      if (!pixelApp) return null;
+      const intent = pixelApp.input.handleKey(ev, { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick });
+      if (intent) pixelHandleIntent(intent);
+      return intent;
+    },
+  },
 };
 
 const readyPromise = init().catch(err => {

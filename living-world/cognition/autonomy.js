@@ -9,6 +9,7 @@ import { canonicalClone } from '../shared/utilities/stable-stringify.js';
 import { sweepGoalDeadlines, upsertGoals } from './goal.js';
 import { evaluateActionCandidates, recordDecisions } from './decision.js';
 import { createPlan } from './planner.js';
+import { createManagerReadView } from '../core/system-read-view.js';
 
 export const COGNITION_COOLDOWN_TICKS = 15;
 
@@ -22,6 +23,23 @@ function assertManager(manager, fn) {
   if (!manager || typeof manager.getState !== 'function' || typeof manager.dispatchNew !== 'function') {
     throw new TypeError(fn + ': manager wajib WorldManager (dengan getState/dispatchNew)');
   }
+}
+// Koreksi Tahap G: siklus membaca lewat SystemReadView cognition-engine
+// (partial state untuk evaluasi kandidat & hook pemanggil).
+function cognitionState(manager) {
+  const { view } = createManagerReadView(manager, 'cognition-engine');
+  const state = {};
+  state.goals = view.read('cognition.goals');
+  Object.assign(state, view.read('cognition.plans'));
+  state.decisionRecords = view.read('cognition.decisions');
+  state.characters = view.read('character.identity');
+  const needs = view.read('character.needs');
+  state.lifeStates = needs.lifeStates;
+  state.lifeStatesV2 = needs.lifeStatesV2;
+  state.motivations = view.read('psychology.motivation');
+  Object.assign(state, view.read('knowledge.beliefs'));
+  state.currentTime = view.read('world.time').currentTime;
+  return state;
 }
 
 /** Tick DecisionRecord terakhir pemilik (null bila belum pernah). */
@@ -53,7 +71,7 @@ export function runCognitionCycle(manager, ownerId, options = {}) {
   if (!isNonEmptyString(ownerId)) throw new TypeError(fn + ': ownerId wajib string tidak kosong');
   const sweep = sweepGoalDeadlines(manager);
   if (!sweep.ok) return { ok: false, ownerId, stage: 'sweepGoalDeadlines', sweep, events: sweep.events ?? [] };
-  const stateAfterSweep = manager.getState();
+  const stateAfterSweep = cognitionState(manager);
   const tick = options.tick ?? stateAfterSweep.currentTime.tick;
   if (!Number.isSafeInteger(tick) || tick < 0) throw new RangeError(fn + ': tick wajib integer >= 0');
   const events = [...(sweep.events ?? [])];
@@ -86,7 +104,7 @@ export function runCognitionCycle(manager, ownerId, options = {}) {
     else if (candidate.decision === 'update') summary.goalsUpdated += 1;
   }
   events.push(...upserted.events.map(e => e.type ? e : e));
-  const stateNow = manager.getState();
+  const stateNow = cognitionState(manager);
   const activeGoalIds = (Array.isArray(stateNow.goals) ? stateNow.goals : [])
     .filter(g => g && g.ownerId === ownerId && g.status === 'active')
     .map(g => g.id)
@@ -103,7 +121,7 @@ export function runCognitionCycle(manager, ownerId, options = {}) {
   events.push(...recorded.events);
   const selected = evaluation.candidates.find(c => c.selected) ?? null;
   if (Array.isArray(options.plannerActions) && selected) {
-    const existing = (Array.isArray(manager.getState().plans) ? manager.getState().plans : [])
+    const existing = (Array.isArray(cognitionState(manager).plans) ? cognitionState(manager).plans : [])
       .some(p => p && p.goalId === selected.goalId
         && (p.status === 'proposed' || p.status === 'active' || p.status === 'blocked'));
     if (existing) {
