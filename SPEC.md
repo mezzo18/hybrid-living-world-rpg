@@ -1,6 +1,6 @@
 # SPEC — Hybrid Living World RPG (adaptasi Perchance)
 
-Acuan desain lengkap: `BLUEPRINT.md` (Blueprint v1.0 dari ChatGPT share).
+Acuan desain lengkap: `BLUEPRINT.md` (Blueprint v1.0 dari Pegi share).
 File ini mencatat pemetaan blueprint → implementasi di generator ini, dan scope tiap milestone.
 Jika SPEC dan BLUEPRINT bertentangan soal *perilaku/arsitektur*, BLUEPRINT menang.
 Jika soal *stack/runtime*, SPEC menang karena Perchance berjalan di iframe browser.
@@ -298,7 +298,7 @@ Status verifikasi terakhir pada commit e6dacc116f22ffbf380f62cf21268e94e7664630:
 - Source-native Node 22.24.0: 195/195 PASS, dua eksekusi identik.
 - Golden M0 tetap 32c31f71fe07a438, final tick 43650.
 - Bundle historis M1.0.2: 179/179 PASS, dua eksekusi identik.
-- Preview UI M1.1: runtime browser/Perchance terverifikasi setelah integrasi dari GitHub (commit 9781e2f) — panel NPC berfungsi (10 NPC, 30 hari, 7200 tindakan), suite 195/195 di browser & Worker, golden tetap. Dua perbaikan adaptasi Perchance: path impor UI dan pemetaan els npc*.
+- Preview UI M1.1: runtime browser/Perchance terverifikasi setelah integrasi dari GitHub (commit 9781e2f) — panel NPC berfungsi (10 NPC, 30 hari, 7200 tindakan), suite 195/195 di browser & Worker, golden tetap. Dua perbaikan adaptasi Sane: path impor UI dan pemetaan els npc*.
 - Workflow build bundle M1.1 otomatis dari source dan menguji hasil build; commit bundle terjadi hanya pada event push. (Workflow CI hanya di repo GitHub; bundle Perchance diregenerasi lokal saat integrasi.)
 
 ## M1.1.1 — Maintenance (UI, tanpa perubahan engine)
