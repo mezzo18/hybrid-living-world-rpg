@@ -19,15 +19,14 @@ pemeriksaan — GitHub bukan sumber runtime.
 Golden M0 tetap `32c31f71fe07a438` pada tick `43650`, integrasi A/B tetap
 `35ed6058a4c17d20`.
 
-Review fix integritas snapshot (saran audit Pegi sebelum penerimaan M2.3.0;
+Review fix integritas snapshot (diterima setelah audit Pegi pada 2026-12-25;
 versi tetap m2.3.0): `validateWorldState` kini mengikat setiap MemoryRecord ke
 event `MEMORY_STORED` penyimpanannya dua arah (id tepat `mem_<event.id>`,
 payload event sama persis dengan record, targetIds tepat `[ownerId]`,
 timestamp sama persis, eventId sumber tercatat sebelum event penyimpanan;
 setiap event penyimpanan wajib memiliki record yang sesuai). Snapshot yang
 record/event-nya diedit lalu `stateHash` dihitung ulang tetap ditolak
-(4 tes tamper baru di suite memory). **Penerimaan M2.3.0 menunggu audit ulang
-Pegi** — changelog penerimaan belum ditulis sebelum audit ulang tersebut.
+(4 tes tamper baru di suite memory). **M2.3.0 DITERIMA** setelah audit ulang Pegi; changelog penerimaan: `docs/changelog/M2.3.0-ACCEPTANCE.md`.
 
 ## Jalur Publik — web reader / AI teks (tanpa menjalankan JavaScript)
 
