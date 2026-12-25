@@ -168,3 +168,14 @@ Independent GitHub Actions run [51722253136](https://github.com/mezzo18/hybrid-l
 Acceptance details and code review: `docs/changelog/M2.2.3-ACCEPTANCE.md` on `docs/project-documentation`.
 
 **Next design task:** Memory Foundation. ChatGPT owns the design/specification and acceptance plan; Perchance implements only after receiving that approved design. Do not delegate milestone design decisions to Perchance.
+
+
+## 13. Next milestone design — M2.3.0 Memory Core Foundation (2026-12-25)
+
+**Status: designed by ChatGPT; not implemented.** M2.2.3 is accepted. The next roadmap item is Memory Foundation, grounded in Blueprint §8 and Fase 1 of the universal-engine roadmap. The complete implementation design is docs/specs/M2.3.0-MEMORY-CORE-FOUNDATION.md on docs/project-documentation.
+
+Core scope: append-only long-term MemoryRecord storage with provenance, world timestamp, confidence/importance/emotionalImpact metadata; a bounded Working Memory index (maximum 8 references per owner) pointing to owned long-term records; read APIs and explicit store/set commands; strict state validation, transaction events, deterministic replay, and old-snapshot compatibility. The optional WorldState collections memories and workingMemories must not be added to initial state, preserving M0 golden hash. Snapshot schema stays v1; missing collections remain absent and valid.
+
+Explicitly deferred: automatic event awareness/perception, memory formation from EventBus, retrieval ranking, consolidation, compression, forgetting/retention, beliefs, cognition, AI/LLM, and semantic vector search. Memory content is caller-supplied; engine does not invent what an NPC knows.
+
+ChatGPT owns this design and acceptance criteria. Perchance implements only after receiving this specification; it may raise technical objections with evidence but must not independently redesign or expand scope.
