@@ -91,7 +91,7 @@ Pengujian source langsung:
 
 Bundle M2.2.3 terbaru (`ai/m0-test-bundle.js`, 321 tes) dibangun dari source
 Perchance dengan esbuild dan terverifikasi di Worker dua run identik;
-salinan source untuk review ChatGPT dipublikasikan ke GitHub sebagai salinan
+salinan source untuk review Pegi dipublikasikan ke GitHub sebagai salinan
 pemeriksaan (bukan sumber runtime).
 
 
@@ -103,7 +103,7 @@ pemeriksaan (bukan sumber runtime).
    snapshot harus bisa di-restore persis (hash sama).
 3. Naik milestone sesuai urutan SPEC (M1 Character → M2 Psychology/Memory → …).
    Tambah tes di `living-world/tests/` untuk setiap sistem baru, lalu jalankan tes.
-4. `BLUEPRINT.md` adalah acuan eksternal (ChatGPT share) — jangan diedit isinya;
+4. `BLUEPRINT.md` adalah acuan eksternal (Pegi share) — jangan diedit isinya;
    perubahan keputusan catat di SPEC.md.
 
 ## Cara verifikasi cepat
