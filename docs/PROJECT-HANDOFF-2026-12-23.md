@@ -179,3 +179,25 @@ Core scope: append-only long-term MemoryRecord storage with provenance, world ti
 Explicitly deferred: automatic event awareness/perception, memory formation from EventBus, retrieval ranking, consolidation, compression, forgetting/retention, beliefs, cognition, AI/LLM, and semantic vector search. Memory content is caller-supplied; engine does not invent what an NPC knows.
 
 Pegi owns this design and acceptance criteria. Sane implements only after receiving this specification; it may raise technical objections with evidence but must not independently redesign or expand scope.
+
+
+---
+
+## 14. Current handoff update — M2.3.0 accepted (2026-12-25)
+
+This addendum supersedes earlier “next task” statements in this dated handoff where they conflict with the current repository state. Earlier sections remain as historical context and were accurate at their stated point in time.
+
+**Latest accepted milestone:** M2.3.0 Memory Core Foundation.
+
+- Engine version: `m2.3.0`; test suite: `M2.3.0`; snapshot schema remains version 1.
+- Implementation: [`7285283`](https://github.com/mezzo18/hybrid-living-world-rpg/commit/7285283a9404891f992524b2e52ab321e3340518).
+- Snapshot integrity review-fix: [`fbf56b8`](https://github.com/mezzo18/hybrid-living-world-rpg/commit/fbf56b8a890726245c148fa038af9a7a6289583b).
+- Final generated bundle: [`b4c27ba`](https://github.com/mezzo18/hybrid-living-world-rpg/commit/b4c27bad5cb72eafe760faaa4b8dac4c43a3605e).
+- GitHub Actions: 3/3 jobs passed; source, published bundle, and generated bundle each ran 368/368 tests twice identically under Node.js 22.24.0. Golden M0 remains `32c31f71fe07a438`, final tick 43650.
+- Memory snapshot validation binds MemoryRecord and MEMORY_STORED events bidirectionally. See `docs/changelog/M2.3.0-ACCEPTANCE.md`.
+
+**Scope boundary:** Memory Core Foundation does not implement automatic perception or memory formation, retrieval/ranking, consolidation, compression, forgetting/retention, beliefs, cognition, memory-driven action selection, or AI-generated memory.
+
+**Next step:** Pegi must audit the current implementation and roadmap dependencies, then prepare the next smallest dependency-valid design/specification with Definition of Done and tests. Sane must not begin a new milestone until mezzo18 approves that design. The next milestone number and scope are intentionally not assigned by this handoff addendum.
+
+GitHub remains the audit/documentation mirror; Perchance remains the implementation/runtime environment. Pegi maintains documentation on `docs/project-documentation`; Sane does not fetch or execute runtime code from GitHub.
