@@ -163,7 +163,7 @@ This is the next implementation task. Pegi owns this design and its acceptance c
 
 The new `replayEventsWithEmotionMigration()` API preserves raw replay and applies the existing emotion baseline migration only for pre-emotion initial snapshots. The original `replayEvents()` function body was compared between the M2.2.2 and M2.2.3 commits and is byte-identical (4,620 characters). M2.2.3 adds 17 tests, bringing the suite to 321.
 
-Independent GitHub Actions run [51722253136](https://github.com/mezzo18/hybrid-living-world-rpg/actions/runs/51722253136) completed all three jobs successfully on Node.js 22.24.0: source suite 321/321, published bundle 321/321, generated bundle 321/321; each relevant two-run check was deterministic and golden matched `32c31f71fe07a438`, final tick 43650. This resolves the earlier Perchance-session Node NOT RUN limitation.
+Independent GitHub Actions run [51722253136](https://github.com/mezzo18/hybrid-living-world-rpg/actions/runs/51722253136) completed all three jobs successfully on Node.js 22.24.0: source suite 321/321, published bundle 321/321, generated bundle 321/321; each relevant two-run check was deterministic and golden matched `32c31f71fe07a438`, final tick 43650. This resolves the earlier Sane-session Node NOT RUN limitation.
 
 Acceptance details and code review: `docs/changelog/M2.2.3-ACCEPTANCE.md` on `docs/project-documentation`.
 
