@@ -20,7 +20,7 @@ Berdasarkan `README.md`, `SPEC.md`, dan `AI-TEST.md` pada branch `main` yang dip
 
 - README menandai **M2.2.1 — Emotion Data Foundation + review fix klasifikasi versi** selesai.
 - Source dan bundle pada commit implementasi `7ce94d2f9e793d7f8469606244e19dbc74c3ecd2` diverifikasi GitHub Actions: 277/277 lulus pada source, published bundle, dan generated bundle; setiap suite dijalankan dua kali dengan hasil identik.
-- Node.js 22.24.0 benar-benar digunakan oleh GitHub Actions. Ini membuktikan eksekusi Node di CI, bukan eksekusi lokal ChatGPT atau Perchance.
+- Node.js 22.24.0 benar-benar digunakan oleh GitHub Actions. Ini membuktikan eksekusi Node di CI, bukan eksekusi lokal Pegi atau Perchance.
 - Golden M0 `32c31f71fe07a438` tetap cocok; integration A/B `35ed6058a4c17d20` dilaporkan tidak berubah.
 - Review fix menggunakan parsing numerik versi snapshot; `m2.10.0` dan `m2.20.0` tidak lagi salah diklasifikasikan sebagai pra-emotion. `validateSnapshot` menolak format malformed sebelum migrasi.
 - Engine version tetap `m2.2.0`; nomor milestone dan engine version tidak selalu identik.
@@ -33,23 +33,23 @@ Status ini berdasarkan source/diff dan log CI yang diaudit; hasil browser/Worker
 ## 3. Aturan kerja dan batas tanggung jawab
 
 ### Implementasi
-- Prechance mengerjakan kode runtime, UI, dan pengujian di lingkungan Perchance.
+- Sane mengerjakan kode runtime, UI, dan pengujian di lingkungan Perchance.
 - User mengirimkan laporan/perubahan implementasi dan memublikasikannya ke GitHub.
-- ChatGPT tidak boleh menyuruh Prechance mengambil kode dari GitHub sebagai sumber runtime kecuali user secara eksplisit mengubah alur ini.
-- GitHub adalah salinan audit/review untuk ChatGPT, bukan sumber eksekusi Perchance.
+- Pegi tidak boleh menyuruh Sane mengambil kode dari GitHub sebagai sumber runtime kecuali user secara eksplisit mengubah alur ini.
+- GitHub adalah salinan audit/review untuk Pegi, bukan sumber eksekusi Perchance.
 
 ### Audit dan dokumentasi
-- ChatGPT memeriksa perubahan GitHub setelah user menyatakan perubahan sudah dipush.
-- ChatGPT membedakan pemeriksaan source code dari eksekusi tes yang benar-benar dijalankan.
-- ChatGPT bertanggung jawab memperbarui dokumentasi proyek setelah satu bagian/milestone selesai, dengan bukti yang tersedia.
-- Update dokumentasi harus dipisahkan dari branch kerja implementasi agar tidak tertimpa oleh push Prechance.
+- Pegi memeriksa perubahan GitHub setelah user menyatakan perubahan sudah dipush.
+- Pegi membedakan pemeriksaan source code dari eksekusi tes yang benar-benar dijalankan.
+- Pegi bertanggung jawab memperbarui dokumentasi proyek setelah satu bagian/milestone selesai, dengan bukti yang tersedia.
+- Update dokumentasi harus dipisahkan dari branch kerja implementasi agar tidak tertimpa oleh push Sane.
 
 ## 4. Strategi pemisahan dokumentasi Git
 
-- Perubahan dokumentasi ChatGPT dibuat di branch khusus: `docs/project-documentation`.
+- Perubahan dokumentasi Pegi dibuat di branch khusus: `docs/project-documentation`.
 - Jangan menggabungkan dokumentasi ke branch implementasi secara otomatis.
 - Gunakan file baru dengan path unik untuk catatan arsitektur, keputusan, dan snapshot handoff.
-- Jangan mengedit file implementasi atau file yang dikelola Prechance hanya untuk menambahkan catatan.
+- Jangan mengedit file implementasi atau file yang dikelola Sane hanya untuk menambahkan catatan.
 - Sebelum setiap commit dokumentasi, periksa branch target dan isi file/path agar tidak menimpa perubahan yang baru masuk.
 - Penggabungan branch dokumentasi ke `main` harus dilakukan secara sadar melalui review/PR atau keputusan eksplisit user.
 - Jika branch implementasi bergerak maju, dokumentasi branch dapat diperbarui dengan perubahan terbaru melalui proses merge/rebase yang diperiksa, bukan force-push.
@@ -134,7 +134,7 @@ Independent CI evidence:
 - CI-generated bundle: 304/304 on both runs, `goldenMatch=true`, second run identical.
 - CI generated the bundle from `living-world/index.js` using esbuild and pushed the resulting bundle refresh commit. This independently covers the Node execution that Perchance's original report marked NOT RUN locally.
 
-Additional Perchance-reported evidence (not independently reproduced in ChatGPT's environment): browser preview 304/304 twice and UI button 304/304; Worker bundle twice; integration A/B hash `35ed6058a4c17d20`; scheduler 7,200 outcomes unchanged with/without stimulus; m2.2.0 snapshot restore hash `99f42130875cc5d6`.
+Additional Sane-reported evidence (not independently reproduced in Pegi's environment): browser preview 304/304 twice and UI button 304/304; Worker bundle twice; integration A/B hash `35ed6058a4c17d20`; scheduler 7,200 outcomes unchanged with/without stimulus; m2.2.0 snapshot restore hash `99f42130875cc5d6`.
 
 Code review:
 - Reviewed the M2.2.2 implementation module, both replay reducers, tests, SPEC, and commit diff.
@@ -148,11 +148,11 @@ Changelog: `docs/changelog/M2.2.2-ACCEPTANCE.md` on `docs/project-documentation`
 
 ## 11. Next milestone design — M2.2.3 Emotion Replay Compatibility
 
-**Status: designed by ChatGPT; not implemented.** M2.2.2 has been accepted. SPEC M2.2.1 explicitly deferred full emotion replay compatibility to M2.2.3. The design is recorded at `docs/specs/M2.2.3-EMOTION-REPLAY-COMPATIBILITY.md` on `docs/project-documentation`.
+**Status: designed by Pegi; not implemented.** M2.2.2 has been accepted. SPEC M2.2.1 explicitly deferred full emotion replay compatibility to M2.2.3. The design is recorded at `docs/specs/M2.2.3-EMOTION-REPLAY-COMPATIBILITY.md` on `docs/project-documentation`.
 
 Core decision: preserve `replayEvents()` as raw, historically faithful event replay (no invented emotion records), and add a separate `replayEventsWithEmotionMigration()` API. The new API runs raw replay first, then applies the existing `applyEmotionMigration()` only when the initial snapshot version is pre-emotion according to `isPreEmotionSnapshot()`. It returns both `historicalReplayHash` (before migration) and `finalHash` (after migration), plus explicit migration metadata. m2.2.0+ snapshots are not silently migrated. Snapshot schema and event history remain unchanged.
 
-This is the next implementation task. ChatGPT owns this design and its acceptance criteria; Perchance only implements it, tests it, and reports/commits the result. Memory Foundation is deferred until this explicitly promised replay-compatibility gap is closed.
+This is the next implementation task. Pegi owns this design and its acceptance criteria; Sane only implements it, tests it, and reports/commits the result. Memory Foundation is deferred until this explicitly promised replay-compatibility gap is closed.
 
 
 ## 12. Status update — M2.2.3 Emotion Replay Compatibility (2026-12-25)
@@ -167,15 +167,15 @@ Independent GitHub Actions run [51722253136](https://github.com/mezzo18/hybrid-l
 
 Acceptance details and code review: `docs/changelog/M2.2.3-ACCEPTANCE.md` on `docs/project-documentation`.
 
-**Next design task:** Memory Foundation. ChatGPT owns the design/specification and acceptance plan; Perchance implements only after receiving that approved design. Do not delegate milestone design decisions to Perchance.
+**Next design task:** Memory Foundation. Pegi owns the design/specification and acceptance plan; Sane implements only after receiving that approved design. Do not delegate milestone design decisions to Perchance.
 
 
 ## 13. Next milestone design — M2.3.0 Memory Core Foundation (2026-12-25)
 
-**Status: designed by ChatGPT; not implemented.** M2.2.3 is accepted. The next roadmap item is Memory Foundation, grounded in Blueprint §8 and Fase 1 of the universal-engine roadmap. The complete implementation design is docs/specs/M2.3.0-MEMORY-CORE-FOUNDATION.md on docs/project-documentation.
+**Status: designed by Pegi; not implemented.** M2.2.3 is accepted. The next roadmap item is Memory Foundation, grounded in Blueprint §8 and Fase 1 of the universal-engine roadmap. The complete implementation design is docs/specs/M2.3.0-MEMORY-CORE-FOUNDATION.md on docs/project-documentation.
 
 Core scope: append-only long-term MemoryRecord storage with provenance, world timestamp, confidence/importance/emotionalImpact metadata; a bounded Working Memory index (maximum 8 references per owner) pointing to owned long-term records; read APIs and explicit store/set commands; strict state validation, transaction events, deterministic replay, and old-snapshot compatibility. The optional WorldState collections memories and workingMemories must not be added to initial state, preserving M0 golden hash. Snapshot schema stays v1; missing collections remain absent and valid.
 
 Explicitly deferred: automatic event awareness/perception, memory formation from EventBus, retrieval ranking, consolidation, compression, forgetting/retention, beliefs, cognition, AI/LLM, and semantic vector search. Memory content is caller-supplied; engine does not invent what an NPC knows.
 
-ChatGPT owns this design and acceptance criteria. Perchance implements only after receiving this specification; it may raise technical objections with evidence but must not independently redesign or expand scope.
+Pegi owns this design and acceptance criteria. Sane implements only after receiving this specification; it may raise technical objections with evidence but must not independently redesign or expand scope.
