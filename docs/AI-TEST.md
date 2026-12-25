@@ -14,7 +14,7 @@ Engine source terbaru (proyek aktif Perchance) adalah `m2.2.0`, test suite
 `M2.2.0`, dan saat ini mencakup 272 tes (195 regresi M0/M1.0/M1.1 + 39 tes
 Personality Foundation M2.1/M2.1.1 + 38 tes Emotion Foundation M2.2.1). Verifikasi dilakukan pada source Perchance
 langsung (browser preview) dan pada bundle publik di bawah. Salinan source
-untuk review ChatGPT dipublikasikan ke GitHub hanya sebagai salinan
+untuk review Pegi dipublikasikan ke GitHub hanya sebagai salinan
 pemeriksaan — GitHub bukan sumber runtime.
 
 Golden M0 tetap `32c31f71fe07a438` pada tick `43650`, integrasi A/B tetap
