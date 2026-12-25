@@ -433,6 +433,53 @@ atau pengaruh emosi terhadap scheduler/action selection (dilarang pada tahap ini
 - **Scheduler tidak berubah:** emosi tidak dibaca selectAction/aksi/rate M1.1; hasil
   10 NPC × 30 hari tetap 7200 tindakan, tick 43200, outcome identik baseline M2.1.1,
   dan entri emosi tetap baseline sesudah simulasi.
+- **Review fix klasifikasi versi (M2.2.1):** klasifikasi pra-emotion kini memakai
+  parsing numerik `parseEngineVersion` (`m<major>.<minor>.<patch>`) dengan batas
+  numerik m2.2.0 — regex prefix lama salah mengklasifikasi `m2.10.0`. `validateSnapshot`
+  menolak format engineVersion malformed (mis. `m2.invalid`, pesan "format tidak valid")
+  sebelum jalur migrasi mana pun; format historis sah dan penolakan lineage `m9.*`
+  ("tidak kompatibel") tidak berubah. Snapshot m2.9.0/m2.10.0/m2.20.0 ter-restore tanpa
+  migrasi emosi (hash identik). ENGINE_VERSION tetap m2.2.0.
+
+## M2.2.2 — Emotion Dynamics Foundation
+
+Dinamika emosi deterministik di atas fondasi M2.2.1 — struktur entri emosi
+tidak berubah (tanpa decayRate/sourceEventId/riwayat di entri; sumber dicatat
+di event log). Emosi tetap TIDAK memengaruhi scheduler/selectAction.
+
+- **Modul:** `living-world/character/emotion-simulation.js` — satu-satunya definisi
+  decay & stimulus: `computeDecayedEmotion`, `computeStimulusEmotion`,
+  `applyEmotionStimulusToDraft`, `applyEmotionDecayToDraft` (helper murni bersama
+  service & reducer), `applyEmotionStimulus(manager, stimulus)`,
+  `advanceEmotionDecay(manager)`. Parameter awal: 1 poin per jam dunia penuh
+  menuju baseline valence 50 / arousal 20 (parameter teknis kalibrasi, bukan
+  klaim ilmiah), memakai `manager.clock.calendar.minutesPerHour`.
+- **Stimulus:** input `{characterId, stimulusType, valenceDelta, arousalDelta,
+  sourceEventId?, sourceCharacterId?}` — kontrak tertutup; karakter & sumber
+  (bila diberikan) harus terdaftar; delta integer -100..100; stimulusType label
+  non-kosong (tanpa mapping otomatis label->efek). Waktu stimulus = waktu dunia
+  saat ini (input tidak membawa tick). Proses: ambil emosi (baseline bila belum
+  ada entri) -> decay tertunda sampai tick kini -> tambah delta -> clamp 0..100
+  -> lastUpdatedTick=tick kini & lastStimulusType=label -> transaksi resmi
+  `EMOTION_STIMULUS_APPLIED` (targetIds tepat [characterId]; sourceEventId di
+  `cause.eventIds`; payload tanpa sourceEventId).
+- **Decay:** jam penuh = floor(elapsed/minutesPerHour); belum 1 jam = entri
+  tidak berubah; nilai bergerak tanpa melewati baseline; tick maju hanya
+  sebesar jam penuh yang diproses (ke target bila sudah baseline);
+  lastStimulusType tetap; hanya entri tersimpan diproses (tidak membuat entri
+  baru); tanpa perubahan = tanpa event/revision/hash baru.
+- **Replay:** reducer `EMOTION_STIMULUS_APPLIED` & `EMOTION_DECAY_APPLIED`
+  ditambahkan ke DEFAULT_REPLAY_REDUCERS; validasi penuh sebelum draft disentuh
+  (payload tertutup, target/timestamp/targetTick harus cocok dengan waktu
+  draft); hasil dihitung helper murni yang sama dengan service; event decay
+  no-op ditolak saat replay. Tanpa AI/RNG/waktu sistem/EventBus/dispatch.
+  Event historis M0..M2.2.1 direplay seperti semula.
+- **Versi:** ENGINE_VERSION m2.2.0 -> m2.2.2; TEST_SUITE_VERSION M2.2.0 -> M2.2.2;
+  schema snapshot tetap versi 1 dan struktur entri emosi tidak berubah, jadi
+  snapshot m2.2.0 maupun m2.2.2 termuat apa adanya (tanpa migrasi baru).
+- **Scheduler tidak berubah:** terbukti outcome lifeStates/characters identik
+  dengan/without stimulus sesudah 30 hari (7200 aksi); scheduler tidak pernah
+  mengubah emosi (decay hanya lewat advanceEmotionDecay eksplisit).
 
 ## Milestone berikutnya (urutan blueprint §20)
 
