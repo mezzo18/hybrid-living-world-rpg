@@ -4,9 +4,11 @@ Engine-first RPG dunia hidup deterministik, dibangun mengikuti **BLUEPRINT.md**
 (Blueprint Teknis Lengkap Hybrid Living World RPG v1.0). Keputusan platform dan
 scope per milestone ada di **SPEC.md** — baca SPEC dulu sebelum mengubah arsitektur.
 
-## Status: M2.3.0 — Memory Core Foundation ✅ DITERIMA setelah audit Pegi + review-fix integritas snapshot (368/368 GitHub Actions Node CI; source/published/generated bundle dua run identik; golden tidak berubah; tanpa perception/retrieval/consolidation/dll.)
+## Status: Blueprint v1.4 B1–B13 ✅ terimplementasi lokal (engine m2.17.0, 747/747 tes — menunggu audit Pegi) (747/747 bundle Worker x2 identik + runner publik --twice goldenMatch; golden `32c31f71fe07a438` & integrasi `35ed6058a4c17d20` tidak berubah). M2.3.1 adalah fondasi batch B0 di bawah program ini; M2.3.0: **DITERIMA** untuk lingkup Memory Core Foundation termasuk review-fix integritas snapshot (audit Pegi: `docs/changelog/M2.3.0-ACCEPTANCE.md` di GitHub; CI independen 368/368 pada ketiga job — status penerimaan ditetapkan Pegi, bukan klaim Sane menjalankan ulang tes penerimaan). Penerimaan program B1–B13 menunggu audit Pegi; changelog penerimaan BELUM ditulis sebelum audit tersebut.
 
-M2.3.0: fondasi memory diterima setelah audit Pegi — long-term MemoryRecord append-only + working-memory index maks 8, hanya via transaksi/event resmi; snapshot mengikat record dan MEMORY_STORED event dua arah (SPEC.md §M2.3.0, `living-world/character/memory.js` + `memory-simulation.js`; `docs/changelog/M2.3.0-ACCEPTANCE.md`). M2.2.3: kompatibilitas replay emosi — `replayEvents` mentah tidak berubah, API baru `replayEventsWithEmotionMigration` menambahkan baseline hanya untuk snapshot pra-m2.2.0 dengan dua hash berbeda (SPEC.md §M2.2.3, `living-world/core/event-replay.js`). M2.2.2: dinamika emosi — stimulus terstruktur + decay deterministik (SPEC.md §M2.2.2, `living-world/character/emotion-simulation.js`). M2.2.1: emosi per NPC sebagai fondasi data terpisah (SPEC.md §M2.2.1, `living-world/character/emotion.js`). M2.1: personality lima trait per NPC (SPEC.md §M2.1.0, `living-world/character/personality.js`). M1.1.1 maintenance: teks status Buat Dunia Baru diperbaiki dan label Advance Time diperjelas.
+M2.3.1: retrieval deterministik read-only — `retrieveMemories(manager, query)` di `living-world/character/memory-retrieval.js` menyaring MemoryRecord milik satu owner (filter AND antar-dimensi, OR dalam array; sort priority/newest/oldest/insertion; limit default 8 maks 32; hasil deep clone) tanpa mengubah state/event/RNG/Working Memory (SPEC.md §M2.3.1). M2.3.0: fondasi memory — long-term MemoryRecord append-only + working-memory index maks 8, hanya via transaksi/event resmi (SPEC.md §M2.3.0, `living-world/character/memory.js` + `memory-simulation.js`). M2.2.3: kompatibilitas replay emosi — `replayEvents` mentah tidak berubah, API baru `replayEventsWithEmotionMigration` menambahkan baseline hanya untuk snapshot pra-m2.2.0 dengan dua hash berbeda (SPEC.md §M2.2.3, `living-world/core/event-replay.js`). M2.2.2: dinamika emosi — stimulus terstruktur + decay deterministik (SPEC.md §M2.2.2, `living-world/character/emotion-simulation.js`). M2.2.1: emosi per NPC sebagai fondasi data terpisah (SPEC.md §M2.2.1, `living-world/character/emotion.js`). M2.1: personality lima trait per NPC (SPEC.md §M2.1.0, `living-world/character/personality.js`). M1.1.1 maintenance: teks status Buat Dunia Baru diperbaiki dan label Advance Time diperjelas.
+
+Program Blueprint v1.4 (kontrak §73–98, urutan §95; seluruhnya additif — collections state baru opsional, golden/integrasi standar tidak pernah berubah): B1 Registry/WriteBarrier (§74), B2 SessionDriver (§75.1), B3 WorldRuntime+Scheduler (§75.2–75.6), B4 LifeStateV2/Biology (§77), B5 Psychology (§78), B6 Perception (§79), B7a Memory Lifecycle (§80), B7b Cognition (§81), B8 Spatial (§82), B9 Action System (§83), B10 Society/Economy/Ecology (§84–86), B11 Conflict non-lethal/Quest/Player/AI Gateway (§87–89.2), B12 WorldReadModel + Pixel2D adapter (§89.3), B13 SnapshotEnvelopeV2 + Migration Registry + Two-Slot Recovery + LOD disabled default (§90–91) — 747 tes total (397 fondasi M0–M2.3.1 + 350 suites B1–B13). Rincian arsitektur & keputusan lokal ada di SPEC.md §Blueprint v1.4.
 
 ## Status sebelumnya: M1.1.0 — Character Foundation / Basic Life Simulation ✅ terintegrasi ke Perchance (195/195 browser & Worker; panel preview NPC terverifikasi)
 
@@ -25,7 +27,7 @@ Sudah terimplementasi di `living-world/`:
 - `character/` — Character Schema M1.0: `character-schema.js` (kontrak + WorldRules), `character-validator.js` (satu sumber kebenaran validasi), `character-factory.js`, `character-repository.js` (adapter di atas persistence existing), `register-character.js` (integrasi transaksi). Typedef lama di `shared/types/character.js` kini arsip legacy Blueprint, bukan kontrak runtime.
 - `core/world-manager.js` — buat dunia, majukan waktu, dispatch event, snapshot/restore.
 - `persistence/` — repository snapshot di atas memori (tes, tidak durable) dan kv/IndexedDB (UI, durable dalam profil browser).
-- `tests/` — suites M0.1.2 (111 tes) + character-schema/factory/integration (41 tes) + character-rules M1.0.1 (10 tes) + character-rules-hardening M1.0.2 (17 tes) + character-simulation M1.1 (16 tes) + personality M2.1/M2.1.1 (39 tes) + emotion M2.2.1 (43 tes) + emotion-simulation M2.2.2 (27 tes) + emotion-replay M2.2.3 (17 tes) + memory M2.3.0 (21 tes; 17 fondasi + 4 review-fix integritas snapshot) + memory-simulation M2.3.0 (26 tes) = 368 tes;
+- `tests/` — suites M0.1.2 (111 tes) + character-schema/factory/integration (41 tes) + character-rules M1.0.1 (10 tes) + character-rules-hardening M1.0.2 (17 tes) + character-simulation M1.1 (16 tes) + personality M2.1/M2.1.1 (39 tes) + emotion M2.2.1 (43 tes) + emotion-simulation M2.2.2 (27 tes) + emotion-replay M2.2.3 (17 tes) + memory M2.3.0 (21 tes; 17 fondasi + 4 review-fix integritas snapshot) + memory-simulation M2.3.0 (26 tes) + memory-retrieval M2.3.1 (29 tes) + suites Blueprint v1.4 B1–B13 (350 tes baru) = 747 tes;
   jalankan dari UI ("Jalankan Tes M0") atau `await LivingWorldM0.runM0Tests()` di console preview.
 
 UI di `index.html`: buat dunia (seed + worldId), maju 60 menit / 1 jam / 24 jam /
@@ -86,8 +88,16 @@ asumsi simulasi ada di SPEC.md.
 - Long-term memory: `WorldState.memories` — MemoryRecord append-only immutable berprovenance (sourceType direct/reported/inferred, timestamp dunia, confidence/importance/emotionalImpact, referensi karakter/lokasi/event sumber tervalidasi). ID deterministik `mem_<event.id>`; caller tidak pernah memilih ID/timestamp. Schema+validator satu sumber di `character/memory.js`.
 - Working memory: `WorldState.workingMemories` — satu entry terurut per owner, maksimum 8 referensi (MAX_WORKING_MEMORY_ITEMS) ke record miliknya sendiri; clear menghapus entry. Keduanya key opsional yang hanya muncul pada transaksi pertama — snapshot lama tanpa fields restore hash-identik (tanpa migrasi/default sintetis).
 - API resmi saja yang boleh bermutasi: `storeMemory(manager, input)` + `setWorkingMemory(manager, {ownerId, memoryIds})` lewat event `MEMORY_STORED`/`WORKING_MEMORY_UPDATED` (reducer replay memvalidasi penuh; event working no-op ditolak saat replay). Baca: `getMemory`/`getMemories`/`getWorkingMemory` (clone read-only).
-- SENGAJA belum ada: automatic perception/formation, retrieval, consolidation, compression, forgetting/retention, beliefs, cognition, AI-generated memory (batasan M2.3.0). Memory tidak memengaruhi scheduler/action selection.
-- Review fix integritas snapshot (saran audit Pegi sebelum penerimaan; versi tetap m2.3.0): state-validator mengikat setiap record ke event `MEMORY_STORED` penyimpanannya dua arah (payload sama persis, targetIds, timestamp, urutan eventId sumber, dan sebaliknya setiap event wajib ada record-nya) — snapshot yang diedit lalu checksum-nya dihitung ulang tetap ditolak restore. +4 tes tamper (memory 17→21). Penerimaan M2.3.0 menunggu audit ulang Pegi.
+- SENGAJA belum ada di M2.3.0: automatic perception/formation, retrieval (ditambahkan M2.3.1), consolidation, compression, forgetting/retention, beliefs, cognition, AI-generated memory (batasan M2.3.0). Memory tidak memengaruhi scheduler/action selection.
+- Review fix integritas snapshot (saran audit Pegi sebelum penerimaan; versi tetap m2.3.0): state-validator mengikat setiap record ke event `MEMORY_STORED` penyimpanannya dua arah (payload sama persis, targetIds, timestamp, urutan eventId sumber, dan sebaliknya setiap event wajib ada record-nya) — snapshot yang diedit lalu checksum-nya dihitung ulang tetap ditolak restore. +4 tes tamper (memory 17→21). **M2.3.0 DITERIMA** untuk lingkup ini (audit Pegi di `docs/changelog/M2.3.0-ACCEPTANCE.md`; implementation commits `7285283` feat, `fbf56b8a` fix, `7051396` CI bundle, `b4c27bad` bundle regen; CI independen 368/368 tiga job). Sinkronisasi status ini dokumentasi saja (2026-12-25, atas jawaban Pegi) — kode/event/schema/versi M2.3.0 tidak diubah oleh sinkronisasi ini.
+
+### M2.3.1 — Memory Retrieval Foundation
+
+- Retrieval terstruktur read-only: `retrieveMemories(manager, query)` (`living-world/character/memory-retrieval.js`) — query tertutup `{ownerId wajib, memoryTypes?, sourceTypes? (direct|reported|inferred), relatedCharacterIds?, locationIds?, minConfidence?/minImportance? 0..1 inklusif, fromTick?/toTick? inklusif ≤ tick kini, sort? priority|newest|oldest|insertion (default priority), limit? 1..32 (default 8)}`. Filter digabung AND antar-dimensi, OR dalam satu array; related/location tak terdaftar = input invalid (throw); owner tak dikenal → `null` (pola `getMemories`).
+- Ranking deterministik: priority = importance desc → confidence desc → tick desc → ID asc (code-point, bukan localeCompare); newest/oldest serupa per kontrak spec; insertion = urutan append. Hasil `{ok, ownerId, currentTick, sort, totalMatches, returnedCount, truncated, memories}` — memories deep clone per owner (isolasi owner terjaga).
+- Read-only murni: tanpa event baru, tanpa konsumsi RNG, tanpa perubahan hash/revision/eventLog/Working Memory; tidak ada auto-promotion — caller memilih hasil lalu memanggil `setWorkingMemory` secara eksplisit (dua langkah terpisah). Tanpa semantic search/embeddings/LLM; `emotionalImpact` tidak ikut ranking.
+- Kompatibilitas: ENGINE_VERSION m2.3.0 → m2.3.1, suite M2.3.0 → M2.3.1; snapshot schema tetap versi 1; `memory.js`, `memory-simulation.js`, reducer, state-validator, WorldState shape, dan Character Schema **tidak diubah** dari M2.3.0. 368 tes lama tetap lulus; golden M0 `32c31f71fe07a438`, integrasi `35ed6058a4c17d20`, scheduler 7200 aksi tidak berubah. +29 tes (`memory-retrieval.test.js`) = 397 tes.
+- **Belum diterima** — menunggu audit Pegi. Changelog penerimaan M2.3.1 belum ditulis sebelum audit tersebut. Catatan status terkini: setelah dokumen induk v1.4 & paket handoff tersedia dan statusnya jelas (kesimpulan Pegi 2026-12-25), program B1–B13 diimplementasikan lengkap secara lokal (lihat §Blueprint v1.4 di SPEC.md); penerimaan program menunggu audit Pegi.
 
 ### M2.2.3 — Emotion Replay Compatibility
 
@@ -97,9 +107,10 @@ asumsi simulasi ada di SPEC.md.
 Pengujian source langsung:
 `node ai/run-source-tests.mjs`
 
-Bundle M2.3.0 terbaru (`ai/m0-test-bundle.js`, 368 tes) dibangun dari source
-Perchance dengan esbuild dan terverifikasi di Worker dua run identik;
-salinan source untuk review Pegi dipublikasikan ke GitHub sebagai salinan
+Bundle terbaru (`ai/m0-test-bundle.js`, engine m2.17.0, 747 tes) dibangun dari source
+Perchance dengan esbuild dan terverifikasi di Worker dua run identik +
+runner publik `--twice` terhadap bundle terpublikasi; salinan source
+untuk review Pegi dipublikasikan ke GitHub sebagai salinan
 pemeriksaan (bukan sumber runtime).
 
 
@@ -113,6 +124,11 @@ pemeriksaan (bukan sumber runtime).
    Tambah tes di `living-world/tests/` untuk setiap sistem baru, lalu jalankan tes.
 4. `BLUEPRINT.md` adalah acuan eksternal (Pegi share) — jangan diedit isinya;
    perubahan keputusan catat di SPEC.md.
+5. `MASTER-ARCHITECTURE.md` adalah arsitektur induk proyek (pemilik mezzo18,
+   arsitek/auditor Pegi, implementer Sane) — patuhi sebagai aturan tertinggi;
+   `SPEC.md` adalah pemetaan adaptasi platformnya di Perchance. Status yang
+   tertulis di dalam dokumen induk (draf/gate) berlaku apa adanya dan hanya
+   berubah atas persetujuan mezzo18 melalui Pegi.
 
 ## Cara verifikasi cepat
 
@@ -125,11 +141,11 @@ hash dunia sama seperti sebelum simpan.
 Protokol lengkap ada di `AI-TEST.md`. Singkatnya: AI browser membuka
 `?m0test=1` dan membaca panel JSON; AI sandbox menjalankan satu file
 `ai/m0-test-bundle.js`; AI teks memverifikasi tempelan JSON terhadap
-`ai/m0-golden.json` (m2.3.0: 368/368 tes, skenario finalHash `32c31f71fe07a438`, tick 43650, integrasi A/B `35ed6058a4c17d20`).
+`ai/m0-golden.json` (m2.17.0: 747/747 tes, skenario finalHash `32c31f71fe07a438`, tick 43650, integrasi A/B `35ed6058a4c17d20`).
 
 Untuk pembaca web yang tidak bisa menjalankan JavaScript di iframe (parameter
 top-level `?m0test=1` terbukti tidak diteruskan ke iframe), ada jalur publik
-tanpa JS: laporan `https://user.uploads.dev/file/3d16e328e8799c9adcf14537edd5c100.json`,
-bundle `https://user.uploads.dev/file/346ca183f1fd810075b02b396dea7e58.js`, dan salinan teksnya
-`https://user.uploads.dev/file/fbb6ca02928c63110f89e9a4b611665b.txt`
+tanpa JS: laporan `https://user.uploads.dev/file/51dc6a8e5446c7a4acfb0c35499446c6.json`,
+bundle `https://user.uploads.dev/file/d3edbb994276fe2b21cdc61cabceb188.js`, dan salinan teksnya
+`https://user.uploads.dev/file/40f70f9859ce06d1525da28496d30d0a.txt`
 — semuanya terverifikasi bisa di-fetch langsung (HTTP 200).

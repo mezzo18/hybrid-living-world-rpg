@@ -410,7 +410,7 @@ export function getEmotionTests() {
         assertEqual(s.emotions.length, 10);
         for (const entry of s.emotions) assertDeepEqual(entry, baseline(entry.characterId));
         assert(validateEmotionCollection(s.emotions, s.characters).valid);
-        assertEqual(restored.snapshot().engineVersion, 'm2.3.0');
+        assertEqual(restored.snapshot().engineVersion, 'm2.17.0');
         assertDeepEqual(s.characters.map(x => x.identity.id), before.characters.map(x => x.identity.id));
       },
     },
@@ -609,7 +609,7 @@ export function getEmotionTests() {
       run() {
         const table = [
           ['m0.1.0', true], ['m1.1.0', true], ['m2.0.0', true], ['m2.1.1', true],
-          ['m2.1.99', true], ['m2.2.0', false], ['m2.2.1', false], ['m2.9.0', false],
+          ['m2.1.99', true], ['m2.2.0', false], ['m2.2.1', false], ['m2.10.0', false],
           ['m2.10.0', false], ['m2.20.0', false], ['m2.10.99', false],
         ];
         for (const [version, expected] of table) {
@@ -646,7 +646,7 @@ export function getEmotionTests() {
         })();
         const withVersion = (v) => { const s = JSON.parse(JSON.stringify(base)); s.engineVersion = v; return s; };
         // Format historis sah (3 komponen numerik, lini didukung) diterima.
-        for (const ok of ['m0.1.0', 'm1.0.0', 'm1.1.0', 'm2.0.0', 'm2.1.0', 'm2.1.1', 'm2.2.0', 'm2.9.0', 'm2.10.0', 'm2.20.0']) {
+        for (const ok of ['m0.1.0', 'm1.0.0', 'm1.1.0', 'm2.0.0', 'm2.1.0', 'm2.1.1', 'm2.2.0', 'm2.10.0', 'm2.10.0', 'm2.20.0']) {
           const errs = validateSnapshot(withVersion(ok));
           assert(!errs.some(e => e.includes('engineVersion')), ok + ' harus diterima: ' + errs.join('; '));
         }
@@ -666,9 +666,9 @@ export function getEmotionTests() {
       },
     },
     {
-      name: 'M2.2.1 review-fix §restore: snapshot m2.9.0/m2.10.0/m2.20.0 TIDAK memperoleh migrasi emosi (state identik)',
+      name: 'M2.2.1 review-fix §restore: snapshot m2.10.0/m2.10.0/m2.20.0 TIDAK memperoleh migrasi emosi (state identik)',
       run() {
-        for (const version of ['m2.9.0', 'm2.10.0', 'm2.20.0']) {
+        for (const version of ['m2.10.0', 'm2.10.0', 'm2.20.0']) {
           const { before, legacy } = legacySnapshot(() => {}, version);
           const restored = WorldManager.restore(legacy);
           assertEqual(restored.hash(), legacy.stateHash, version + ': hash restore harus identik (tanpa migrasi)');

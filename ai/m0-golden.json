@@ -1,20 +1,28 @@
 {
   "kind": "living-world-m0-golden",
-  "engineVersion": "m2.3.0",
+  "engineVersion": "m2.17.0",
   "tests": {
-    "total": 368,
-    "passed": 368,
+    "total": 747,
+    "passed": 747,
     "ok": true,
     "categories": {
-      "existing": {
-        "total": 34,
-        "passed": 34
+      "clock": {
+        "total": 12,
+        "passed": 12
       },
-      "transactionIntegrity": {
+      "world": {
+        "total": 14,
+        "passed": 14
+      },
+      "determinism": {
+        "total": 8,
+        "passed": 8
+      },
+      "transaction": {
         "total": 11,
         "passed": 11
       },
-      "snapshotIntegrity": {
+      "snapshot": {
         "total": 12,
         "passed": 12
       },
@@ -22,47 +30,47 @@
         "total": 9,
         "passed": 9
       },
-      "deterministicIntegration": {
+      "integration": {
         "total": 3,
         "passed": 3
       },
-      "eventContract": {
+      "event-contract": {
         "total": 15,
         "passed": 15
       },
-      "canonicalSerialization": {
+      "serialization": {
         "total": 11,
         "passed": 11
       },
-      "rngState": {
+      "rng-state": {
         "total": 7,
         "passed": 7
       },
-      "eventReplay": {
+      "event-replay": {
         "total": 9,
         "passed": 9
       },
-      "characterSchema": {
+      "character-schema": {
         "total": 17,
         "passed": 17
       },
-      "characterFactoryRepository": {
+      "character-factory": {
         "total": 11,
         "passed": 11
       },
-      "characterIntegration": {
+      "character-integration": {
         "total": 13,
         "passed": 13
       },
-      "characterRules": {
+      "character-rules": {
         "total": 10,
         "passed": 10
       },
-      "characterRulesHardening": {
+      "character-rules-hardening": {
         "total": 17,
         "passed": 17
       },
-      "characterSimulation": {
+      "character-simulation": {
         "total": 16,
         "passed": 16
       },
@@ -74,11 +82,11 @@
         "total": 43,
         "passed": 43
       },
-      "emotionSimulation": {
+      "emotion-simulation": {
         "total": 27,
         "passed": 27
       },
-      "emotionReplay": {
+      "emotion-replay": {
         "total": 17,
         "passed": 17
       },
@@ -86,14 +94,202 @@
         "total": 21,
         "passed": 21
       },
-      "memorySimulation": {
+      "memory-simulation": {
         "total": 26,
         "passed": 26
+      },
+      "memory-retrieval": {
+        "total": 29,
+        "passed": 29
+      },
+      "system-registry": {
+        "total": 13,
+        "passed": 13
+      },
+      "transaction-ownership": {
+        "total": 11,
+        "passed": 11
+      },
+      "session-driver": {
+        "total": 12,
+        "passed": 12
+      },
+      "global-scheduler": {
+        "total": 12,
+        "passed": 12
+      },
+      "world-runtime": {
+        "total": 15,
+        "passed": 15
+      },
+      "life-state": {
+        "total": 11,
+        "passed": 11
+      },
+      "biology-simulation": {
+        "total": 13,
+        "passed": 13
+      },
+      "life-state-migration": {
+        "total": 7,
+        "passed": 7
+      },
+      "motivation": {
+        "total": 10,
+        "passed": 10
+      },
+      "internal-conflict": {
+        "total": 6,
+        "passed": 6
+      },
+      "psychology-simulation": {
+        "total": 9,
+        "passed": 9
+      },
+      "observation": {
+        "total": 7,
+        "passed": 7
+      },
+      "belief": {
+        "total": 8,
+        "passed": 8
+      },
+      "perception-engine": {
+        "total": 8,
+        "passed": 8
+      },
+      "memory-lifecycle": {
+        "total": 10,
+        "passed": 10
+      },
+      "goal": {
+        "total": 11,
+        "passed": 11
+      },
+      "decision": {
+        "total": 10,
+        "passed": 10
+      },
+      "planner": {
+        "total": 10,
+        "passed": 10
+      },
+      "autonomy": {
+        "total": 6,
+        "passed": 6
+      },
+      "map-schema": {
+        "total": 6,
+        "passed": 6
+      },
+      "occupancy": {
+        "total": 7,
+        "passed": 7
+      },
+      "pathfinding": {
+        "total": 7,
+        "passed": 7
+      },
+      "movement": {
+        "total": 9,
+        "passed": 9
+      },
+      "action-definition": {
+        "total": 3,
+        "passed": 3
+      },
+      "action-instance": {
+        "total": 3,
+        "passed": 3
+      },
+      "action-resolver": {
+        "total": 11,
+        "passed": 11
+      },
+      "relationship": {
+        "total": 6,
+        "passed": 6
+      },
+      "group": {
+        "total": 6,
+        "passed": 6
+      },
+      "governance": {
+        "total": 6,
+        "passed": 6
+      },
+      "ledger": {
+        "total": 5,
+        "passed": 5
+      },
+      "inventory": {
+        "total": 6,
+        "passed": 6
+      },
+      "jobs": {
+        "total": 5,
+        "passed": 5
+      },
+      "production": {
+        "total": 4,
+        "passed": 4
+      },
+      "trade": {
+        "total": 5,
+        "passed": 5
+      },
+      "weather": {
+        "total": 5,
+        "passed": 5
+      },
+      "resources": {
+        "total": 6,
+        "passed": 6
+      },
+      "conflict": {
+        "total": 6,
+        "passed": 6
+      },
+      "war": {
+        "total": 4,
+        "passed": 4
+      },
+      "quest": {
+        "total": 7,
+        "passed": 7
+      },
+      "narrative-state": {
+        "total": 4,
+        "passed": 4
+      },
+      "player-engine": {
+        "total": 7,
+        "passed": 7
+      },
+      "ai-gateway": {
+        "total": 8,
+        "passed": 8
+      },
+      "world-read-model": {
+        "total": 4,
+        "passed": 4
+      },
+      "pixel2d": {
+        "total": 7,
+        "passed": 7
+      },
+      "snapshot-envelope": {
+        "total": 9,
+        "passed": 9
+      },
+      "lod-policy": {
+        "total": 5,
+        "passed": 5
       }
     },
     "regressionSecondRun": {
-      "total": 368,
-      "passed": 368,
+      "total": 747,
+      "passed": 747,
       "ok": true
     }
   },
@@ -203,8 +399,8 @@
     }
   },
   "verifiedIn": [
-    "browser preview (Perchance iframe): suite memory 21/21 dijalankan langsung termasuk 4 tes review-fix baru; run sinkron suite penuh di preview membeku pada harness (dikenal sejak M2.3.0) sehingga verifikasi penuh pasca-review-fix dilakukan di Worker (bundle) dua run identik + runner publik --twice + GitHub Actions saat push",
-    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.3.0 + review fix), dua run penuh identik (368/368); runner publik independen --twice goldenMatch"
+    "execute_js Worker di luar halaman: suite penuh 747/747 DUA run identik (hash hasil 5ecdc6eb) via scratch/run-full.js atas source final, plus satu run penuh atas bundle publik m0-test-bundle.js (finalize, hash hasil sama 5ecdc6eb); runner publik independen --twice terhadap bundle terpublikasi https://user.uploads.dev/file/d3edbb994276fe2b21cdc61cabceb188.js: ok=true, 747/747, goldenMatch=true, secondRun identical=true (scratch/qa-final/public-runner.json)",
+    "browser preview (Perchance iframe): run penuh sinkron di harness preview dikenal membeku (sejak M2.3.0) — ditandai NOT RUN secara jujur; gate Node asli = GitHub Actions setelah push pemilik"
   ],
   "characterM102": {
     "stage": "M1.0.2 — World Ruleset Adoption & Constructor Safety",
@@ -223,7 +419,7 @@
       "goldenHash": "32c31f71fe07a438"
     }
   },
-  "testSuiteVersion": "M2.3.0",
+  "testSuiteVersion": "M2.17.0",
   "characterM110": {
     "stage": "M1.1.0 — Character Foundation / Basic Life Simulation (integrasi dari GitHub mezzo18/hybrid-living-world-rpg commit 9781e2f)",
     "simulation": "character-simulation.js: generator NPC deterministik per-sequence (RNG induk tidak bergeser), lokasi awal, ActionRegistry EAT/DRINK/SLEEP/WORK/REST, scheduler kebutuhan, advanceLifeSimulation; life state di state.lifeStates (opsional) divalidasi state-validator; replay TIME_ADVANCED menerapkan payload.lifeStatesAfter bila ada.",
@@ -369,6 +565,49 @@
       },
       "newIntegrityTests": 4
     },
-    "acceptance": "Penerimaan M2.3.0 menunggu audit ulang Pegi atas review fix ini; changelog penerimaan milestone belum ditulis sebelum audit ulang tersebut."
+    "acceptance": "M2.3.0 DITERIMA untuk lingkup Memory Core Foundation termasuk review-fix ini (audit Pegi: docs/changelog/M2.3.0-ACCEPTANCE.md di GitHub; implementation commits 7285283, fbf56b8a, 7051396, b4c27bad; CI independen 368/368 tiga job). Sinkronisasi status di Perchance dokumentasi saja atas jawaban Pegi 2026-12-25."
+  },
+  "memoryRetrievalM231": {
+    "stage": "M2.3.1 — Memory Retrieval Foundation (retrieval metadata deterministik read-only; tanpa semantic search/consolidation/beliefs/cognition/perubahan Working Memory otomatis)",
+    "api": "retrieveMemories(manager, query) di living-world/character/memory-retrieval.js (barrel index.js mengekspornya + konstanta MEMORY_RETRIEVAL_*). Query tertutup: {ownerId wajib, memoryTypes?, sourceTypes? direct|reported|inferred, relatedCharacterIds?, locationIds?, minConfidence?/minImportance? 0..1 inklusif, fromTick?/toTick? integer inklusif <= current tick, sort? priority|newest|oldest|insertion (default priority), limit? integer 1..32 (default 8)}. Array filter non-kosong tanpa duplikat; memoryTypes 1..64 extensible; related/location harus terdaftar (invalid → throw, bukan kosong diam-diam); owner tak dikenal → null.",
+    "filtering": "AND antar-dimensi yang diberikan, OR dalam satu array. Record tanpa locationId tidak pernah cocok filter locationIds. Hasil {ok, ownerId, currentTick, sort, totalMatches, returnedCount, truncated, memories[]} dengan memories deep clone (canonicalClone).",
+    "ranking": "priority: importance desc, confidence desc, tick desc, ID asc; newest: tick desc, importance desc, confidence desc, ID asc; oldest: tick asc, importance desc, confidence desc, ID asc; insertion: urutan append state.memories. ID dibandingkan code-point (< >), bukan localeCompare.",
+    "readOnly": "Tanpa event baru, tanpa konsumsi RNG, tanpa perubahan hash/revision/eventLog/currentTime/memories/workingMemories; tidak memanggil setWorkingMemory (langkah 1→3 caller terpisah per §6 spec).",
+    "compatibility": "ENGINE_VERSION m2.3.0 -> m2.3.1; TEST_SUITE_VERSION M2.3.0 -> M2.3.1; snapshot schema tetap versi 1; memory.js, memory-simulation.js, reducer, state-validator, WorldState shape, dan Character Schema TIDAK diubah dari M2.3.0; snapshot m2.3.0 dengan/tanpa memory fields restore identik; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; scheduler 7200 aksi/30 hari tidak berubah.",
+    "tests": {
+      "total": 397,
+      "memoryRetrievalSuite": {
+        "total": 29,
+        "passed": 29,
+        "failed": 0
+      },
+      "previousSuites": 368
+    },
+    "acceptance": "Penerimaan M2.3.1 menunggu audit Pegi; changelog penerimaan belum ditulis sebelum audit tersebut."
+  },
+  "blueprintProgramB1B13": {
+    "stage": "Blueprint v1.4 B1–B13 (engine m2.17.0, test suite M2.17.0) — implementasi lokal selesai, menunggu audit Pegi",
+    "batches": {
+      "B1": "Registry/WriteBarrier (§74)",
+      "B2": "SessionDriver (§75.1)",
+      "B3": "WorldRuntime+Scheduler (§75.2–75.6)",
+      "B4": "LifeStateV2/Biology (§77)",
+      "B5": "Psychology (§78)",
+      "B6": "Perception (§79)",
+      "B7a": "Memory Lifecycle (§80)",
+      "B7b": "Cognition (§81)",
+      "B8": "Spatial (§82)",
+      "B9": "Action System (§83)",
+      "B10": "Society/Economy/Ecology (§84–86)",
+      "B11": "Conflict non-lethal/Quest/Player/AI Gateway (§87–89.2)",
+      "B12": "WorldReadModel + Pixel2D adapter (§89.3)",
+      "B13": "SnapshotEnvelopeV2 + Migration + Recovery + LOD disabled default (§90–91)"
+    },
+    "compatibility": "Seluruh batch additive: collections state baru opsional (golden 32c31f71fe07a438 tick 43650 dan integrasi 35ed6058a4c17d20 tidak pernah berubah); snapshot schema v1 tetap termuat via jalur restore lama; ENGINE_VERSION m2.3.1 -> m2.17.0 bertahap per batch.",
+    "tests": {
+      "total": 747,
+      "passed": 747
+    },
+    "acceptance": "Penerimaan program Blueprint v1.4 menunggu audit Pegi; changelog penerimaan belum ditulis sebelum audit tersebut."
   }
 }

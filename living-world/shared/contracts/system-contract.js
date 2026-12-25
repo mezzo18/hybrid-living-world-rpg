@@ -20,6 +20,12 @@ export const SYSTEM_IDS = Object.freeze({
   AI_ENGINE: 'ai-engine',
   PLAYER_ENGINE: 'player-engine',
   PERSISTENCE: 'persistence',
+  // B1 (§74.1): sistem baru ditambahkan melalui kontrak registry v1.4;
+  // ID historis di atas tetap didukung selama compatibility window.
+  PERCEPTION_ENGINE: 'perception-engine',
+  SPATIAL_ENGINE: 'spatial-engine',
+  CONFLICT_ENGINE: 'conflict-engine',
+  QUEST_ENGINE: 'quest-engine',
 });
 
 /** Peta kepemilikan data (§3.2): domain → sistem pemiliknya. */

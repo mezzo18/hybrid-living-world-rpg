@@ -24,6 +24,53 @@ import { getEmotionSimulationTests } from './emotion-simulation.test.js';
 import { getEmotionReplayTests } from './emotion-replay.test.js';
 import { getMemoryTests } from './memory.test.js';
 import { getMemorySimulationTests } from './memory-simulation.test.js';
+import { getMemoryRetrievalTests } from './memory-retrieval.test.js';
+import { getSystemRegistryTests } from './system-registry.test.js';
+import { getTransactionOwnershipTests } from './transaction-ownership.test.js';
+import { getSessionDriverTests } from './session-driver.test.js';
+import { getGlobalSchedulerTests } from './global-scheduler.test.js';
+import { getWorldRuntimeTests } from './world-runtime.test.js';
+import { getLifeStateTests } from './life-state.test.js';
+import { getBiologySimulationTests } from './biology-simulation.test.js';
+import { getLifeStateMigrationTests } from './life-state-migration.test.js';
+import { getMotivationTests } from './motivation.test.js';
+import { getInternalConflictTests } from './internal-conflict.test.js';
+import { getPsychologySimulationTests } from './psychology-simulation.test.js';
+import { getObservationTests } from './observation.test.js';
+import { getBeliefTests } from './belief.test.js';
+import { getPerceptionEngineTests } from './perception-engine.test.js';
+import { getMemoryLifecycleTests } from './memory-lifecycle.test.js';
+import { getGoalTests } from './goal.test.js';
+import { getDecisionTests } from './decision.test.js';
+import { getPlannerTests } from './planner.test.js';
+import { getAutonomyTests } from './autonomy.test.js';
+import { getMapSchemaTests } from './map-schema.test.js';
+import { getOccupancyTests } from './occupancy.test.js';
+import { getPathfindingTests } from './pathfinding.test.js';
+import { getMovementTests } from './movement.test.js';
+import { getActionDefinitionTests } from './action-definition.test.js';
+import { getActionInstanceTests } from './action-instance.test.js';
+import { getActionResolverTests } from './action-resolver.test.js';
+import { getRelationshipTests } from './relationship.test.js';
+import { getGroupTests } from './group.test.js';
+import { getGovernanceTests } from './governance.test.js';
+import { getLedgerTests } from './ledger.test.js';
+import { getInventoryTests } from './inventory.test.js';
+import { getJobTests } from './jobs.test.js';
+import { getProductionTests } from './production.test.js';
+import { getTradeTests } from './trade.test.js';
+import { getWeatherTests } from './weather.test.js';
+import { getResourceTests } from './resources.test.js';
+import { getConflictTests } from './conflict.test.js';
+import { getWarTests } from './war.test.js';
+import { getQuestTests } from './quest.test.js';
+import { getNarrativeStateTests } from './narrative-state.test.js';
+import { getPlayerEngineTests } from './player-engine.test.js';
+import { getAIGatewayTests } from './ai-gateway.test.js';
+import { getWorldReadModelTests } from './world-read-model.test.js';
+import { getPixel2DTests } from './pixel2d.test.js';
+import { getSnapshotEnvelopeTests } from './snapshot-envelope.test.js';
+import { getLodPolicyTests } from './lod-policy.test.js';
 import { WorldManager, ENGINE_VERSION } from '../core/world-manager.js';
 
 export { runIntegratedScenario } from './integration-scenario.js';
@@ -32,9 +79,9 @@ export { runIntegratedScenario } from './integration-scenario.js';
  * Versi test suite (Independent Execution Compatibility): diekspor bundle agar
  * runner independen melaporkan testSuiteVersion dari kode aktual yang dijalankan,
  * bukan dari konstanta yang disalin. Stage engine adalah ENGINE_VERSION dari
- * world-manager.js (m2.3.0 sejak M2.3.0; hash skenario standar tidak berubah).
+ * world-manager.js (m2.17.0 sejak B13 v1.4; hash skenario standar tidak berubah).
  */
-export const TEST_SUITE_VERSION = 'M2.3.0';
+export const TEST_SUITE_VERSION = 'M2.17.0';
 
 const SUITES = [
   ['clock', getClockTests],
@@ -60,6 +107,53 @@ const SUITES = [
   ['emotion-replay', getEmotionReplayTests],
   ['memory', getMemoryTests],
   ['memory-simulation', getMemorySimulationTests],
+  ['memory-retrieval', getMemoryRetrievalTests],
+  ['system-registry', getSystemRegistryTests],
+  ['transaction-ownership', getTransactionOwnershipTests],
+  ['session-driver', getSessionDriverTests],
+  ['global-scheduler', getGlobalSchedulerTests],
+  ['world-runtime', getWorldRuntimeTests],
+  ['life-state', getLifeStateTests],
+  ['biology-simulation', getBiologySimulationTests],
+  ['life-state-migration', getLifeStateMigrationTests],
+  ['motivation', getMotivationTests],
+  ['internal-conflict', getInternalConflictTests],
+  ['psychology-simulation', getPsychologySimulationTests],
+  ['observation', getObservationTests],
+  ['belief', getBeliefTests],
+  ['perception-engine', getPerceptionEngineTests],
+  ['memory-lifecycle', getMemoryLifecycleTests],
+  ['goal', getGoalTests],
+  ['decision', getDecisionTests],
+  ['planner', getPlannerTests],
+  ['autonomy', getAutonomyTests],
+  ['map-schema', getMapSchemaTests],
+  ['occupancy', getOccupancyTests],
+  ['pathfinding', getPathfindingTests],
+  ['movement', getMovementTests],
+  ['action-definition', getActionDefinitionTests],
+  ['action-instance', getActionInstanceTests],
+  ['action-resolver', getActionResolverTests],
+  ['relationship', getRelationshipTests],
+  ['group', getGroupTests],
+  ['governance', getGovernanceTests],
+  ['ledger', getLedgerTests],
+  ['inventory', getInventoryTests],
+  ['jobs', getJobTests],
+  ['production', getProductionTests],
+  ['trade', getTradeTests],
+  ['weather', getWeatherTests],
+  ['resources', getResourceTests],
+  ['conflict', getConflictTests],
+  ['war', getWarTests],
+  ['quest', getQuestTests],
+  ['narrative-state', getNarrativeStateTests],
+  ['player-engine', getPlayerEngineTests],
+  ['ai-gateway', getAIGatewayTests],
+  ['world-read-model', getWorldReadModelTests],
+  ['pixel2d', getPixel2DTests],
+  ['snapshot-envelope', getSnapshotEnvelopeTests],
+  ['lod-policy', getLodPolicyTests],
 ];
 
 export async function runM0Tests() {

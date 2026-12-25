@@ -434,12 +434,12 @@ export function getEmotionSimulationTests() {
       },
     },
     {
-      name: 'M2.2.2 §snapshot: snapshot m2.3.0 termuat hash-identik; snapshot m2.2.0 tetap kompatibel tanpa migrasi emosi',
+      name: 'M2.2.2 §snapshot: snapshot m2.17.0 termuat hash-identik; snapshot m2.2.0 tetap kompatibel tanpa migrasi emosi',
       run() {
         const w = populated(3);
         stim(w, { valenceDelta: 15, arousalDelta: 5 });
         const snap = w.snapshot();
-        assertEqual(snap.engineVersion, 'm2.3.0');
+        assertEqual(snap.engineVersion, 'm2.17.0');
         const restored = WorldManager.restore(JSON.parse(JSON.stringify(snap)));
         assertEqual(restored.hash(), snap.stateHash);
         assertDeepEqual(restored.getState().emotions, w.getState().emotions);

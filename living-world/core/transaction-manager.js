@@ -228,4 +228,122 @@ export class TransactionManager {
       this._inTransaction = false;
     }
   }
+
+  /**
+   * B1 (§74.3): eksekusi satu TransactionPlan multi-event dalam SATU
+   * transaksi atomik; revision naik TEPAT SATU per plan sukses.
+   * Precondition (actor terdaftar, write-set ⊆ owns, patch domain ⊆
+   * declaredWriteSet, event type ∈ manifest.publishes, revision cocok,
+   * event ID unik) divalidasi SEBELUM mutator mana pun berjalan —
+   * kegagalan precondition mengembalikan failure tanpa menyentuh state.
+   * Plan: {context, eventDrafts, patches:[{domainId, eventId?, apply}]}
+   * patch.apply(draft, eventClone) dijalankan berurutan; domain patch
+   * tanpa eventId menerima event pertama plan.
+   */
+  executePlan(state, plan, registry = null) {
+    if (this._inTransaction) {
+      return failure(
+        'NESTED_TRANSACTION',
+        'Transaksi bersarang (nested transaction) ditolak: executePlan() dipanggil dari dalam transaksi lain',
+        null,
+        state,
+      );
+    }
+    const planFail = (code, message) => failure(code, message, null, state);
+    if (!isPlainObject(plan) || !isPlainObject(plan.context)
+      || !Array.isArray(plan.eventDrafts) || !Array.isArray(plan.patches)) {
+      return planFail('PLAN_INVALID', 'plan wajib {context, eventDrafts[], patches[]}');
+    }
+    const ctx = plan.context;
+    if (registry) {
+      const manifest = registry.getManifest(ctx.actorSystemId);
+      if (!manifest) return planFail('SYSTEM_UNKNOWN', 'actor tidak terdaftar: ' + ctx.actorSystemId);
+      const declared = Array.isArray(ctx.declaredWriteSet) ? ctx.declaredWriteSet : [];
+      for (const domainId of declared) {
+        if (!manifest.owns.includes(domainId)) {
+          return planFail('SYSTEM_WRITE_NOT_OWNED',
+            ctx.actorSystemId + ' mendeklarasikan write domain yang bukan miliknya: ' + domainId);
+        }
+      }
+      for (const patch of plan.patches) {
+        if (!isPlainObject(patch) || typeof patch.domainId !== 'string' || typeof patch.apply !== 'function') {
+          return planFail('PLAN_INVALID', 'patch wajib {domainId string, apply fungsi}');
+        }
+        if (!declared.includes(patch.domainId)) {
+          return planFail('WRITE_SET_MISMATCH',
+            'patch domain ' + patch.domainId + ' tidak tercantum pada declaredWriteSet');
+        }
+        if (!manifest.owns.includes(patch.domainId)) {
+          return planFail('SYSTEM_WRITE_NOT_OWNED',
+            ctx.actorSystemId + ' bukan pemilik domain patch ' + patch.domainId);
+        }
+      }
+      for (const event of plan.eventDrafts) {
+        if (isPlainObject(event) && typeof event.type === 'string'
+          && !manifest.publishes.includes(event.type)) {
+          return planFail('EVENT_PUBLISH_NOT_DECLARED',
+            ctx.actorSystemId + ' tidak mendeklarasikan publish event ' + event.type);
+        }
+      }
+    }
+    if (ctx.expectedRevision !== undefined && ctx.expectedRevision !== state.revision) {
+      return planFail('EXPECTED_REVISION_MISMATCH',
+        'expectedRevision ' + ctx.expectedRevision + ' != revision state ' + state.revision);
+    }
+
+    this._inTransaction = true;
+    try {
+      const normalizedEvents = [];
+      const seenIds = new Set();
+      for (const raw of plan.eventDrafts) {
+        let normalized;
+        try {
+          normalized = this.normalize(raw);
+        } catch (err) {
+          return planFail('EVENT_INVALID', 'event tidak dapat diserialisasi kanonik: ' + String((err && err.message) ?? err));
+        }
+        if (!isPlainObject(normalized)) return planFail('EVENT_INVALID', 'event harus berupa objek');
+        if (seenIds.has(normalized.id)) {
+          return planFail('EVENT_INVALID', 'event.id duplikat dalam satu plan: ' + normalized.id);
+        }
+        seenIds.add(normalized.id);
+        const eventErrors = this.validate(normalized, state);
+        if (eventErrors.length > 0) return planFail('EVENT_INVALID', eventErrors);
+        normalizedEvents.push(normalized);
+      }
+
+      let draft;
+      try {
+        draft = canonicalClone(state);
+      } catch (err) {
+        return planFail('STATE_INVALID', 'state awal tidak dapat diserialisasi kanonik: ' + String((err && err.message) ?? err));
+      }
+      try {
+        for (const patch of plan.patches) {
+          const matched = patch.eventId !== undefined
+            ? normalizedEvents.find(e => e.id === patch.eventId)
+            : normalizedEvents[0];
+          if (patch.eventId !== undefined && !matched) {
+            return planFail('PLAN_INVALID', 'patch.eventId tidak ditemukan dalam plan: ' + patch.eventId);
+          }
+          patch.apply(draft, matched ? canonicalClone(matched) : null);
+        }
+      } catch (err) {
+        return planFail('MUTATOR_FAILED', 'patch gagal, transaksi dibatalkan: ' + String((err && err.message) ?? err));
+      }
+      try {
+        for (const event of normalizedEvents) draft.eventLog.push(canonicalClone(event));
+        draft.revision = (Number(draft.revision) || 0) + 1;
+      } catch (err) {
+        return planFail('STATE_INVALID', 'state hasil transaksi tidak dapat diserialisasi kanonik: ' + String((err && err.message) ?? err));
+      }
+      const stateErrors = validateWorldState(draft, this.clock, { characterRules: this.characterRules });
+      if (stateErrors.length > 0) {
+        return planFail('STATE_INVALID', stateErrors.map(e => 'state hasil transaksi tidak valid: ' + e));
+      }
+      return { ok: true, errors: [], errorDetails: [], events: normalizedEvents, event: normalizedEvents[0] || null, state: draft };
+    } finally {
+      this._inTransaction = false;
+    }
+  }
 }

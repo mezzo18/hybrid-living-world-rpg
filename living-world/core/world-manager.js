@@ -7,6 +7,7 @@
 import { WorldClock } from './world-clock.js';
 import { EventBus } from './event-bus.js';
 import { TransactionManager } from './transaction-manager.js';
+import { executeCommand } from './transaction-context.js';
 import { SeededRNG } from './seeded-rng.js';
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { computeHash } from '../shared/utilities/hash.js';
@@ -22,7 +23,7 @@ import {
 } from '../character/emotion.js';
 
 export { SNAPSHOT_KIND, SNAPSHOT_VERSION };
-export const ENGINE_VERSION = 'm2.3.0';
+export const ENGINE_VERSION = 'm2.17.0';
 
 function assertPositiveInt(value, label) {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + ' harus integer positif');
@@ -74,6 +75,9 @@ export class WorldManager {
     }
     this.characterRules = this.transactions.characterRules ?? null;
     this.rng = new SeededRNG(seed);
+    // B1 (§74.3/§75.2): registry hasil command per idempotencyKey (runtime
+    // saja, BUKAN bagian WorldState — tidak memengaruhi hash/golden).
+    this._commandResults = new Map();
     this._state = {
       worldId,
       rulesetVersion,
@@ -146,6 +150,24 @@ export class WorldManager {
   /** M2.2.1 API baca: clone seluruh entri emosi tercatat dalam urutan tersimpan deterministik (urutan karakter). */
   getEmotions() {
     return canonicalClone(this._state.emotions ?? []);
+  }
+
+  /**
+   * B4 (§77.4) API baca LifeStateV2 (read-only): clone entri V2 untuk
+   * characterId, atau null bila karakter/entri tidak ada. Tidak
+   * mengubah state/hash/RNG. Mutasi hanya lewat layanan biology.
+   */
+  getLifeState(characterId) {
+    if (typeof characterId !== 'string' || characterId.trim().length === 0) {
+      throw new TypeError('WorldManager.getLifeState: characterId wajib string tidak kosong');
+    }
+    const entry = (this._state.lifeStatesV2 ?? []).find(x => x && x.characterId === characterId);
+    return entry ? canonicalClone(entry) : null;
+  }
+
+  /** B4 API baca: clone seluruh entri LifeStateV2 dalam urutan tersimpan. */
+  getLifeStatesV2() {
+    return canonicalClone(this._state.lifeStatesV2 ?? []);
   }
 
   /**
@@ -244,6 +266,52 @@ export class WorldManager {
   /** Seperti dispatch, tapi event+id dibuatkan otomatis. @returns hasil dispatch */
   dispatchNew(input, mutator) {
     return this.dispatch(this.createEvent(input), mutator);
+  }
+
+  /**
+   * B1 (§74.3): commit satu TransactionPlan multi-event via executePlan.
+   * RNG disimpan & dipulihkan bila gagal (pola dispatch). Event sukses
+   * diterbitkan ke EventBus berurutan SETELAH commit atomik.
+   */
+  dispatchPlan(plan, registry = null) {
+    const rngBefore = this.rng.getState();
+    const result = this.transactions.executePlan(this._state, plan, registry);
+    if (!result.ok) {
+      this.rng.setState(rngBefore);
+      return {
+        ok: false, errors: result.errors, errorDetails: result.errorDetails || [],
+        events: [], event: null, state: this.getState(),
+      };
+    }
+    this._state = result.state;
+    for (const event of result.events) this.bus.publish(event, this._state);
+    return {
+      ok: true, errors: [], errorDetails: [],
+      events: canonicalClone(result.events),
+      event: result.events[0] ? canonicalClone(result.events[0]) : null,
+      state: this.getState(),
+    };
+  }
+
+  /**
+   * B1 (§74.3): jalur command resmi baru — precondition divalidasi sebelum
+   * handler dijalankan; idempotencyKey mencegah eksekusi ganda.
+   * @see executeCommand di transaction-context.js
+   */
+  dispatchCommand(command, context, handler, registry) {
+    return executeCommand(this, registry, command, context, handler);
+  }
+
+  _findCommandResult(idempotencyKey) {
+    return this._commandResults.get(idempotencyKey) || null;
+  }
+
+  _rememberCommandResult(idempotencyKey, entry) {
+    if (this._commandResults.size >= 10000) {
+      const oldest = this._commandResults.keys().next().value;
+      this._commandResults.delete(oldest);
+    }
+    this._commandResults.set(idempotencyKey, entry);
   }
 
   /**

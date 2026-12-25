@@ -469,7 +469,7 @@ export function getMemorySimulationTests() {
         const f = memoryScenario();
         const compat = replayEventsWithEmotionMigration(f.startSnap, f.events);
         assert(compat.ok);
-        assertEqual(compat.compatibilityMigration.applied, false, 'snapshot m2.3.0 bukan pra-emosi: tanpa migrasi emosi');
+        assertEqual(compat.compatibilityMigration.applied, false, 'snapshot m2.17.0 bukan pra-emosi: tanpa migrasi emosi');
         assertDeepEqual(compat.state.memories, f.finalState.memories, 'memories dipertahankan oleh jalur M2.2.3');
         assertEqual(compat.finalHash, compat.historicalReplayHash);
       },

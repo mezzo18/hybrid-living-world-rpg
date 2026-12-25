@@ -1,8 +1,11 @@
 # SPEC — Hybrid Living World RPG (adaptasi Perchance)
 
 Acuan desain lengkap: `BLUEPRINT.md` (Blueprint v1.0 dari Pegi share).
+Arsitektur induk: `MASTER-ARCHITECTURE.md` — aturan tertinggi pekerjaan proyek
+ini (versi rancangan tertulis di dalamnya apa adanya, termasuk status draf/gate);
+file ini adalah pemetaan adaptasi platformnya di Perchance.
 File ini mencatat pemetaan blueprint → implementasi di generator ini, dan scope tiap milestone.
-Jika SPEC dan BLUEPRINT bertentangan soal *perilaku/arsitektur*, BLUEPRINT menang.
+Jika SPEC dan BLUEPRINT bertentangan soal *perilaku/arsitektur*, BLUEPRINT menang (di bawah MASTER-ARCHITECTURE.md).
 Jika soal *stack/runtime*, SPEC menang karena Perchance berjalan di iframe browser.
 
 ## Prinsip yang tidak boleh dilanggar (blueprint §1, §3, §19)
@@ -582,12 +585,150 @@ diputuskan layak disimpan.
   tetap ditolak `validateSnapshot`/`WorldManager.restore`. Aman karena
   TransactionManager & replay mendorong event ke `eventLog` sebelum validasi;
   snapshot lama tanpa `MEMORY_STORED` tidak terpengaruh. 4 tes tamper baru.
-  Penerimaan M2.3.0 menunggu audit ulang Pegi.
+  **M2.3.0 DITERIMA** untuk lingkup Memory Core Foundation termasuk review-fix
+  ini (audit Pegi: `docs/changelog/M2.3.0-ACCEPTANCE.md` di GitHub —
+  implementation commits `7285283`, `fbf56b8a`, `7051396`, `b4c27bad`; hasil
+  CI independen 368/368 pada ketiga job dicatat dokumen tersebut).
+  Sinkronisasi status ini di Perchance bersifat dokumentasi saja (2026-12-25,
+  atas jawaban Pegi) — tanpa perubahan kode/event/schema/versi M2.3.0, dan
+  tanpa klaim bahwa Sane menjalankan ulang tes penerimaan.
 - **Versi:** ENGINE_VERSION m2.2.3 -> m2.3.0; TEST_SUITE_VERSION M2.2.3 ->
   M2.3.0. Golden M0 `32c31f71fe07a438` (tick 43650), integrasi A/B
   `35ed6058a4c17d20`, dan scheduler (7200 aksi/30 hari) tidak berubah —
   memory tidak memengaruhi action selection. 321 tes lama + 47 tes baru
   (memory 21 — 17 fondasi + 4 review-fix integritas; memory-simulation 26) = 368 tes.
+
+## M2.3.1 — Memory Retrieval Foundation
+
+Retrieval metadata deterministik read-only di atas fondasi M2.3.0 yang
+DITERIMA (spesifikasi: `docs/specs/M2.3.1-MEMORY-RETRIEVAL-FOUNDATION.md`
+di repo, disetujui mezzo18 2026-12-25; paragraf penutup spec lama yang
+masih meminta persetujuan adalah teks usang yang tidak membatalkan
+persetujuan — dicatat atas jawaban Pegi 2026-12-25). SENGAJA di luar
+scope: semantic/free-text search, embeddings/vector/LLM retrieval,
+automatic perception/formation, auto-promotion Working Memory, recall
+frequency, consolidation/compression/forgetting/decay/pruning,
+Belief/Knowledge, goals/planning/cognition/action selection, rumor/
+sharing antar-NPC.
+
+- **API:** `retrieveMemories(manager, query)` di
+  `character/memory-retrieval.js` (barrel mengekspornya + konstanta
+  `MEMORY_RETRIEVAL_*`). Query tertutup: `{ownerId wajib string tak
+  kosong, memoryTypes? 1..64 extensible, sourceTypes?
+  direct|reported|inferred, relatedCharacterIds?, locationIds?,
+  minConfidence?/minImportance? finite 0..1 inklusif, fromTick?/toTick?
+  integer ≥ 0 inklusif dan ≤ current tick (from ≤ to), sort?
+  priority|newest|oldest|insertion (default priority), limit? integer
+  1..32 (default 8)}`. Array filter harus non-kosong, string tak kosong,
+  tanpa duplikat. Owner tak dikenal → `null` (pola read API M2.3.0);
+  related/location tak terdaftar → throw TypeError (input invalid,
+  bukan hasil kosong); query invalid lain → TypeError/RangeError
+  dengan path/field jelas; input query tidak dimutasi.
+- **Filtering:** semua dimensi yang diberikan digabung AND; dalam satu
+  array filter berlaku OR. Record lolos bila memoryType/sourceType/
+  locationId termasuk himpunan query (record tanpa locationId tidak
+  pernah cocok filter lokasi), relatedCharacterIds beririsan, confidence/
+  importance ≥ minimum, dan tick timestamp dalam rentang inklusif.
+  Hanya record milik `ownerId` yang dibaca — isolasi owner terjaga.
+- **Ranking:** priority = importance desc, confidence desc, timestamp.tick
+  desc, ID asc; newest = tick desc lalu importance/confidence desc, ID
+  asc; oldest = tick asc lalu importance/confidence desc, ID asc;
+  insertion = urutan append `state.memories`. Perbandingan ID code-point
+  (`<`/`>`), bukan `localeCompare`. Ranking adalah heuristic metadata,
+  bukan skor kebenaran/semantic relevance; `emotionalImpact` tidak ikut.
+- **Hasil:** `{ok:true, ownerId, currentTick, sort, totalMatches,
+  returnedCount, truncated, memories}` — memories adalah deep clone
+  (`canonicalClone`), terurut dan dibatasi limit; tanpa internal score.
+- **Read-only:** tidak membuat event, tidak mengonsumsi RNG, tidak
+  mengubah hash/revision/eventLog/currentTime/memories/workingMemories,
+  tidak mencatat recall, dan tidak memanggil `setWorkingMemory` —
+  memilih hasil untuk working set tetap langkah eksplisit caller
+  (§6 spec: retrieve → pilih maks 8 ID → `setWorkingMemory`).
+- **Kompatibilitas & versi:** ENGINE_VERSION m2.3.0 → m2.3.1;
+  TEST_SUITE_VERSION M2.3.0 → M2.3.1; snapshot schema tetap versi 1;
+  `memory.js`, `memory-simulation.js`, reducer, state-validator,
+  read API WorldManager, WorldState shape, dan Character Schema TIDAK
+  diubah dari M2.3.0 (hanya marker versi di dua tes lama diperbarui
+  m2.3.0 → m2.3.1). Snapshot m2.3.0 dengan/tanpa memory fields restore
+  identik; raw replay M2.3.0 tidak berubah; golden M0
+  `32c31f71fe07a438` (tick 43650), integrasi A/B `35ed6058a4c17d20`,
+  scheduler 7200 aksi/30 hari tidak berubah. 368 tes lama + 29 tes baru
+  (`memory-retrieval.test.js`) = 397 tes.
+- **Status:** terimplementasi lokal Perchance, **belum diterima** —
+  menunggu audit Pegi; changelog penerimaan belum ditulis sebelum audit.
+  Sistem lanjutan blueprint v1.4 (B1+) tidak dimulai sampai dokumen
+  induk & paket handoff benar-benar tersedia serta statusnya jelas
+  (kesimpulan Pegi 2026-12-25); penempatan/status `MASTER-ARCHITECTURE.md`
+  tidak diubah sepihak sebelum Pegi menetapkan struktur repository.
+
+## Blueprint v1.4 — Program B1–B13 (m2.17.0, selesai lokal 2026-12-25)
+
+Program lengkap Addendum §73–98 Blueprint v1.4 dilaksanakan dalam urutan
+§95 B1–B13 di atas fondasi M2.3.1, versi engine m2.3.1 → **m2.17.0**
+(TEST_SUITE_VERSION **M2.17.0**), total **747 tes** (397 lama + 350 baru).
+Kontrak penerimaan tetap keputusan Pegi — bagian ini adalah spesifikasi
+implementasi, **bukan** changelog penerimaan; status program: menunggu
+audit Pegi dan gate GitHub Actions setelah push pemilik.
+
+- **Kompatibilitas additive (semua batch):** setiap collection domain baru
+  bersifat opsional pada WorldState (hanya divalidasi bila ada); snapshot
+  v1 lama tetap termuat tanpa default sintetis; golden standar M0
+  `32c31f71fe07a438` (tick 43650) dan integrasi A/B `35ed6058a4c17d20`
+  tidak berubah; setiap event baru wajib reducer replay exact
+  (`event-replay.js`); AI tetap tidak pernah menjadi otoritas state.
+- **B1 (§74)** Registry & WriteBarrier: registry domain tertutup,
+  transaksi hanya lewat jalur resmi. **B2 (§75.1)** SessionDriver:
+  lifecycle STOPPED/ACTIVE/PAUSED, frame rasional integer tanpa float,
+  remainder persisten. **B3 (§75.2–75.6)** WorldRuntime FIFO tunggal,
+  commit atomik per segmen, global scheduler deterministik
+  (`advanceLifeSimulation` legacy tidak berubah semantiknya).
+  **B4 (§77)** LifeStateV2/Biology: needs rasional tanpa float,
+  migrasi V1→V2 murni idempoten. **B5 (§78)** Psychology: motivation,
+  internal conflict, EmotionStateV2 sebagai adapter baca-saja.
+  **B6 (§79)** Perception: observasi tiga-nilai VISIBLE/NOT_VISIBLE/
+  UNKNOWN, belief dari evidence ter-commit saja.
+  **B7a (§80)** MemoryLifecycle: capture hanya dari ObservationRecord
+  eksplisit, metadata terpisah dari MemoryRecord M2.3.0.
+  **B7b (§81)** Cognition: goal/decision/planner (UCS berbudget),
+  bobot evaluator OD-04 beku. **B8 (§82)** Spatial: map/occupancy/
+  pathfinding A* deterministik/movement. **B9 (§83)** Action:
+  reservasi atomik, completion mensyaratkan handler efek terdaftar.
+- **B10 (§84–86)** Society/Economy/Ecology: relationship (skor integer,
+  evidence wajib di eventLog), group & governance (quorum fraksi
+  integer), ledger/inventory/jobs/production/trade (transaksi atomik,
+  akrual rasional), weather murni tabel tanpa RNG, resources regenerasi
+  rasional split-invariance.
+- **B11 (§87–89)** Conflict(non-lethal)/Quest/Player/AI: conflict &
+  war hanya mencatat record resolusi (engine tidak menulis
+  health/economy), crime alleged→validated/dismissed, quest dievaluasi
+  hanya dari event ter-commit (teks naratif tidak dapat menyelesaikan),
+  player intent deterministik, AI gateway hanya enrichment
+  untrusted-berprovenance.
+- **B12 (§89.3)** ReadModel + Pixel2D: proyeksi murni committed state
+  (deep-frozen, pending command tidak pernah masuk model), renderer/
+  input-adapter/asset-manifest/ui-time-controls tanpa event baru —
+  presentasi tidak menyentuh state/hash simulasi.
+- **B13 (§90–91)** SnapshotEnvelopeV2 (hashAlgorithmVersion
+  `cyrb53-v1`, envelopeHash menutup semua field selain dirinya),
+  MigrationRegistry (step +1 versi, menolak gap/cycle/mundur),
+  TwoSlotJournal (write slot → read-back verify → pointer commit;
+  adapter duck-typed tanpa klaim atomicReplace), dan LOD policy
+  **disabled secara default** (defaultClass wajib FULL; kelas kritis
+  §91.2 tidak pernah di-LOD).
+- **Deviasi lokal yang dicatat untuk audit Pegi** (bukan keputusan
+  arsitektur besar): penengkaran beberapa skema yang tidak didefinisikan
+  blueprint secara eksplisit (mis. RewardDefinition quest, format
+  intent pemain, metadata lifecycle memory di `character/`), event
+  tambahan untuk API yang daftar event blueprint-nya tidak memuat
+  event pembuatan (movement B8, locality sejenis), dan export konstanta
+  retrieval B6/B0 melebihi daftar §76 — semuanya terdokumentasi di
+  checkpoint batch `scratch/CURRENT_TASK.md` versi Perchance dan
+  menunggu penilaian Pegi.
+- **Verifikasi:** suite penuh dua run identik hasil-hash `5ecdc6eb`;
+  runner publik `--twice` terhadap bundle terpublikasi: 747/747,
+  goldenMatch, secondRun identical. Run browser-preview penuh dan Node
+  asli adalah **NOT RUN** jujur di sesi implementasi — gate resmi =
+  GitHub Actions setelah push pemilik.
 
 ## Milestone berikutnya (urutan blueprint §20)
 

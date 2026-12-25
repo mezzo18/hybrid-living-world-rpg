@@ -1,17 +1,32 @@
-Hybrid Living World RPG — salinan review M2.3.0 Memory Core Foundation (engine m2.3.0, suite M2.3.0, 368 tes).
-Spesifikasi: docs/specs/M2.3.0-MEMORY-CORE-FOUNDATION.md (branch docs/project-documentation).
+Hybrid Living World RPG — salinan review Blueprint v1.4 Program B1–B13 SELESAI (engine m2.17.0, suite M2.17.0, 747 tes).
+Implementer: Sane. Pemilik: mezzo18. Auditor: Pegi.
+Spesifikasi: Blueprint v1.4 Addendum §73–98 (kontrak B1–B13, urutan §95).
 
 Perchance adalah sumber runtime; GitHub adalah salinan audit. Struktur zip mengikuti repo:
-- living-world/  source engine Perchance (termasuk character/memory.js, character/memory-simulation.js, tests/memory.test.js, tests/memory-simulation.test.js)
-- ai/            bundle terpublikasi + golden + runner independen
+- living-world/  source engine Perchance (seluruh modul B1–B13 + semua tests)
+- ai/            bundle terpublikasi + golden + runner independen (run-tests.mjs)
 - perchance/     index.html + main.pjs
 - docs/          BLUEPRINT.md
+- MASTER-ARCHITECTURE.md (root; salinan dokumen induk v1.0-draft tersimpan — penempatan/status final menunggu penetapan Pegi, jangan dianggap superseded/ditetapkan oleh zip ini)
 - README.md, SPEC.md, AI-TEST.md (root)
 
-M2.3.0: MemoryRecord append-only berprovenance + WorkingMemoryEntry (maks 8) hanya via
-storeMemory/setWorkingMemory dan event MEMORY_STORED/WORKING_MEMORY_UPDATED; snapshot lama
-tanpa memory fields restore hash-identik. Tanpa perception/retrieval/consolidation/
-compression/forgetting/beliefs/cognition/AI memory. Golden 32c31f71fe07a438 (tick 43650)
-dan integrasi 35ed6058a4c17d20 tidak berubah.
+Cakupan program: B1 Registry/WriteBarrier — B2 SessionDriver — B3 WorldRuntime/
+GlobalScheduler — B4 LifeStateV2/Biology — B5 Psychology — B6 Perception —
+B7a MemoryLifecycle — B7b Cognition (Goal/Decision/Planner) — B8 Spatial —
+B9 Action — B10 Society/Economy/Ecology — B11 Conflict(non-lethal)/Quest/
+Player/AI tenant — B12 WorldReadModel + Pixel2D presentation — B13
+SnapshotEnvelopeV2/MigrationRegistry/TwoSlotJournal/LOD (disabled by default).
 
-Review fix integritas snapshot (saran audit Pegi sebelum penerimaan M2.3.0, versi tetap m2.3.0): state-validator mengikat setiap MemoryRecord ke event MEMORY_STORED penyimpanannya dua arah (id mem_<event.id>, payload sama persis, targetIds [ownerId], timestamp sama persis, eventId sumber sebelum event penyimpanan; setiap event penyimpanan wajib memiliki record). Snapshot yang diedit lalu stateHash dihitung ulang tetap ditolak. Penerimaan M2.3.0 menunggu audit ulang Pegi.
+Kontrak kunci: collections domain baru opsional (snapshot v1 lama tetap termuat);
+setiap event baru punya reducer replay exact; AI tidak pernah menjadi otoritas
+state; golden 32c31f71fe07a438 (tick 43650) dan integrasi 35ed6058a4c17d20 tidak
+berubah. Verifikasi sesi: suite penuh 747/747 dua run identik (resultsHash
+5ecdc6eb); runner publik --twice terhadap bundle terpublikasi goldenMatch +
+secondRun identical. Artefak: bundle d3edbb99…js, runner 967b15bd…js,
+report 51dc6a8e…json (URL penuh di README.md/AI-TEST.md/index.html).
+
+Status: Program B1–B13 BELUM diterima — menunggu audit Pegi. Changelog
+penerimaan belum ditulis sebelum audit. Run browser-preview penuh dan Node
+asli NOT RUN di sesi pembuatan (gate resmi = GitHub Actions setelah push
+pemilik dari Termux; saran pesan commit: "feat: Blueprint v1.4 B1-B13 complete
+engine (m2.17.0, 747 tests)").

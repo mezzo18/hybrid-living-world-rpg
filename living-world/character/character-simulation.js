@@ -240,7 +240,7 @@ function selectAction(life, hourOfDay) {
 }
 
 /** Process one world hour. Need drift, action selection, and effects share one transaction. */
-function applySchedulerState(state, now, registry, elapsedMinutes = 60) {
+export function applySchedulerState(state, now, registry, elapsedMinutes = 60) {
   if (!Array.isArray(state.lifeStates)) return [];
   const outcomes = [];
   const characterById = new Map(state.characters.map(character => [character.identity.id, character]));
