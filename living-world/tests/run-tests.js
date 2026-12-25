@@ -21,6 +21,7 @@ import { getCharacterSimulationTests } from './character-simulation.test.js';
 import { getPersonalityTests } from './personality.test.js';
 import { getEmotionTests } from './emotion.test.js';
 import { getEmotionSimulationTests } from './emotion-simulation.test.js';
+import { getEmotionReplayTests } from './emotion-replay.test.js';
 import { WorldManager, ENGINE_VERSION } from '../core/world-manager.js';
 
 export { runIntegratedScenario } from './integration-scenario.js';
@@ -29,9 +30,9 @@ export { runIntegratedScenario } from './integration-scenario.js';
  * Versi test suite (Independent Execution Compatibility): diekspor bundle agar
  * runner independen melaporkan testSuiteVersion dari kode aktual yang dijalankan,
  * bukan dari konstanta yang disalin. Stage engine adalah ENGINE_VERSION dari
- * world-manager.js (m2.2.2 sejak M2.2.2; hash skenario standar tidak berubah).
+ * world-manager.js (m2.2.3 sejak M2.2.3; hash skenario standar tidak berubah).
  */
-export const TEST_SUITE_VERSION = 'M2.2.2';
+export const TEST_SUITE_VERSION = 'M2.2.3';
 
 const SUITES = [
   ['clock', getClockTests],
@@ -54,6 +55,7 @@ const SUITES = [
   ['personality', getPersonalityTests],
   ['emotion', getEmotionTests],
   ['emotion-simulation', getEmotionSimulationTests],
+  ['emotion-replay', getEmotionReplayTests],
 ];
 
 export async function runM0Tests() {

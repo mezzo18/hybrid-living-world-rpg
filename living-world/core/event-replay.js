@@ -23,7 +23,7 @@ import { WorldClock } from './world-clock.js';
 import { TransactionManager } from './transaction-manager.js';
 import { validateSnapshot, validateWorldState } from './state-validator.js';
 import { validatePersonalityEntry } from '../character/personality.js';
-import { validateEmotionEntry } from '../character/emotion.js';
+import { validateEmotionEntry, applyEmotionMigration, isPreEmotionSnapshot } from '../character/emotion.js';
 import {
   EMOTION_STIMULUS_PAYLOAD_FIELDS,
   applyEmotionStimulusToDraft,
@@ -515,4 +515,133 @@ export function replayEvents(initialSnapshot, events, options = {}) {
     return { ok: false, applied, state: draft, finalHash, firstFailure: null, firstDifference };
   }
   return { ok: true, applied, state: draft, finalHash, firstFailure: null, firstDifference: null };
+}
+
+/** Kebijakan kompatibilitas replay M2.2.3: baseline emosi m2.2.0 untuk snapshot pra-emosi. */
+export const EMOTION_COMPATIBILITY_POLICY = 'emotion-baseline-m2.2.0';
+
+/**
+ * Replay kompatibilitas (M2.2.3): jalankan replayEvents() MENTAH apa adanya,
+ * lalu — hanya bila snapshot awal adalah versi pra-emosi menurut
+ * isPreEmotionSnapshot() yang sudah ada — terapkan applyEmotionMigration()
+ * (kebijakan yang sama dengan WorldManager.restore) pada clone hasil replay.
+ *
+ * replayEvents() SENGAJA tidak diubah: ia tetap true event replay mentah yang
+ * hanya menerapkan fakta tercatat (event populasi historis tanpa emotions
+ * tetap direplay tanpa emosi yang dikarang). API ini tidak menggantikannya;
+ * ia hanya menambahkan lapisan kompatibilitas hasil akhir.
+ *
+ * Migrasi tidak mengubah eventLog, revision, nextEventSeq, atau RNG; tidak
+ * ada event sintetis, tidak ada dispatch()/AI/Math.random()/Date.now(), dan
+ * input snapshot/events tidak dimutasi (applyEmotionMigration meng-clone).
+ * Snapshot m2.2.0+ dipertahankan apa adanya (termasuk yang tanpa emotions);
+ * format malformed/lineage tak didukung gagal pada validasi snapshot di
+ * replayEvents() sebelum migrasi apa pun dipertimbangkan.
+ *
+ * @param {Object} initialSnapshot snapshot (atau WorldManager — snapshot()nya diambil satu kali)
+ * @param {Object[]} events event tercatat, berurutan menaik menurut tick
+ * @param {Object} [options]
+ * @param {Object<string, Function>} [options.reducers] diteruskan ke replayEvents()
+ * @param {string} [options.expectedHash] dibandingkan terhadap hash AKHIR pasca-migrasi
+ * @param {Object} [options.expectedState] dibandingkan terhadap state AKHIR pasca-migrasi
+ * @param {{hash?: string, state?: Object}} [options.expected] alias expectedHash/expectedState
+ * @returns hasil replayEvents() ditambah:
+ *   historicalReplayHash — hash hasil replay mentah sebelum migrasi;
+ *   finalHash — hash state yang dikembalikan setelah migrasi;
+ *   compatibilityMigration — {applied, sourceEngineVersion,
+ *     policy: 'emotion-baseline-m2.2.0', addedCharacterIds} dengan urutan
+ *     deterministik mengikuti urutan characters. Bila migrasi gagal:
+ *     ok=false, firstFailure.code='REPLAY_MIGRATION_FAILED', dan state mentah
+ *     dikembalikan utuh tanpa mutasi parsial.
+ */
+export function replayEventsWithEmotionMigration(initialSnapshot, events, options = {}) {
+  if (!Array.isArray(events)) throw new TypeError('replayEventsWithEmotionMigration: events harus berupa array');
+  const opts = (options && typeof options === 'object') ? options : {};
+
+  // Snapshot awal diambil satu kali (WorldManager → snapshot()nya); versi
+  // sumber dibaca dari snapshot itu — tidak ada parser/gating baru.
+  let snapshot = initialSnapshot;
+  if (snapshot && typeof snapshot === 'object' && typeof snapshot.snapshot === 'function' && typeof snapshot.getState === 'function') {
+    snapshot = snapshot.snapshot();
+  }
+  const sourceEngineVersion = (snapshot && typeof snapshot === 'object' && snapshot.engineVersion !== undefined)
+    ? snapshot.engineVersion
+    : null;
+  const blankMigration = () => ({
+    applied: false,
+    sourceEngineVersion,
+    policy: EMOTION_COMPATIBILITY_POLICY,
+    addedCharacterIds: [],
+  });
+  const migrationFailure = (raw, historicalReplayHash, message) => ({
+    ok: false,
+    applied: raw.applied,
+    state: raw.state,
+    finalHash: historicalReplayHash,
+    historicalReplayHash,
+    compatibilityMigration: blankMigration(),
+    firstFailure: { index: -1, eventId: null, code: 'REPLAY_MIGRATION_FAILED', message },
+    firstDifference: null,
+  });
+
+  // 1) Replay mentah tanpa expectation check. Gagal → kembali apa adanya,
+  //    migrasi tidak dijalankan.
+  const raw = replayEvents(snapshot, events, { reducers: opts.reducers });
+  if (!raw.ok) {
+    return { ...raw, historicalReplayHash: raw.finalHash, compatibilityMigration: blankMigration() };
+  }
+  const historicalReplayHash = raw.finalHash;
+  let finalState = raw.state;
+  let finalHash = raw.finalHash;
+  let compatibilityMigration = blankMigration();
+
+  // 2) Hanya snapshot pra-emosi yang dimigrasi; sisanya apa adanya.
+  if (isPreEmotionSnapshot(sourceEngineVersion)) {
+    try {
+      const beforeIds = new Set((Array.isArray(raw.state.emotions) ? raw.state.emotions : [])
+        .map(x => x && x.characterId).filter(x => typeof x === 'string'));
+      const migrated = applyEmotionMigration(raw.state);
+      const migClock = new WorldClock(migrated.calendar);
+      const errors = validateWorldState(migrated, migClock);
+      if (errors.length > 0) {
+        return migrationFailure(raw, historicalReplayHash,
+          'migrasi kompatibilitas emosi gagal validasi: ' + errors.join('; '));
+      }
+      const afterIds = new Set((Array.isArray(migrated.emotions) ? migrated.emotions : [])
+        .map(x => x && x.characterId).filter(x => typeof x === 'string'));
+      const addedCharacterIds = (Array.isArray(migrated.characters) ? migrated.characters : [])
+        .map(c => c && c.identity && c.identity.id)
+        .filter(id => typeof id === 'string' && !beforeIds.has(id) && afterIds.has(id));
+      finalState = migrated;
+      finalHash = computeHash(migrated);
+      compatibilityMigration = {
+        applied: true,
+        sourceEngineVersion,
+        policy: EMOTION_COMPATIBILITY_POLICY,
+        addedCharacterIds,
+      };
+    } catch (err) {
+      return migrationFailure(raw, historicalReplayHash,
+        'migrasi kompatibilitas emosi gagal: ' + String((err && err.message) ?? err));
+    }
+  }
+
+  // 3) Expectation dibandingkan terhadap hasil akhir setelah migrasi.
+  const expectedHash = opts.expectedHash ?? (opts.expected && opts.expected.hash) ?? undefined;
+  const expectedState = opts.expectedState ?? (opts.expected && opts.expected.state) ?? undefined;
+  let firstDifference = null;
+  if (expectedState !== undefined) firstDifference = firstStateDifference(finalState, expectedState);
+  if (!firstDifference && expectedHash !== undefined && expectedHash !== finalHash) {
+    firstDifference = { component: 'finalHash', expected: expectedHash, actual: finalHash };
+  }
+  return {
+    ok: !firstDifference,
+    applied: raw.applied,
+    state: finalState,
+    finalHash,
+    historicalReplayHash,
+    compatibilityMigration,
+    firstFailure: null,
+    firstDifference,
+  };
 }

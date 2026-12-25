@@ -12,7 +12,7 @@ export { EventBus } from './core/event-bus.js';
 export { TransactionManager } from './core/transaction-manager.js';
 export { validateWorldState, validateSnapshot } from './core/state-validator.js';
 export { WorldManager, SNAPSHOT_KIND, SNAPSHOT_VERSION, ENGINE_VERSION } from './core/world-manager.js';
-export { replayEvents, DEFAULT_REPLAY_REDUCERS, timeAdvancedReducer, locationsCreatedReducer, npcPopulationCreatedReducer, emotionStimulusAppliedReducer, emotionDecayAppliedReducer } from './core/event-replay.js';
+export { replayEvents, replayEventsWithEmotionMigration, EMOTION_COMPATIBILITY_POLICY, DEFAULT_REPLAY_REDUCERS, timeAdvancedReducer, locationsCreatedReducer, npcPopulationCreatedReducer, emotionStimulusAppliedReducer, emotionDecayAppliedReducer } from './core/event-replay.js';
 export {
   CHARACTER_SCHEMA_VERSION,
   SUPPORTED_CHARACTER_SCHEMA_VERSIONS,

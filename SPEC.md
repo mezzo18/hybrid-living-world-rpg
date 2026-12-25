@@ -481,6 +481,49 @@ di event log). Emosi tetap TIDAK memengaruhi scheduler/selectAction.
   dengan/without stimulus sesudah 30 hari (7200 aksi); scheduler tidak pernah
   mengubah emosi (decay hanya lewat advanceEmotionDecay eksplisit).
 
+## M2.2.3 — Emotion Replay Compatibility
+
+Menutup celah kompatibilitas replay historis pra-M2.2.0 yang belum memiliki
+data emosi, TANPA mengubah semantik `replayEvents()`.
+
+- **API baru:** `replayEventsWithEmotionMigration(initialSnapshot, events, options)`
+  di `living-world/core/event-replay.js` (diekspor barrel + bundle). `replayEvents()`
+  tidak diubah sama sekali — tetap true event replay mentah yang hanya
+  menerapkan fakta tercatat (event populasi historis tanpa `payload.emotions`
+  tetap direplay tanpa emosi yang dikarang); API baru tidak menggantikannya.
+- **Algoritma:** (1) bila input WorldManager, ambil `snapshot()` satu kali;
+  (2) `replayEvents()` mentah tanpa expectation check (`options.reducers`
+  diteruskan); gagal -> kembali apa adanya, migrasi tidak dijalankan;
+  (3) `historicalReplayHash` = hash hasil mentah; (4) hanya bila snapshot awal
+  pra-emosi menurut `isPreEmotionSnapshot()` yang sudah ada (absen / m0.* /
+  m1.* / m2.0.* / m2.1.*), `applyEmotionMigration()` diterapkan pada clone
+  hasil replay (baseline valence 50 / arousal 20 / tick 0 / stimulus null —
+  kebijakan yang sama dengan `WorldManager.restore`), entri yang sudah ada
+  dipertahankan, tanpa duplikat; (5) hasil divalidasi `validateWorldState()`
+  dengan `WorldClock` dari kalender hasil — gagal -> `REPLAY_MIGRATION_FAILED`
+  dengan state mentah utuh; (6) expectation (`expectedHash`/`expectedState`)
+  dibandingkan terhadap hasil AKHIR pasca-migrasi.
+- **Hasil:** struktur `replayEvents()` +
+  `compatibilityMigration: {applied, sourceEngineVersion, policy:
+  'emotion-baseline-m2.2.0', addedCharacterIds[]}` (urutan mengikuti
+  `characters`, deterministik; ekspor `EMOTION_COMPATIBILITY_POLICY`).
+  `finalHash` = hash state yang dikembalikan; tanpa migrasi (m2.2.0+) kedua
+  hash identik dan `addedCharacterIds` kosong. Snapshot m2.2.0 tanpa emotions
+  tetap dipertahankan apa adanya; format malformed/lineage tak didukung
+  tetap gagal pada `validateSnapshot` yang sudah ada (sebelum migrasi).
+  World tanpa karakter tetap tanpa kunci `emotions` baru.
+- **Invariant:** input snapshot/events tidak dimutasi; eventLog historis
+  tidak diedit; tidak ada event migration sintetis; revision,
+  `nextEventSeq`, dan RNG tidak berubah oleh migrasi; tanpa AI/
+  `Math.random()`/`Date.now()`/EventBus/`dispatch()` pada tahap migrasi.
+  Event stimulus/decay M2.2.2 tetap direplay benar dan entri hasil stimulasinya
+  dipertahankan oleh migrasi.
+- **Versi:** ENGINE_VERSION m2.2.2 -> m2.2.3; TEST_SUITE_VERSION M2.2.2 ->
+  M2.2.3; schema snapshot tetap versi 1, struktur entri emosi tidak berubah,
+  tanpa event baru. Scheduler/RNG/Character Schema v1 tidak disentuh.
+  Golden M0 `32c31f71fe07a438` (tick 43650) dan integrasi A/B
+  `35ed6058a4c17d20` tidak berubah; 304 tes lama + 17 tes baru = 321 tes.
+
 ## Milestone berikutnya (urutan blueprint §20)
 
 - M1 Character Foundation: skema+generator NPC berbasis seed, biology, needs dasar,

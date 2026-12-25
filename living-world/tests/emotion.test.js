@@ -410,7 +410,7 @@ export function getEmotionTests() {
         assertEqual(s.emotions.length, 10);
         for (const entry of s.emotions) assertDeepEqual(entry, baseline(entry.characterId));
         assert(validateEmotionCollection(s.emotions, s.characters).valid);
-        assertEqual(restored.snapshot().engineVersion, 'm2.2.2');
+        assertEqual(restored.snapshot().engineVersion, 'm2.2.3');
         assertDeepEqual(s.characters.map(x => x.identity.id), before.characters.map(x => x.identity.id));
       },
     },
