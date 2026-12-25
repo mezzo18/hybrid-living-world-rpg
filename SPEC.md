@@ -298,7 +298,7 @@ Status verifikasi terakhir pada commit e6dacc116f22ffbf380f62cf21268e94e7664630:
 - Source-native Node 22.24.0: 195/195 PASS, dua eksekusi identik.
 - Golden M0 tetap 32c31f71fe07a438, final tick 43650.
 - Bundle historis M1.0.2: 179/179 PASS, dua eksekusi identik.
-- Preview UI M1.1: runtime browser/Perchance terverifikasi setelah integrasi dari GitHub (commit 9781e2f) — panel NPC berfungsi (10 NPC, 30 hari, 7200 tindakan), suite 195/195 di browser & Worker, golden tetap. Dua perbaikan adaptasi Sane: path impor UI dan pemetaan els npc*.
+- Preview UI M1.1: runtime browser/Perchance terverifikasi setelah integrasi dari GitHub (commit 9781e2f) — panel NPC berfungsi (10 NPC, 30 hari, 7200 tindakan), suite 195/195 di browser & Worker, golden tetap. Dua perbaikan adaptasi Perchance: path impor UI dan pemetaan els npc*.
 - Workflow build bundle M1.1 otomatis dari source dan menguji hasil build; commit bundle terjadi hanya pada event push. (Workflow CI hanya di repo GitHub; bundle Perchance diregenerasi lokal saat integrasi.)
 
 ## M1.1.1 — Maintenance (UI, tanpa perubahan engine)
@@ -433,6 +433,161 @@ atau pengaruh emosi terhadap scheduler/action selection (dilarang pada tahap ini
 - **Scheduler tidak berubah:** emosi tidak dibaca selectAction/aksi/rate M1.1; hasil
   10 NPC × 30 hari tetap 7200 tindakan, tick 43200, outcome identik baseline M2.1.1,
   dan entri emosi tetap baseline sesudah simulasi.
+- **Review fix klasifikasi versi (M2.2.1):** klasifikasi pra-emotion kini memakai
+  parsing numerik `parseEngineVersion` (`m<major>.<minor>.<patch>`) dengan batas
+  numerik m2.2.0 — regex prefix lama salah mengklasifikasi `m2.10.0`. `validateSnapshot`
+  menolak format engineVersion malformed (mis. `m2.invalid`, pesan "format tidak valid")
+  sebelum jalur migrasi mana pun; format historis sah dan penolakan lineage `m9.*`
+  ("tidak kompatibel") tidak berubah. Snapshot m2.9.0/m2.10.0/m2.20.0 ter-restore tanpa
+  migrasi emosi (hash identik). ENGINE_VERSION tetap m2.2.0.
+
+## M2.2.2 — Emotion Dynamics Foundation
+
+Dinamika emosi deterministik di atas fondasi M2.2.1 — struktur entri emosi
+tidak berubah (tanpa decayRate/sourceEventId/riwayat di entri; sumber dicatat
+di event log). Emosi tetap TIDAK memengaruhi scheduler/selectAction.
+
+- **Modul:** `living-world/character/emotion-simulation.js` — satu-satunya definisi
+  decay & stimulus: `computeDecayedEmotion`, `computeStimulusEmotion`,
+  `applyEmotionStimulusToDraft`, `applyEmotionDecayToDraft` (helper murni bersama
+  service & reducer), `applyEmotionStimulus(manager, stimulus)`,
+  `advanceEmotionDecay(manager)`. Parameter awal: 1 poin per jam dunia penuh
+  menuju baseline valence 50 / arousal 20 (parameter teknis kalibrasi, bukan
+  klaim ilmiah), memakai `manager.clock.calendar.minutesPerHour`.
+- **Stimulus:** input `{characterId, stimulusType, valenceDelta, arousalDelta,
+  sourceEventId?, sourceCharacterId?}` — kontrak tertutup; karakter & sumber
+  (bila diberikan) harus terdaftar; delta integer -100..100; stimulusType label
+  non-kosong (tanpa mapping otomatis label->efek). Waktu stimulus = waktu dunia
+  saat ini (input tidak membawa tick). Proses: ambil emosi (baseline bila belum
+  ada entri) -> decay tertunda sampai tick kini -> tambah delta -> clamp 0..100
+  -> lastUpdatedTick=tick kini & lastStimulusType=label -> transaksi resmi
+  `EMOTION_STIMULUS_APPLIED` (targetIds tepat [characterId]; sourceEventId di
+  `cause.eventIds`; payload tanpa sourceEventId).
+- **Decay:** jam penuh = floor(elapsed/minutesPerHour); belum 1 jam = entri
+  tidak berubah; nilai bergerak tanpa melewati baseline; tick maju hanya
+  sebesar jam penuh yang diproses (ke target bila sudah baseline);
+  lastStimulusType tetap; hanya entri tersimpan diproses (tidak membuat entri
+  baru); tanpa perubahan = tanpa event/revision/hash baru.
+- **Replay:** reducer `EMOTION_STIMULUS_APPLIED` & `EMOTION_DECAY_APPLIED`
+  ditambahkan ke DEFAULT_REPLAY_REDUCERS; validasi penuh sebelum draft disentuh
+  (payload tertutup, target/timestamp/targetTick harus cocok dengan waktu
+  draft); hasil dihitung helper murni yang sama dengan service; event decay
+  no-op ditolak saat replay. Tanpa AI/RNG/waktu sistem/EventBus/dispatch.
+  Event historis M0..M2.2.1 direplay seperti semula.
+- **Versi:** ENGINE_VERSION m2.2.0 -> m2.2.2; TEST_SUITE_VERSION M2.2.0 -> M2.2.2;
+  schema snapshot tetap versi 1 dan struktur entri emosi tidak berubah, jadi
+  snapshot m2.2.0 maupun m2.2.2 termuat apa adanya (tanpa migrasi baru).
+- **Scheduler tidak berubah:** terbukti outcome lifeStates/characters identik
+  dengan/without stimulus sesudah 30 hari (7200 aksi); scheduler tidak pernah
+  mengubah emosi (decay hanya lewat advanceEmotionDecay eksplisit).
+
+## M2.2.3 — Emotion Replay Compatibility
+
+Menutup celah kompatibilitas replay historis pra-M2.2.0 yang belum memiliki
+data emosi, TANPA mengubah semantik `replayEvents()`.
+
+- **API baru:** `replayEventsWithEmotionMigration(initialSnapshot, events, options)`
+  di `living-world/core/event-replay.js` (diekspor barrel + bundle). `replayEvents()`
+  tidak diubah sama sekali — tetap true event replay mentah yang hanya
+  menerapkan fakta tercatat (event populasi historis tanpa `payload.emotions`
+  tetap direplay tanpa emosi yang dikarang); API baru tidak menggantikannya.
+- **Algoritma:** (1) bila input WorldManager, ambil `snapshot()` satu kali;
+  (2) `replayEvents()` mentah tanpa expectation check (`options.reducers`
+  diteruskan); gagal -> kembali apa adanya, migrasi tidak dijalankan;
+  (3) `historicalReplayHash` = hash hasil mentah; (4) hanya bila snapshot awal
+  pra-emosi menurut `isPreEmotionSnapshot()` yang sudah ada (absen / m0.* /
+  m1.* / m2.0.* / m2.1.*), `applyEmotionMigration()` diterapkan pada clone
+  hasil replay (baseline valence 50 / arousal 20 / tick 0 / stimulus null —
+  kebijakan yang sama dengan `WorldManager.restore`), entri yang sudah ada
+  dipertahankan, tanpa duplikat; (5) hasil divalidasi `validateWorldState()`
+  dengan `WorldClock` dari kalender hasil — gagal -> `REPLAY_MIGRATION_FAILED`
+  dengan state mentah utuh; (6) expectation (`expectedHash`/`expectedState`)
+  dibandingkan terhadap hasil AKHIR pasca-migrasi.
+- **Hasil:** struktur `replayEvents()` +
+  `compatibilityMigration: {applied, sourceEngineVersion, policy:
+  'emotion-baseline-m2.2.0', addedCharacterIds[]}` (urutan mengikuti
+  `characters`, deterministik; ekspor `EMOTION_COMPATIBILITY_POLICY`).
+  `finalHash` = hash state yang dikembalikan; tanpa migrasi (m2.2.0+) kedua
+  hash identik dan `addedCharacterIds` kosong. Snapshot m2.2.0 tanpa emotions
+  tetap dipertahankan apa adanya; format malformed/lineage tak didukung
+  tetap gagal pada `validateSnapshot` yang sudah ada (sebelum migrasi).
+  World tanpa karakter tetap tanpa kunci `emotions` baru.
+- **Invariant:** input snapshot/events tidak dimutasi; eventLog historis
+  tidak diedit; tidak ada event migration sintetis; revision,
+  `nextEventSeq`, dan RNG tidak berubah oleh migrasi; tanpa AI/
+  `Math.random()`/`Date.now()`/EventBus/`dispatch()` pada tahap migrasi.
+  Event stimulus/decay M2.2.2 tetap direplay benar dan entri hasil stimulasinya
+  dipertahankan oleh migrasi.
+- **Versi:** ENGINE_VERSION m2.2.2 -> m2.2.3; TEST_SUITE_VERSION M2.2.2 ->
+  M2.2.3; schema snapshot tetap versi 1, struktur entri emosi tidak berubah,
+  tanpa event baru. Scheduler/RNG/Character Schema v1 tidak disentuh.
+  Golden M0 `32c31f71fe07a438` (tick 43650) dan integrasi A/B
+  `35ed6058a4c17d20` tidak berubah; 304 tes lama + 17 tes baru = 321 tes.
+
+## M2.3.0 — Memory Core Foundation
+
+Fondasi penyimpanan long-term memory + working-memory index (spesifikasi:
+`docs/specs/M2.3.0-MEMORY-CORE-FOUNDATION.md` di branch dokumentasi repo).
+Milestone ini SENGAJA tidak mengimplementasikan automatic perception,
+retrieval, consolidation, compression, forgetting, beliefs, cognition,
+maupun AI memory — pemanggil secara eksplisit memberikan record yang sudah
+diputuskan layak disimpan.
+
+- **Data:** dua koleksi opsional top-level WorldState (pola
+  personalities/emotions; BUKAN nested Character Schema, schema v1 utuh):
+  `memories?: MemoryRecord[]` (append-only, immutable pada milestone ini)
+  dan `workingMemories?: WorkingMemoryEntry[]`. Key hanya dibuat transaksi
+  pertama yang relevan; absen = kosong bagi validator/API baca.
+- **MemoryRecord (kontrak tertutup):** `{id, ownerId, eventId?, content
+  1..2000, memoryType 1..64 extensible, timestamp WorldTime, locationId?,
+  sourceType direct|reported|inferred, sourceCharacterId?, confidence/
+  importance finite 0..1, emotionalImpact finite -1..1,
+  relatedCharacterIds[] unik terdaftar, relatedBeliefIds[] unik opaque}`.
+  ID deterministik `mem_<event.id>` dari `manager.createEvent()` (caller
+  tidak pernah mengirim id/timestamp); `eventId` sumber harus sudah tercatat
+  sebelum event penyimpanan; reported wajib sourceCharacterId terdaftar
+  selain owner.
+- **WorkingMemoryEntry:** `{ownerId unik, memoryIds terurut unik maks 8
+  (MAX_WORKING_MEMORY_ITEMS), lastUpdatedTick dari timestamp event}` —
+  indeks referensi ke record milik owner yang sama, bukan salinan konten.
+  Working set kosong berarti entry dihapus (bukan disimpan kosong).
+- **API:** `storeMemory(manager, input)` (validasi bentuk+referensi awal,
+  lalu satu transaksi `MEMORY_STORED`; sukses `{ok,event,memory}`, gagal
+  bentuk resmi manager); `setWorkingMemory(manager, {ownerId, memoryIds})`
+  (ganti atomik sesuai urutan; set sama & clear-saat-kosong no-op sukses
+  tanpa event; reorder adalah perubahan). Baca: `WorldManager.getMemory/
+  getMemories/getWorkingMemory` (clone; ID invalid TypeError; tak dikenal
+  null).
+- **Event & replay:** `MEMORY_STORED` (payload record lengkap; reducer
+  memvalidasi bentuk, targetIds tepat [ownerId], timestamp event == waktu
+  draft == record.timestamp, id tepat mem_<event.id>, seluruh referensi,
+  keunikan ID — lalu append) dan `WORKING_MEMORY_UPDATED` (payload tertutup
+  {ownerId, memoryIds}; reducer memvalidasi ownership/kapasitas dan menolak
+  event no-op). Helper draft murni bersama service & reducer
+  (`applyMemoryStoredToDraft`/`applyWorkingMemoryToDraft`); tanpa AI/RNG/
+  EventBus/dispatch/waktu sistem pada reducer.
+- **Snapshot:** schema tetap versi 1, TANPA migrasi/default sintetis baru —
+  snapshot m2.2.3 tanpa memory fields restore hash-identik; state-validator
+  memvalidasi memories/workingMemories bila hadir (referensi, keunikan,
+  timestamp <= tick kini) DAN ikatan record<->event penyimpanan (review fix
+  di bawah).
+- **Review fix integritas snapshot (saran audit Pegi, sebelum penerimaan):**
+  `checkMemoryEventLinks` di state-validator mengikat dua arah di setiap
+  `validateWorldState`: record.id tepat `mem_<event.id>`, payload event
+  `MEMORY_STORED` sama persis dengan record, `targetIds` tepat `[ownerId]`,
+  timestamp event sama persis `record.timestamp`, `eventId` sumber tercatat
+  sebelum event penyimpanan di eventLog; sebaliknya setiap event
+  `MEMORY_STORED` wajib memiliki MemoryRecord yang sesuai (termasuk bila key
+  `memories` dihapus). Snapshot yang diedit lalu `stateHash` dihitung ulang
+  tetap ditolak `validateSnapshot`/`WorldManager.restore`. Aman karena
+  TransactionManager & replay mendorong event ke `eventLog` sebelum validasi;
+  snapshot lama tanpa `MEMORY_STORED` tidak terpengaruh. 4 tes tamper baru.
+  Penerimaan M2.3.0 menunggu audit ulang Pegi.
+- **Versi:** ENGINE_VERSION m2.2.3 -> m2.3.0; TEST_SUITE_VERSION M2.2.3 ->
+  M2.3.0. Golden M0 `32c31f71fe07a438` (tick 43650), integrasi A/B
+  `35ed6058a4c17d20`, dan scheduler (7200 aksi/30 hari) tidak berubah —
+  memory tidak memengaruhi action selection. 321 tes lama + 47 tes baru
+  (memory 21 — 17 fondasi + 4 review-fix integritas; memory-simulation 26) = 368 tes.
 
 ## Milestone berikutnya (urutan blueprint §20)
 
