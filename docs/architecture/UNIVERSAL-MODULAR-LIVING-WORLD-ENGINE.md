@@ -258,7 +258,7 @@ Hal-hal berikut belum boleh diasumsikan sudah final:
 
 ## 13. Aturan dokumentasi dan pemisahan perubahan
 
-Dokumen arsitektur ini berada di direktori `docs/` dan memiliki riwayat commit terpisah dari perubahan implementasi Sane. Jangan menyalin atau menimpa file ini dari generator workflow managed by Sane.
+Dokumen arsitektur ini berada di direktori `docs/` dan memiliki riwayat commit terpisah dari perubahan implementasi yang dikerjakan Sane. Jangan menyalin atau menimpa file ini dari generator Perchance.
 
 Setiap pembaruan dokumentasi berikutnya harus:
 - dibuat sebagai file baru berversi bila mencatat snapshot/status historis;
