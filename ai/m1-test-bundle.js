@@ -1318,7 +1318,7 @@ function checkLifeStates(entries, state, errors) {
     errors.push("state.lifeStates harus berupa array bila tersedia");
     return;
   }
-  const characterIds = new Set((Array.isArray(state.characters) ? state.characters : []).map((x) => x && x.identity && x.identity.id).filter((x) => typeof x === "string"));
+  const characterIds2 = new Set((Array.isArray(state.characters) ? state.characters : []).map((x) => x && x.identity && x.identity.id).filter((x) => typeof x === "string"));
   const locationIds = new Set((Array.isArray(state.locations) ? state.locations : []).map((x) => x && x.id).filter((x) => typeof x === "string"));
   const seen = /* @__PURE__ */ new Set();
   const needIds = ["hunger", "thirst", "fatigue"];
@@ -1328,7 +1328,7 @@ function checkLifeStates(entries, state, errors) {
       errors.push(p + " harus berupa objek");
       return;
     }
-    if (typeof life.characterId !== "string" || !characterIds.has(life.characterId)) {
+    if (typeof life.characterId !== "string" || !characterIds2.has(life.characterId)) {
       errors.push(p + ".characterId harus merujuk karakter yang terdaftar");
     } else if (seen.has(life.characterId)) {
       errors.push(p + ".characterId duplikat: " + life.characterId);
@@ -1360,7 +1360,7 @@ function checkPersonalities(entries, state, errors) {
     errors.push("state.personalities harus berupa array bila tersedia");
     return;
   }
-  const characterIds = new Set((Array.isArray(state.characters) ? state.characters : []).map((x) => x && x.identity && x.identity.id).filter((x) => typeof x === "string"));
+  const characterIds2 = new Set((Array.isArray(state.characters) ? state.characters : []).map((x) => x && x.identity && x.identity.id).filter((x) => typeof x === "string"));
   const seen = /* @__PURE__ */ new Set();
   entries.forEach((entry, i) => {
     const p = "state.personalities[" + i + "]";
@@ -1369,7 +1369,7 @@ function checkPersonalities(entries, state, errors) {
       errors.push(p + ": " + e.code + " @ " + e.path + " (" + e.expected + ")");
     }
     if (isPlainObject4(entry)) {
-      if (typeof entry.characterId !== "string" || !characterIds.has(entry.characterId)) {
+      if (typeof entry.characterId !== "string" || !characterIds2.has(entry.characterId)) {
         errors.push(p + ".characterId harus merujuk karakter yang terdaftar");
       } else if (seen.has(entry.characterId)) {
         errors.push(p + ".characterId duplikat: " + entry.characterId);
@@ -1382,7 +1382,7 @@ function checkEmotions(entries, state, errors) {
     errors.push("state.emotions harus berupa array bila tersedia");
     return;
   }
-  const characterIds = new Set((Array.isArray(state.characters) ? state.characters : []).map((x) => x && x.identity && x.identity.id).filter((x) => typeof x === "string"));
+  const characterIds2 = new Set((Array.isArray(state.characters) ? state.characters : []).map((x) => x && x.identity && x.identity.id).filter((x) => typeof x === "string"));
   const seen = /* @__PURE__ */ new Set();
   entries.forEach((entry, i) => {
     const p = "state.emotions[" + i + "]";
@@ -1391,7 +1391,7 @@ function checkEmotions(entries, state, errors) {
       errors.push(p + ": " + e.code + " @ " + e.path + " (" + e.expected + ")");
     }
     if (isPlainObject4(entry)) {
-      if (typeof entry.characterId !== "string" || !characterIds.has(entry.characterId)) {
+      if (typeof entry.characterId !== "string" || !characterIds2.has(entry.characterId)) {
         errors.push(p + ".characterId harus merujuk karakter yang terdaftar");
       } else if (seen.has(entry.characterId)) {
         errors.push(p + ".characterId duplikat: " + entry.characterId);
@@ -1722,7 +1722,7 @@ var TransactionManager = class {
 };
 
 // living-world/core/world-manager.js
-var ENGINE_VERSION = "m2.2.2";
+var ENGINE_VERSION = "m2.2.3";
 function assertPositiveInt(value, label) {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + " harus integer positif");
 }
@@ -1987,7 +1987,7 @@ var WorldManager = class _WorldManager {
       state = applyEmotionMigration(state);
     }
     const clock = new WorldClock(state.calendar);
-    const manager5 = new _WorldManager({
+    const manager6 = new _WorldManager({
       worldId: state.worldId,
       seed: state.seed ?? 1,
       rulesetVersion: state.rulesetVersion ?? 1,
@@ -1996,9 +1996,9 @@ var WorldManager = class _WorldManager {
       transactionManager,
       characterRules: effectiveRules
     });
-    manager5._state = canonicalClone(state);
-    if (snapshot.rngState) manager5.rng = SeededRNG.fromState(snapshot.rngState);
-    return manager5;
+    manager6._state = canonicalClone(state);
+    if (snapshot.rngState) manager6.rng = SeededRNG.fromState(snapshot.rngState);
+    return manager6;
   }
   /**
    * Restore-and-continue (M0.1.2): nama eksplisit untuk restore(snapshot) —
@@ -2066,8 +2066,8 @@ function isPlainObject6(v) {
 function clampEmotionValue(value) {
   return Math.max(0, Math.min(100, value));
 }
-function assertManager(manager5, fnName) {
-  if (!manager5 || typeof manager5.dispatchNew !== "function" || typeof manager5.getState !== "function" || !manager5.clock || !manager5.clock.calendar || !Number.isInteger(manager5.clock.calendar.minutesPerHour)) {
+function assertManager(manager6, fnName) {
+  if (!manager6 || typeof manager6.dispatchNew !== "function" || typeof manager6.getState !== "function" || !manager6.clock || !manager6.clock.calendar || !Number.isInteger(manager6.clock.calendar.minutesPerHour)) {
     throw new TypeError(fnName + ": manager wajib WorldManager (dengan dispatchNew/getState/clock)");
   }
 }
@@ -2091,7 +2091,7 @@ function computeDecayedEmotion(entry, targetTick, minutesPerHour) {
   if (elapsed < minutesPerHour) return out;
   const hours = Math.floor(elapsed / minutesPerHour);
   const steps = hours * EMOTION_DECAY_POINTS_PER_WORLD_HOUR;
-  const move = (value, baseline2) => value < baseline2 ? Math.min(baseline2, value + steps) : Math.max(baseline2, value - steps);
+  const move = (value, baseline3) => value < baseline3 ? Math.min(baseline3, value + steps) : Math.max(baseline3, value - steps);
   out.valence = move(entry.valence, EMOTION_BASELINE_VALENCE);
   out.arousal = move(entry.arousal, EMOTION_BASELINE_AROUSAL);
   const atBaseline = out.valence === EMOTION_BASELINE_VALENCE && out.arousal === EMOTION_BASELINE_AROUSAL;
@@ -2172,11 +2172,11 @@ function applyEmotionDecayToDraft(draft, targetTick, minutesPerHour) {
   });
   return changed;
 }
-function applyEmotionStimulus(manager5, stimulus) {
+function applyEmotionStimulus(manager6, stimulus) {
   const fn = "applyEmotionStimulus";
-  assertManager(manager5, fn);
+  assertManager(manager6, fn);
   validateStimulusFields(stimulus, fn);
-  const state = manager5.getState();
+  const state = manager6.getState();
   const knownIds = new Set(state.characters.map((c) => c && c.identity && c.identity.id).filter((x) => typeof x === "string"));
   if (!knownIds.has(stimulus.characterId)) {
     throw new Error("EMOTION_CHARACTER_NOT_FOUND: karakter tidak terdaftar: " + stimulus.characterId);
@@ -2185,7 +2185,7 @@ function applyEmotionStimulus(manager5, stimulus) {
     throw new Error("EMOTION_SOURCE_CHARACTER_NOT_FOUND: sourceCharacterId tidak merujuk karakter terdaftar: " + stimulus.sourceCharacterId);
   }
   const targetTick = state.currentTime.tick;
-  const minutesPerHour = manager5.clock.calendar.minutesPerHour;
+  const minutesPerHour = manager6.clock.calendar.minutesPerHour;
   const payload = {
     characterId: stimulus.characterId,
     stimulusType: stimulus.stimulusType,
@@ -2193,7 +2193,7 @@ function applyEmotionStimulus(manager5, stimulus) {
     arousalDelta: stimulus.arousalDelta,
     ...stimulus.sourceCharacterId !== void 0 ? { sourceCharacterId: stimulus.sourceCharacterId } : {}
   };
-  return manager5.dispatchNew(
+  return manager6.dispatchNew(
     {
       type: "EMOTION_STIMULUS_APPLIED",
       targetIds: [stimulus.characterId],
@@ -2207,12 +2207,12 @@ function applyEmotionStimulus(manager5, stimulus) {
     }
   );
 }
-function advanceEmotionDecay(manager5) {
+function advanceEmotionDecay(manager6) {
   const fn = "advanceEmotionDecay";
-  assertManager(manager5, fn);
-  const targetTick = manager5.currentTime.tick;
-  const minutesPerHour = manager5.clock.calendar.minutesPerHour;
-  const probe = manager5.getState();
+  assertManager(manager6, fn);
+  const targetTick = manager6.currentTime.tick;
+  const minutesPerHour = manager6.clock.calendar.minutesPerHour;
+  const probe = manager6.getState();
   const probeChanged = (() => {
     const draft = canonicalClone(probe);
     return applyEmotionDecayToDraft(draft, targetTick, minutesPerHour);
@@ -2220,7 +2220,7 @@ function advanceEmotionDecay(manager5) {
   if (probeChanged.length === 0) {
     return { ok: true, errors: [], errorDetails: [], event: null, state: probe, changedCharacterIds: [] };
   }
-  const result = manager5.dispatchNew(
+  const result = manager6.dispatchNew(
     {
       type: "EMOTION_DECAY_APPLIED",
       targetIds: probeChanged,
@@ -2621,6 +2621,88 @@ function replayEvents(initialSnapshot, events, options = {}) {
   }
   return { ok: true, applied, state: draft, finalHash, firstFailure: null, firstDifference: null };
 }
+var EMOTION_COMPATIBILITY_POLICY = "emotion-baseline-m2.2.0";
+function replayEventsWithEmotionMigration(initialSnapshot, events, options = {}) {
+  if (!Array.isArray(events)) throw new TypeError("replayEventsWithEmotionMigration: events harus berupa array");
+  const opts = options && typeof options === "object" ? options : {};
+  let snapshot = initialSnapshot;
+  if (snapshot && typeof snapshot === "object" && typeof snapshot.snapshot === "function" && typeof snapshot.getState === "function") {
+    snapshot = snapshot.snapshot();
+  }
+  const sourceEngineVersion = snapshot && typeof snapshot === "object" && snapshot.engineVersion !== void 0 ? snapshot.engineVersion : null;
+  const blankMigration = () => ({
+    applied: false,
+    sourceEngineVersion,
+    policy: EMOTION_COMPATIBILITY_POLICY,
+    addedCharacterIds: []
+  });
+  const migrationFailure = (raw2, historicalReplayHash2, message) => ({
+    ok: false,
+    applied: raw2.applied,
+    state: raw2.state,
+    finalHash: historicalReplayHash2,
+    historicalReplayHash: historicalReplayHash2,
+    compatibilityMigration: blankMigration(),
+    firstFailure: { index: -1, eventId: null, code: "REPLAY_MIGRATION_FAILED", message },
+    firstDifference: null
+  });
+  const raw = replayEvents(snapshot, events, { reducers: opts.reducers });
+  if (!raw.ok) {
+    return { ...raw, historicalReplayHash: raw.finalHash, compatibilityMigration: blankMigration() };
+  }
+  const historicalReplayHash = raw.finalHash;
+  let finalState = raw.state;
+  let finalHash = raw.finalHash;
+  let compatibilityMigration = blankMigration();
+  if (isPreEmotionSnapshot(sourceEngineVersion)) {
+    try {
+      const beforeIds = new Set((Array.isArray(raw.state.emotions) ? raw.state.emotions : []).map((x) => x && x.characterId).filter((x) => typeof x === "string"));
+      const migrated = applyEmotionMigration(raw.state);
+      const migClock = new WorldClock(migrated.calendar);
+      const errors = validateWorldState(migrated, migClock);
+      if (errors.length > 0) {
+        return migrationFailure(
+          raw,
+          historicalReplayHash,
+          "migrasi kompatibilitas emosi gagal validasi: " + errors.join("; ")
+        );
+      }
+      const afterIds = new Set((Array.isArray(migrated.emotions) ? migrated.emotions : []).map((x) => x && x.characterId).filter((x) => typeof x === "string"));
+      const addedCharacterIds = (Array.isArray(migrated.characters) ? migrated.characters : []).map((c) => c && c.identity && c.identity.id).filter((id) => typeof id === "string" && !beforeIds.has(id) && afterIds.has(id));
+      finalState = migrated;
+      finalHash = computeHash(migrated);
+      compatibilityMigration = {
+        applied: true,
+        sourceEngineVersion,
+        policy: EMOTION_COMPATIBILITY_POLICY,
+        addedCharacterIds
+      };
+    } catch (err) {
+      return migrationFailure(
+        raw,
+        historicalReplayHash,
+        "migrasi kompatibilitas emosi gagal: " + String((err && err.message) ?? err)
+      );
+    }
+  }
+  const expectedHash = opts.expectedHash ?? (opts.expected && opts.expected.hash) ?? void 0;
+  const expectedState = opts.expectedState ?? (opts.expected && opts.expected.state) ?? void 0;
+  let firstDifference = null;
+  if (expectedState !== void 0) firstDifference = firstStateDifference(finalState, expectedState);
+  if (!firstDifference && expectedHash !== void 0 && expectedHash !== finalHash) {
+    firstDifference = { component: "finalHash", expected: expectedHash, actual: finalHash };
+  }
+  return {
+    ok: !firstDifference,
+    applied: raw.applied,
+    state: finalState,
+    finalHash,
+    historicalReplayHash,
+    compatibilityMigration,
+    firstFailure: null,
+    firstDifference
+  };
+}
 
 // living-world/character/character-factory.js
 function isObject3(v) {
@@ -2793,11 +2875,11 @@ function rulesEqual(a, b) {
     return false;
   }
 }
-function registerCharacter(manager5, character, worldRules = null) {
-  if (!manager5 || typeof manager5.dispatchNew !== "function" || typeof manager5.getState !== "function") {
+function registerCharacter(manager6, character, worldRules = null) {
+  if (!manager6 || typeof manager6.dispatchNew !== "function" || typeof manager6.getState !== "function") {
     throw new TypeError("registerCharacter: manager wajib WorldManager (dengan dispatchNew/getState)");
   }
-  const managerRules = manager5.characterRules ?? null;
+  const managerRules = manager6.characterRules ?? null;
   if (worldRules !== null && worldRules !== void 0 && managerRules !== null && !rulesEqual(worldRules, managerRules)) {
     throw new CharacterValidationError([
       characterError("CHARACTER_INVALID", "worldRules", "sama persis dengan characterRules milik WorldManager (satu sumber aturan per manager)", worldRules)
@@ -2807,10 +2889,10 @@ function registerCharacter(manager5, character, worldRules = null) {
   if (managerRules === null && effectiveRules !== null) {
     const norm = normalizeWorldRules(effectiveRules);
     if (norm.errors.length > 0) throw new CharacterValidationError(norm.errors);
-    const existing = manager5.getState().characters;
+    const existing = manager6.getState().characters;
     const adoptionErrors = [];
     existing.forEach((entry, i) => {
-      const res = validateCharacter(entry, effectiveRules, { expectedWorldId: manager5.worldId });
+      const res = validateCharacter(entry, effectiveRules, { expectedWorldId: manager6.worldId });
       if (res.valid) return;
       const cid = entry && entry.identity && typeof entry.identity.id === "string" ? entry.identity.id : entry && typeof entry.id === "string" ? entry.id : null;
       for (const e of res.errors) {
@@ -2824,18 +2906,18 @@ function registerCharacter(manager5, character, worldRules = null) {
     });
     if (adoptionErrors.length > 0) throw new CharacterValidationError(adoptionErrors);
   }
-  const result = validateCharacter(character, effectiveRules, { expectedWorldId: manager5.worldId });
+  const result = validateCharacter(character, effectiveRules, { expectedWorldId: manager6.worldId });
   if (!result.valid) throw new CharacterValidationError(result.errors);
   const stored = canonicalClone(character);
   const id = stored.identity.id;
   const resolveId = (entry) => entry && entry.identity && typeof entry.identity.id === "string" ? entry.identity.id : entry && entry.id;
-  const currentIds = manager5.getState().characters.map(resolveId);
+  const currentIds = manager6.getState().characters.map(resolveId);
   if (currentIds.includes(id)) {
     throw new CharacterValidationError([
       characterError("CHARACTER_ID_INVALID", "identity.id", "id unik dalam world (sudah terdaftar)", id)
     ]);
   }
-  const dispatchResult = manager5.dispatchNew(
+  const dispatchResult = manager6.dispatchNew(
     { type: "CHARACTER_CREATED", targetIds: [id], payload: { characterId: id } },
     (draft) => {
       if (draft.characters.some((c) => resolveId(c) === id)) throw new Error("CHARACTER_ID_INVALID: id sudah terdaftar di draft: " + id);
@@ -2845,8 +2927,8 @@ function registerCharacter(manager5, character, worldRules = null) {
     }
   );
   if (dispatchResult.ok && managerRules === null && effectiveRules !== null) {
-    manager5.characterRules = effectiveRules;
-    if (manager5.transactions) manager5.transactions.characterRules = effectiveRules;
+    manager6.characterRules = effectiveRules;
+    if (manager6.transactions) manager6.transactions.characterRules = effectiveRules;
   }
   return dispatchResult;
 }
@@ -2944,9 +3026,9 @@ var WorldRepository = class {
     return keys.filter((k) => typeof k === "string" && k.startsWith(SNAPSHOT_KEY_PREFIX)).map((k) => k.slice(SNAPSHOT_KEY_PREFIX.length)).sort();
   }
   /** Simpan manager apa adanya (snapshot saat ini). */
-  async saveWorld(manager5) {
-    if (!manager5 || typeof manager5.snapshot !== "function") throw new TypeError("WorldRepository.saveWorld: butuh WorldManager");
-    return this.saveSnapshot(manager5.worldId, manager5.snapshot());
+  async saveWorld(manager6) {
+    if (!manager6 || typeof manager6.snapshot !== "function") throw new TypeError("WorldRepository.saveWorld: butuh WorldManager");
+    return this.saveSnapshot(manager6.worldId, manager6.snapshot());
   }
   /** @returns {Promise<WorldManager|null>} manager hasil restore, atau null bila tidak ada simpanan */
   async loadWorld(worldId, options) {
@@ -3184,11 +3266,11 @@ function getClockTests() {
 }
 
 // living-world/tests/world.test.js
-function manualEvent(manager5, overrides = {}) {
-  const now = manager5.getState().currentTime;
+function manualEvent(manager6, overrides = {}) {
+  const now = manager6.getState().currentTime;
   return {
     id: overrides.id ?? "evt_manual_001",
-    worldId: overrides.worldId ?? manager5.worldId,
+    worldId: overrides.worldId ?? manager6.worldId,
     type: overrides.type ?? "TEST_EVENT",
     timestamp: overrides.timestamp ?? now,
     targetIds: [],
@@ -3514,12 +3596,12 @@ function getDeterminismTests() {
 }
 
 // living-world/tests/transaction-integrity.test.js
-function manualEvent2(manager5, overrides = {}) {
+function manualEvent2(manager6, overrides = {}) {
   return {
     id: overrides.id ?? "evt_manual_tx",
-    worldId: overrides.worldId ?? manager5.worldId,
+    worldId: overrides.worldId ?? manager6.worldId,
     type: overrides.type ?? "TEST_EVENT",
-    timestamp: overrides.timestamp ?? manager5.getState().currentTime,
+    timestamp: overrides.timestamp ?? manager6.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: overrides.payload ?? {},
@@ -4000,33 +4082,33 @@ function getPersistenceTests() {
 }
 
 // living-world/tests/integration-scenario.js
-function rngDraw(manager5, drawId) {
-  return manager5.dispatchNew(
+function rngDraw(manager6, drawId) {
+  return manager6.dispatchNew(
     { type: "RNG_DRAW", payload: { draw: drawId } },
     (draft) => {
-      const value = manager5.rng.nextFloat();
+      const value = manager6.rng.nextFloat();
       draft.activeEvents.push({ id: drawId, value });
     }
   );
 }
-function injectFailures(manager5) {
-  manager5.dispatch({
+function injectFailures(manager6) {
+  manager6.dispatch({
     id: "evt_inject_wrong_world",
     worldId: "dunia-lain",
     type: "INJECTED",
-    timestamp: manager5.getState().currentTime,
+    timestamp: manager6.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: {},
     effects: []
   });
-  manager5.dispatchNew({ type: "INJECTED_FAIL" }, () => {
-    manager5.rng.nextFloat();
-    manager5.rng.nextFloat();
+  manager6.dispatchNew({ type: "INJECTED_FAIL" }, () => {
+    manager6.rng.nextFloat();
+    manager6.rng.nextFloat();
     throw new Error("injected failure");
   });
 }
-function runExtras(manager5) {
+function runExtras(manager6) {
   const records = [];
   const record = (step, amount, result) => records.push({
     step,
@@ -4035,26 +4117,26 @@ function runExtras(manager5) {
     eventId: result.event ? result.event.id : null,
     revision: result.state.revision
   });
-  record("advanceDays", 3, manager5.advanceDays(3));
-  record("RNG_DRAW", "second", rngDraw(manager5, "rng-draw-2"));
-  record("advanceMinutes", 90, manager5.advanceMinutes(90));
+  record("advanceDays", 3, manager6.advanceDays(3));
+  record("RNG_DRAW", "second", rngDraw(manager6, "rng-draw-2"));
+  record("advanceMinutes", 90, manager6.advanceMinutes(90));
   return records;
 }
-function capture(manager5, transactionResults) {
-  const state = manager5.getState();
+function capture(manager6, transactionResults) {
+  const state = manager6.getState();
   return {
     state,
-    finalHash: manager5.hash(),
+    finalHash: manager6.hash(),
     finalTime: state.currentTime,
     finalTick: state.currentTime.tick,
     revision: state.revision,
-    rngState: manager5.rng.getState(),
+    rngState: manager6.rng.getState(),
     eventIds: state.eventLog.map((e) => e.id),
     eventTypes: state.eventLog.map((e) => e.type),
     eventSequence: state.eventLog.map((e) => e.id + ":" + e.type),
     activeEvents: state.activeEvents,
     transactionResults,
-    finalChecksum: manager5.snapshot().stateHash
+    finalChecksum: manager6.snapshot().stateHash
   };
 }
 function summarize(c) {
@@ -4180,12 +4262,12 @@ function getIntegrationTests() {
 }
 
 // living-world/tests/event-contract.test.js
-function baseEvent(manager5, overrides = {}) {
+function baseEvent(manager6, overrides = {}) {
   return {
     id: "evt_contract_001",
-    worldId: manager5.worldId,
+    worldId: manager6.worldId,
     type: "TEST_EVENT",
-    timestamp: manager5.getState().currentTime,
+    timestamp: manager6.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: {},
@@ -4193,15 +4275,15 @@ function baseEvent(manager5, overrides = {}) {
     ...overrides
   };
 }
-function rejected(manager5, event, messagePart) {
-  const before = manager5.hash();
-  const res = manager5.dispatch(event);
+function rejected(manager6, event, messagePart) {
+  const before = manager6.hash();
+  const res = manager6.dispatch(event);
   assert(!res.ok, "event harus ditolak");
   if (messagePart) {
     assert(res.errors.join(" ").includes(messagePart), 'error harus menyebut "' + messagePart + '": ' + res.errors.join("; "));
   }
-  assertEqual(manager5.hash(), before, "state tidak boleh berubah setelah penolakan");
-  assertEqual(manager5.getState().eventLog.length, 0);
+  assertEqual(manager6.hash(), before, "state tidak boleh berubah setelah penolakan");
+  assertEqual(manager6.getState().eventLog.length, 0);
   return res;
 }
 function getEventContractTests() {
@@ -6047,14 +6129,14 @@ function createInitialLifeState(characterId, tick, homeLocationId = "village-hom
     lastUpdatedTick: tick
   };
 }
-function createDefaultLocations(manager5, locations = DEFAULT_VILLAGE_LOCATIONS) {
-  if (!manager5 || typeof manager5.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
+function createDefaultLocations(manager6, locations = DEFAULT_VILLAGE_LOCATIONS) {
+  if (!manager6 || typeof manager6.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
   if (!Array.isArray(locations) || locations.length === 0) throw new TypeError("locations harus array tidak kosong");
-  const current = manager5.getState().locations;
+  const current = manager6.getState().locations;
   const ids = new Set(current.map((x) => x.id));
   const additions = locations.map((x) => canonicalClone(x)).filter((x) => !ids.has(x.id));
-  if (additions.length === 0) return { ok: true, event: null, state: manager5.getState() };
-  const result = manager5.dispatchNew(
+  if (additions.length === 0) return { ok: true, event: null, state: manager6.getState() };
+  const result = manager6.dispatchNew(
     // Payload membawa objek lokasi lengkap (aditif terhadap locationIds lama)
     // agar event ini dapat direplay persis — mutator closure tidak persisten.
     { type: "LOCATIONS_CREATED", payload: { locationIds: additions.map((x) => x.id), locations: canonicalClone(additions) } },
@@ -6072,16 +6154,16 @@ function createDefaultLocations(manager5, locations = DEFAULT_VILLAGE_LOCATIONS)
   );
   return result;
 }
-function buildGeneratedNpc(manager5, sequence, options = {}) {
-  if (!manager5 || typeof manager5.getState !== "function") throw new TypeError("manager wajib WorldManager");
+function buildGeneratedNpc(manager6, sequence, options = {}) {
+  if (!manager6 || typeof manager6.getState !== "function") throw new TypeError("manager wajib WorldManager");
   if (!Number.isInteger(sequence) || sequence < 1) throw new RangeError("sequence harus integer >= 1");
-  const state = manager5.getState();
-  const rng = manager5.rng.fork("m1-npc-" + sequence);
+  const state = manager6.getState();
+  const rng = manager6.rng.fork("m1-npc-" + sequence);
   const sex = rng.pick(["female", "male"]);
   const first = rng.pick(FIRST_NAMES);
   const last = rng.pick(LAST_NAMES);
   const ageYears = rng.nextInt(18, 56);
-  const ageTicks = ageYears * manager5.clock.daysPerYear * manager5.clock.minutesPerDay;
+  const ageTicks = ageYears * manager6.clock.daysPerYear * manager6.clock.minutesPerDay;
   const heightMeters = sex === "female" ? Number((1.48 + rng.nextFloat() * 0.27).toFixed(2)) : Number((1.58 + rng.nextFloat() * 0.32).toFixed(2));
   const massKg = Number((heightMeters * heightMeters * (19 + rng.nextFloat() * 9)).toFixed(1));
   const id = "npc_" + String(sequence).padStart(6, "0");
@@ -6101,11 +6183,11 @@ function buildGeneratedNpc(manager5, sequence, options = {}) {
     }
   };
   const character = createCharacter(input, {
-    worldId: manager5.worldId,
+    worldId: manager6.worldId,
     tick: state.currentTime.tick,
     createdBy: "seeded-npc-generator",
     source: "seeded-generation"
-  }, manager5.characterRules ?? null);
+  }, manager6.characterRules ?? null);
   const personality = createPersonalityEntry(id, generatePersonalityTraits(state.seed, id));
   const emotion = createDefaultEmotion(id, { tick: state.currentTime.tick });
   return {
@@ -6115,7 +6197,7 @@ function buildGeneratedNpc(manager5, sequence, options = {}) {
     emotion
   };
 }
-function generatePopulation(manager5, count, options = {}) {
+function generatePopulation(manager6, count, options = {}) {
   if (!Number.isInteger(count) || count < 1 || count > 100) throw new RangeError("count harus integer 1..100 (kapasitas lokasi awal)");
   const locations = options.locations ?? DEFAULT_VILLAGE_LOCATIONS;
   const homeLocationId = options.homeLocationId ?? "village-home";
@@ -6123,19 +6205,19 @@ function generatePopulation(manager5, count, options = {}) {
   if (!locations.some((x) => x.id === homeLocationId) || !locations.some((x) => x.id === workLocationId)) {
     throw new Error("LOCATION_CONFIGURATION_INVALID: home/work location harus tersedia dalam locations");
   }
-  const locationResult = createDefaultLocations(manager5, locations);
+  const locationResult = createDefaultLocations(manager6, locations);
   if (!locationResult.ok) return locationResult;
-  const state = manager5.getState();
+  const state = manager6.getState();
   const existing = new Set(state.characters.map(characterIdOf));
   const generated = [];
   for (let i = 0; i < count; i++) {
     const sequence = (options.startSequence ?? 1) + i;
-    const item = buildGeneratedNpc(manager5, sequence, { ...options, homeLocationId, workLocationId });
+    const item = buildGeneratedNpc(manager6, sequence, { ...options, homeLocationId, workLocationId });
     if (existing.has(characterIdOf(item.character))) throw new Error("NPC_DUPLICATE: " + characterIdOf(item.character));
     existing.add(characterIdOf(item.character));
     generated.push(item);
   }
-  const result = manager5.dispatchNew(
+  const result = manager6.dispatchNew(
     {
       type: "NPC_POPULATION_CREATED",
       targetIds: generated.map((x) => characterIdOf(x.character)),
@@ -6164,7 +6246,7 @@ function generatePopulation(manager5, count, options = {}) {
       for (const item of generated) {
         const id = characterIdOf(item.character);
         if (known.has(id) || knownLife.has(id) || knownPersonality.has(id) || knownEmotion.has(id)) throw new Error("NPC_DUPLICATE: " + id);
-        const validation = validateCharacter(item.character, manager5.characterRules ?? null, { expectedWorldId: draft.worldId });
+        const validation = validateCharacter(item.character, manager6.characterRules ?? null, { expectedWorldId: draft.worldId });
         if (!validation.valid) throw new Error("NPC_INVALID: " + JSON.stringify(validation.errors));
         known.add(id);
         knownLife.add(id);
@@ -6267,12 +6349,12 @@ function applySchedulerState(state, now, registry, elapsedMinutes = 60) {
   }
   return outcomes;
 }
-function tickCharacterScheduler(manager5, registry = createDefaultActionRegistry()) {
-  if (!manager5 || typeof manager5.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
-  const now = manager5.currentTime;
-  const prepared = manager5.getState();
-  const outcomes = applySchedulerState(prepared, now, registry, manager5.clock.calendar.minutesPerHour);
-  return manager5.dispatchNew(
+function tickCharacterScheduler(manager6, registry = createDefaultActionRegistry()) {
+  if (!manager6 || typeof manager6.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
+  const now = manager6.currentTime;
+  const prepared = manager6.getState();
+  const outcomes = applySchedulerState(prepared, now, registry, manager6.clock.calendar.minutesPerHour);
+  return manager6.dispatchNew(
     { type: "NPC_SCHEDULE_TICK", timestamp: now, payload: { tick: now.tick, outcomes } },
     (draft) => {
       if (Array.isArray(prepared.lifeStates)) draft.lifeStates = canonicalClone(prepared.lifeStates);
@@ -6280,30 +6362,30 @@ function tickCharacterScheduler(manager5, registry = createDefaultActionRegistry
     }
   );
 }
-function advanceLifeSimulation(manager5, hours, registry = createDefaultActionRegistry()) {
+function advanceLifeSimulation(manager6, hours, registry = createDefaultActionRegistry()) {
   if (!Number.isInteger(hours) || hours < 0) throw new RangeError("hours harus integer >= 0");
   if (hours === 0) {
-    const state2 = manager5.getState();
+    const state2 = manager6.getState();
     return {
       hours: 0,
       tick: state2.currentTime.tick,
-      worldHash: manager5.hash(),
+      worldHash: manager6.hash(),
       characterCount: state2.characters.length,
       activeCount: (state2.lifeStates ?? []).filter((x) => x.status === "active").length,
       eventCount: state2.eventLog.length
     };
   }
-  const from = manager5.currentTime;
-  const minutes = hours * manager5.clock.calendar.minutesPerHour;
+  const from = manager6.currentTime;
+  const minutes = hours * manager6.clock.calendar.minutesPerHour;
   if (!Number.isSafeInteger(minutes)) throw new RangeError("durasi simulasi melampaui batas integer aman");
-  const to = manager5.clock.advance(from, minutes);
-  const prepared = manager5.getState();
+  const to = manager6.clock.advance(from, minutes);
+  const prepared = manager6.getState();
   const hourlyOutcomes = [];
   for (let i = 1; i <= hours; i++) {
-    const hourTime = manager5.clock.advance(from, i * manager5.clock.calendar.minutesPerHour);
-    hourlyOutcomes.push(...applySchedulerState(prepared, hourTime, registry, manager5.clock.calendar.minutesPerHour));
+    const hourTime = manager6.clock.advance(from, i * manager6.clock.calendar.minutesPerHour);
+    hourlyOutcomes.push(...applySchedulerState(prepared, hourTime, registry, manager6.clock.calendar.minutesPerHour));
   }
-  const result = manager5.dispatchNew(
+  const result = manager6.dispatchNew(
     {
       type: "TIME_ADVANCED",
       timestamp: to,
@@ -6333,11 +6415,11 @@ function advanceLifeSimulation(manager5, hours, registry = createDefaultActionRe
     }
   );
   if (!result.ok) throw new Error("LIFE_SIMULATION_FAILED: " + result.errors.join("; "));
-  const state = manager5.getState();
+  const state = manager6.getState();
   return {
     hours,
     tick: state.currentTime.tick,
-    worldHash: manager5.hash(),
+    worldHash: manager6.hash(),
     characterCount: state.characters.length,
     activeCount: (state.lifeStates ?? []).filter((x) => x.status === "active").length,
     eventCount: state.eventLog.length,
@@ -7503,7 +7585,7 @@ function getEmotionTests() {
         assertEqual(s.emotions.length, 10);
         for (const entry of s.emotions) assertDeepEqual(entry, baseline(entry.characterId));
         assert(validateEmotionCollection(s.emotions, s.characters).valid);
-        assertEqual(restored.snapshot().engineVersion, "m2.2.2");
+        assertEqual(restored.snapshot().engineVersion, "m2.2.3");
         assertDeepEqual(s.characters.map((x) => x.identity.id), before.characters.map((x) => x.identity.id));
       }
     },
@@ -8276,12 +8358,12 @@ function getEmotionSimulationTests() {
       }
     },
     {
-      name: "M2.2.2 \xA7snapshot: snapshot m2.2.2 termuat hash-identik; snapshot m2.2.0 tetap kompatibel tanpa migrasi emosi",
+      name: "M2.2.2 \xA7snapshot: snapshot m2.2.3 termuat hash-identik; snapshot m2.2.0 tetap kompatibel tanpa migrasi emosi",
       run() {
         const w = populated(3);
         stim(w, { valenceDelta: 15, arousalDelta: 5 });
         const snap = w.snapshot();
-        assertEqual(snap.engineVersion, "m2.2.2");
+        assertEqual(snap.engineVersion, "m2.2.3");
         const restored = WorldManager.restore(JSON.parse(JSON.stringify(snap)));
         assertEqual(restored.hash(), snap.stateHash);
         assertDeepEqual(restored.getState().emotions, w.getState().emotions);
@@ -8364,8 +8446,358 @@ function getEmotionSimulationTests() {
   ];
 }
 
+// living-world/tests/emotion-replay.test.js
+function manager5(seed = 12345) {
+  return new WorldManager({ worldId: "m223-village", seed });
+}
+function baseline2(id, extra = {}) {
+  return { characterId: id, valence: 50, arousal: 20, lastUpdatedTick: 0, lastStimulusType: null, ...extra };
+}
+function versionedSnapshot(w, version) {
+  const snap = JSON.parse(JSON.stringify(w.snapshot()));
+  if (version === void 0) delete snap.engineVersion;
+  else snap.engineVersion = version;
+  snap.stateHash = computeHash(snap.state);
+  return snap;
+}
+function stripPopulationEmotions(events, skipFirst = false) {
+  let skipped = false;
+  for (const e of events) {
+    if (e.type !== "NPC_POPULATION_CREATED") continue;
+    if (skipFirst && !skipped) {
+      skipped = true;
+      continue;
+    }
+    delete e.payload.emotions;
+  }
+  return events;
+}
+function historicalPopScenario({ version = "m2.1.1", count = 3, seed = 2468 } = {}) {
+  const w = manager5(seed);
+  const startSnap = versionedSnapshot(w, version);
+  assert(generatePopulation(w, count).ok);
+  const finalState = w.getState();
+  const liveEvents = canonicalClone(finalState.eventLog);
+  const events = stripPopulationEmotions(canonicalClone(liveEvents));
+  return { w, startSnap, events, liveEvents, finalState };
+}
+function emotionById(state, id) {
+  return (state.emotions || []).find((x) => x.characterId === id) || null;
+}
+function characterIds(state) {
+  return state.characters.map((c) => c.identity.id);
+}
+function getEmotionReplayTests() {
+  return [
+    {
+      name: "M2.2.3 \xA7raw: replayEvents historis tetap tanpa emosi (semantik lama utuh); API baru membedakan dua hash",
+      run() {
+        const { startSnap, events } = historicalPopScenario();
+        const raw = replayEvents(startSnap, events);
+        assert(raw.ok, JSON.stringify(raw.firstFailure));
+        assert(!("emotions" in raw.state), "replay mentah tidak boleh menciptakan emosi yang tidak tercatat");
+        const res = replayEventsWithEmotionMigration(startSnap, events);
+        assert(res.ok, JSON.stringify(res.firstFailure ?? res.firstDifference));
+        assertEqual(res.historicalReplayHash, raw.finalHash, "historicalReplayHash == hash replay mentah");
+        assert(res.finalHash !== res.historicalReplayHash, "finalHash pasca-migrasi harus berbeda");
+        assertEqual(res.finalHash, computeHash(res.state));
+        assertDeepEqual(res.compatibilityMigration, {
+          applied: true,
+          sourceEngineVersion: "m2.1.1",
+          policy: "emotion-baseline-m2.2.0",
+          addedCharacterIds: characterIds(res.state)
+        });
+        for (const id of characterIds(res.state)) {
+          assertDeepEqual(emotionById(res.state, id), baseline2(id), "baseline untuk " + id);
+        }
+        assertDeepEqual(res.state.eventLog, raw.state.eventLog);
+        assertEqual(res.state.revision, raw.state.revision);
+        assertEqual(res.state.nextEventSeq, raw.state.nextEventSeq);
+        assertDeepEqual(res.state.characters, raw.state.characters);
+      }
+    },
+    {
+      name: "M2.2.3 \xA7determinisme+immutability: dua run identik; snapshot & events input tidak dimutasi",
+      run() {
+        const { startSnap, events } = historicalPopScenario();
+        const snapBefore = canonicalClone(startSnap);
+        const eventsBefore = canonicalClone(events);
+        const r1 = replayEventsWithEmotionMigration(startSnap, events);
+        const r2 = replayEventsWithEmotionMigration(startSnap, events);
+        assert(r1.ok && r2.ok);
+        assertDeepEqual(r1, r2, "hasil dua run harus identik penuh");
+        assertDeepEqual(startSnap, snapBefore, "snapshot input tidak boleh berubah");
+        assertDeepEqual(events, eventsBefore, "events input tidak boleh berubah");
+      }
+    },
+    {
+      name: "M2.2.3 \xA7expectation: expectedHash/expectedState dibandingkan terhadap hasil pasca-migrasi",
+      run() {
+        const { startSnap, events } = historicalPopScenario();
+        const migrated = replayEventsWithEmotionMigration(startSnap, events);
+        assert(migrated.ok);
+        const res = replayEventsWithEmotionMigration(startSnap, events, {
+          expectedHash: migrated.finalHash,
+          expectedState: migrated.state
+        });
+        assert(res.ok, JSON.stringify(res.firstDifference));
+        assertEqual(res.firstDifference, null);
+        assertEqual(res.finalHash, migrated.finalHash);
+      }
+    },
+    {
+      name: "M2.2.3 \xA7expectation mismatch: hash historis ditolak pasca-migrasi; state mentah menghasilkan firstDifference emotions",
+      run() {
+        const { startSnap, events } = historicalPopScenario();
+        const raw = replayEvents(startSnap, events);
+        assert(raw.ok);
+        const byHash = replayEventsWithEmotionMigration(startSnap, events, { expectedHash: raw.finalHash });
+        assert(!byHash.ok, "hash historis tidak boleh diterima sebagai hash akhir pasca-migrasi");
+        assertEqual(byHash.firstDifference.component, "finalHash");
+        assertEqual(byHash.firstDifference.expected, raw.finalHash);
+        assertEqual(byHash.firstDifference.actual, byHash.finalHash);
+        assert(byHash.compatibilityMigration.applied, "metadata migrasi tetap dilaporkan pada mismatch");
+        const byState = replayEventsWithEmotionMigration(startSnap, events, { expectedState: raw.state });
+        assert(!byState.ok);
+        assertEqual(byState.firstDifference.component, "emotions");
+      }
+    },
+    {
+      name: "M2.2.3 \xA7gating m2.2.0: tidak dimigrasi \u2014 snapshot tanpa emotions dipertahankan apa adanya, kedua hash identik",
+      run() {
+        const { startSnap, events } = historicalPopScenario({ version: "m2.2.0" });
+        const raw = replayEvents(startSnap, events);
+        assert(raw.ok);
+        const res = replayEventsWithEmotionMigration(startSnap, events);
+        assert(res.ok);
+        assertEqual(res.compatibilityMigration.applied, false);
+        assertEqual(res.compatibilityMigration.sourceEngineVersion, "m2.2.0");
+        assertDeepEqual(res.compatibilityMigration.addedCharacterIds, []);
+        assertEqual(res.historicalReplayHash, raw.finalHash);
+        assertEqual(res.finalHash, res.historicalReplayHash);
+        assert(!("emotions" in res.state), "snapshot m2.2.0 tanpa emotions tetap tanpa emotions");
+        assertDeepEqual(res.state, raw.state);
+      }
+    },
+    {
+      name: "M2.2.3 \xA7gating m2.2.2: tidak dimigrasi (batas m2.2.0 berlaku untuk semua versi sesudahnya)",
+      run() {
+        const { startSnap, events } = historicalPopScenario({ version: "m2.2.2" });
+        const res = replayEventsWithEmotionMigration(startSnap, events);
+        assert(res.ok);
+        assertEqual(res.compatibilityMigration.applied, false);
+        assertEqual(res.compatibilityMigration.sourceEngineVersion, "m2.2.2");
+        assertEqual(res.finalHash, res.historicalReplayHash);
+        assert(!("emotions" in res.state));
+      }
+    },
+    {
+      name: "M2.2.3 \xA7gating m1.1.0: dimigrasi dengan baseline (kebijakan legacy pra-emosi)",
+      run() {
+        const { startSnap, events } = historicalPopScenario({ version: "m1.1.0" });
+        const res = replayEventsWithEmotionMigration(startSnap, events);
+        assert(res.ok, JSON.stringify(res.firstFailure));
+        assertEqual(res.compatibilityMigration.applied, true);
+        assertEqual(res.compatibilityMigration.sourceEngineVersion, "m1.1.0");
+        assertDeepEqual(res.compatibilityMigration.addedCharacterIds, characterIds(res.state));
+        for (const id of characterIds(res.state)) assertDeepEqual(emotionById(res.state, id), baseline2(id));
+      }
+    },
+    {
+      name: "M2.2.3 \xA7gating tanpa engineVersion: dimigrasi (legacy), sourceEngineVersion null",
+      run() {
+        const { startSnap, events } = historicalPopScenario();
+        delete startSnap.engineVersion;
+        startSnap.stateHash = computeHash(startSnap.state);
+        const res = replayEventsWithEmotionMigration(startSnap, events);
+        assert(res.ok, JSON.stringify(res.firstFailure));
+        assertEqual(res.compatibilityMigration.applied, true);
+        assertEqual(res.compatibilityMigration.sourceEngineVersion, null);
+        assertEqual(res.state.emotions.length, res.state.characters.length);
+      }
+    },
+    {
+      name: "M2.2.3 \xA7gating malformed/lineage: m2.invalid & m9.9.9 ditolak pada validasi yang sudah ada, tanpa migrasi",
+      run() {
+        for (const [version, needle] of [["m2.invalid", "format tidak valid"], ["m9.9.9", "tidak kompatibel"]]) {
+          const { startSnap, events } = historicalPopScenario({ version });
+          const res = replayEventsWithEmotionMigration(startSnap, events);
+          assert(!res.ok, version + " harus ditolak");
+          assertEqual(res.firstFailure.code, "SNAPSHOT_INVALID", version);
+          assert(res.firstFailure.message.includes(needle), version + ": " + res.firstFailure.message);
+          assertEqual(res.state, null);
+          assertEqual(res.compatibilityMigration.applied, false);
+          assertEqual(res.compatibilityMigration.sourceEngineVersion, version);
+          assertDeepEqual(res.compatibilityMigration.addedCharacterIds, []);
+          assertEqual(res.historicalReplayHash, null);
+        }
+      }
+    },
+    {
+      name: "M2.2.3 \xA7atomicity replay gagal: migrasi tidak dijalankan, state mentah dikembalikan utuh",
+      run() {
+        const { startSnap, liveEvents } = historicalPopScenario();
+        const events = canonicalClone(liveEvents);
+        const pop = events.find((e) => e.type === "NPC_POPULATION_CREATED");
+        pop.payload.emotions[0].valence = 101;
+        const raw = replayEvents(startSnap, events);
+        assert(!raw.ok && raw.firstFailure.code === "REPLAY_REDUCER_FAILED", JSON.stringify(raw.firstFailure));
+        const res = replayEventsWithEmotionMigration(startSnap, events);
+        assert(!res.ok);
+        assertEqual(res.firstFailure.code, "REPLAY_REDUCER_FAILED");
+        assertEqual(res.applied, raw.applied);
+        assertEqual(res.historicalReplayHash, raw.finalHash);
+        assertEqual(res.finalHash, raw.finalHash, "finalHash pada kegagalan replay adalah hash state mentah parsial");
+        assertEqual(res.compatibilityMigration.applied, false, "migrasi tidak boleh berjalan setelah replay gagal");
+        assertDeepEqual(res.compatibilityMigration.addedCharacterIds, []);
+        assertDeepEqual(res.state, raw.state, "state mentah utuh tanpa baseline tambahan");
+        assertEqual((res.state.emotions ?? []).length, 0, "tidak ada emosi parsial/baseline tambahan");
+      }
+    },
+    {
+      name: "M2.2.3 \xA7atomicity migrasi gagal: REPLAY_MIGRATION_FAILED, state mentah tetap utuh tanpa mutasi parsial",
+      run() {
+        const w = manager5(1357);
+        const startSnap = versionedSnapshot(w, "m2.1.1");
+        w.advanceHours(1);
+        const events = canonicalClone(w.getState().eventLog);
+        const hostile = {
+          reducers: {
+            TIME_ADVANCED: (draft, event) => {
+              draft.calendar = { ...draft.calendar, minutesPerHour: 7 };
+              draft.currentTime = canonicalClone(event.timestamp);
+            }
+          }
+        };
+        const raw = replayEvents(startSnap, events, hostile);
+        assert(raw.ok, "replay mentah dengan reducer kustom harus lolos: " + JSON.stringify(raw.firstFailure));
+        const res = replayEventsWithEmotionMigration(startSnap, events, hostile);
+        assert(!res.ok, "migrasi harus gagal");
+        assertEqual(res.firstFailure.code, "REPLAY_MIGRATION_FAILED");
+        assertEqual(res.historicalReplayHash, raw.finalHash);
+        assertEqual(res.finalHash, raw.finalHash);
+        assertEqual(res.compatibilityMigration.applied, false);
+        assertDeepEqual(res.state, raw.state, "state mentah utuh dikembalikan");
+        assertEqual(res.state.calendar.minutesPerHour, 7, "state mentah adalah hasil replay apa adanya");
+      }
+    },
+    {
+      name: "M2.2.3 \xA7dunia kosong: tanpa karakter tetap tanpa kunci emotions baru",
+      run() {
+        const w = manager5(777);
+        const startSnap = versionedSnapshot(w, "m2.1.1");
+        const res = replayEventsWithEmotionMigration(startSnap, []);
+        assert(res.ok);
+        assertEqual(res.compatibilityMigration.applied, true, "cabang pra-emosi dijalankan");
+        assertDeepEqual(res.compatibilityMigration.addedCharacterIds, []);
+        assertEqual(res.finalHash, res.historicalReplayHash);
+        assert(!("emotions" in res.state), "tidak boleh ada kunci emotions baru untuk dunia tanpa karakter");
+      }
+    },
+    {
+      name: "M2.2.3 \xA7dua populasi beda tick: batch pertama dipertahankan persis, batch kedua (tanpa emotions) memperoleh baseline, tanpa duplikat",
+      run() {
+        const w = manager5(8642);
+        const startSnap = versionedSnapshot(w, "m2.1.1");
+        assert(generatePopulation(w, 2).ok);
+        w.advanceHours(2);
+        assert(generatePopulation(w, 2, { startSequence: 3 }).ok);
+        const finalState = w.getState();
+        const events = stripPopulationEmotions(canonicalClone(finalState.eventLog), true);
+        const raw = replayEvents(startSnap, events);
+        assert(raw.ok, JSON.stringify(raw.firstFailure));
+        assertEqual((raw.state.emotions || []).length, 2, "replay mentah hanya membawa emosi batch pertama");
+        const res = replayEventsWithEmotionMigration(startSnap, events);
+        assert(res.ok, JSON.stringify(res.firstFailure));
+        assertDeepEqual(res.compatibilityMigration.addedCharacterIds, ["npc_000003", "npc_000004"]);
+        assertEqual(res.state.emotions.length, 4, "tepat satu entri per karakter, tanpa duplikat");
+        for (const id of ["npc_000001", "npc_000002"]) {
+          assertDeepEqual(
+            emotionById(res.state, id),
+            emotionById(finalState, id),
+            "entri tercatat batch pertama tidak ditimpa: " + id
+          );
+        }
+        for (const id of ["npc_000003", "npc_000004"]) {
+          assertDeepEqual(emotionById(res.state, id), baseline2(id), "baseline batch kedua: " + id);
+        }
+        assertDeepEqual(res.state.eventLog, raw.state.eventLog);
+      }
+    },
+    {
+      name: "M2.2.3 \xA7stimulus+decay historis dipertahankan; karakter lain mendapat baseline",
+      run() {
+        const w = manager5(9753);
+        const startSnap = versionedSnapshot(w, "m2.1.1");
+        assert(generatePopulation(w, 3).ok);
+        assert(applyEmotionStimulus(w, {
+          characterId: "npc_000001",
+          stimulusType: "UJI-A",
+          valenceDelta: 20,
+          arousalDelta: 5
+        }).ok);
+        w.advanceHours(4);
+        assert(advanceEmotionDecay(w).event, "decay harus menerbitkan event sesudah 4 jam");
+        const events = stripPopulationEmotions(canonicalClone(w.getState().eventLog));
+        const raw = replayEvents(startSnap, events);
+        assert(raw.ok, JSON.stringify(raw.firstFailure));
+        const res = replayEventsWithEmotionMigration(startSnap, events);
+        assert(res.ok, JSON.stringify(res.firstFailure));
+        assertDeepEqual(res.compatibilityMigration.addedCharacterIds, ["npc_000002", "npc_000003"]);
+        assertDeepEqual(emotionById(res.state, "npc_000001"), emotionById(raw.state, "npc_000001"));
+        assertDeepEqual(
+          emotionById(res.state, "npc_000001"),
+          { characterId: "npc_000001", valence: 66, arousal: 21, lastUpdatedTick: 240, lastStimulusType: "UJI-A" }
+        );
+        assertDeepEqual(emotionById(res.state, "npc_000002"), baseline2("npc_000002"));
+        assertDeepEqual(emotionById(res.state, "npc_000003"), baseline2("npc_000003"));
+        assertDeepEqual(res.state.eventLog, raw.state.eventLog);
+        assertEqual(res.state.revision, raw.state.revision);
+      }
+    },
+    {
+      name: "M2.2.3 \xA7input WorldManager: snapshot diambil satu kali; versi kini tidak dimigrasi",
+      run() {
+        const w = manager5(2222);
+        assert(generatePopulation(w, 2).ok);
+        const res = replayEventsWithEmotionMigration(w, []);
+        assert(res.ok, JSON.stringify(res.firstFailure));
+        assertEqual(res.compatibilityMigration.applied, false);
+        assertEqual(res.compatibilityMigration.sourceEngineVersion, ENGINE_VERSION);
+        assertEqual(res.finalHash, res.historicalReplayHash);
+        assertEqual(res.finalHash, w.hash());
+        assertDeepEqual(res.compatibilityMigration.addedCharacterIds, []);
+      }
+    },
+    {
+      name: "M2.2.3 \xA7kontrak: events bukan array ditolak TypeError seperti replayEvents",
+      run() {
+        const { startSnap } = historicalPopScenario();
+        assertThrows(() => replayEventsWithEmotionMigration(startSnap, "bukan-array"), "events harus berupa array");
+        assertThrows(() => replayEventsWithEmotionMigration(startSnap, null), "events harus berupa array");
+        assertThrows(() => replayEventsWithEmotionMigration(startSnap, {}), "events harus berupa array");
+      }
+    },
+    {
+      name: "M2.2.3 \xA7semua entri sudah ada: migrasi tidak menambah/menimpa apa pun (idempotent terhadap replay penuh)",
+      run() {
+        const { startSnap, liveEvents, finalState } = historicalPopScenario();
+        const raw = replayEvents(startSnap, liveEvents);
+        assert(raw.ok);
+        const res = replayEventsWithEmotionMigration(startSnap, liveEvents);
+        assert(res.ok);
+        assertEqual(res.compatibilityMigration.applied, true, "cabang pra-emosi tetap dilaporkan");
+        assertDeepEqual(res.compatibilityMigration.addedCharacterIds, [], "tidak ada karakter yang memerlukan baseline baru");
+        assertEqual(res.finalHash, res.historicalReplayHash);
+        assertDeepEqual(res.state.emotions, finalState.emotions, "entri tercatat dipertahankan persis");
+        assertDeepEqual(res.state, raw.state);
+      }
+    }
+  ];
+}
+
 // living-world/tests/run-tests.js
-var TEST_SUITE_VERSION = "M2.2.2";
+var TEST_SUITE_VERSION = "M2.2.3";
 var SUITES = [
   ["clock", getClockTests],
   ["world", getWorldTests],
@@ -8386,7 +8818,8 @@ var SUITES = [
   ["character-simulation", getCharacterSimulationTests],
   ["personality", getPersonalityTests],
   ["emotion", getEmotionTests],
-  ["emotion-simulation", getEmotionSimulationTests]
+  ["emotion-simulation", getEmotionSimulationTests],
+  ["emotion-replay", getEmotionReplayTests]
 ];
 async function runM0Tests() {
   const results = [];
@@ -8424,9 +8857,9 @@ function runDeterministicScenario(seed = 12345) {
     ["advanceMinutes", 90],
     ["advanceDays", 27]
   ];
-  const manager5 = new WorldManager({ worldId: "living-village-01", seed });
-  for (const [method, amount] of steps) manager5[method](amount);
-  const state = manager5.getState();
+  const manager6 = new WorldManager({ worldId: "living-village-01", seed });
+  for (const [method, amount] of steps) manager6[method](amount);
+  const state = manager6.getState();
   return {
     kind: "living-world-m0-scenario",
     engineVersion: ENGINE_VERSION,
@@ -8439,7 +8872,7 @@ function runDeterministicScenario(seed = 12345) {
     revision: state.revision,
     eventIds: state.eventLog.map((e) => e.id),
     eventTypes: state.eventLog.map((e) => e.type),
-    finalHash: manager5.hash()
+    finalHash: manager6.hash()
   };
 }
 export {
@@ -8457,6 +8890,7 @@ export {
   DEFAULT_VILLAGE_LOCATIONS,
   EMOTION_BASELINE_AROUSAL,
   EMOTION_BASELINE_VALENCE,
+  EMOTION_COMPATIBILITY_POLICY,
   EMOTION_DECAY_POINTS_PER_WORLD_HOUR,
   EMOTION_DEFAULT_AROUSAL,
   EMOTION_DEFAULT_TICK,
@@ -8525,6 +8959,7 @@ export {
   parseEngineVersion,
   registerCharacter,
   replayEvents,
+  replayEventsWithEmotionMigration,
   runDeterministicScenario,
   runIntegratedScenario,
   runM0Tests,
