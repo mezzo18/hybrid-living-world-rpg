@@ -4,9 +4,9 @@ Engine-first RPG dunia hidup deterministik, dibangun mengikuti **BLUEPRINT.md**
 (Blueprint Teknis Lengkap Hybrid Living World RPG v1.0). Keputusan platform dan
 scope per milestone ada di **SPEC.md** — baca SPEC dulu sebelum mengubah arsitektur.
 
-## Status: M2.2.2 — Emotion Dynamics Foundation ✅ (304/304 browser x2, bundle Worker x2, runner publik --twice; golden tidak berubah; emosi belum memengaruhi scheduler)
+## Status: M2.3.0 — Memory Core Foundation ✅ DITERIMA setelah audit Pegi + review-fix integritas snapshot (368/368 GitHub Actions Node CI; source/published/generated bundle dua run identik; golden M0 tetap `32c31f71fe07a438`)
 
-M2.2.2: dinamika emosi — stimulus terstruktur + decay deterministik (SPEC.md §M2.2.2, `living-world/character/emotion-simulation.js`). M2.2.1: emosi per NPC sebagai fondasi data terpisah (SPEC.md §M2.2.1, `living-world/character/emotion.js`). M2.1: personality lima trait per NPC (SPEC.md §M2.1.0, `living-world/character/personality.js`). M1.1.1 maintenance: teks status Buat Dunia Baru diperbaiki dan label Advance Time diperjelas.
+M2.3.0: Memory Core Foundation diterima — MemoryRecord append-only + Working Memory bounded (maks. 8), event/replay resmi, dan validasi snapshot dua arah record↔MEMORY_STORED. Snapshot schema tetap v1; snapshot lama tanpa memory tetap kompatibel. Rincian: `changelog/M2.3.0-ACCEPTANCE.md`. M2.2.3: Emotion Replay Compatibility; M2.2.2: Emotion Dynamics Foundation; M2.2.1: Emotion Data Foundation; M2.1: Personality Foundation. M1.1.1: maintenance UI.
 
 ## Status sebelumnya: M1.1.0 — Character Foundation / Basic Life Simulation ✅ terintegrasi ke Perchance (195/195 browser & Worker; panel preview NPC terverifikasi)
 
