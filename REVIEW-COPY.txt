@@ -1,30 +1,17 @@
-HYBRID LIVING WORLD RPG — REVIEW COPY (bukan sumber runtime)
-Engine m2.2.0 / Test suite M2.2.0 (M2.2.1 Emotion Data Foundation, di atas M2.1.1 Replay Integrity Hardening).
+Hybrid Living World RPG — salinan review M2.3.0 Memory Core Foundation (engine m2.3.0, suite M2.3.0, 368 tes).
+Spesifikasi: docs/specs/M2.3.0-MEMORY-CORE-FOUNDATION.md (branch docs/project-documentation).
 
-PERHATIAN: GitHub remote saat zip ini dibuat masih pada commit 1b9c435 (M2.1).
-Zip ini KUMULATIF: berisi M2.1.1 (replay hardening, 234 tes) + M2.2.1 (emosi, +38 tes) = 272 tes.
-Push sekaligus: commit yang disarankan "feat: M2.2.1 Emotion Data Foundation".
+Perchance adalah sumber runtime; GitHub adalah salinan audit. Struktur zip mengikuti repo:
+- living-world/  source engine Perchance (termasuk character/memory.js, character/memory-simulation.js, tests/memory.test.js, tests/memory-simulation.test.js)
+- ai/            bundle terpublikasi + golden + runner independen
+- perchance/     index.html + main.pjs
+- docs/          BLUEPRINT.md
+- README.md, SPEC.md, AI-TEST.md (root)
 
-Isi:
-- living-world/ : seluruh source engine (termasuk character/emotion.js dan tests/emotion.test.js).
-- ai/m0-test-bundle.js : bundle esbuild satu file M2.2.1 (272 tes).
-- ai/m0-golden.json : golden + ringkasan personalityM210, replayHardeningM2111, emotionM221.
-- ai/run-tests.mjs : runner independen (default URL bundle M2.2.1).
-- perchance/index.html + main.pjs : UI generator.
-- docs/ + README.md/SPEC.md/AI-TEST.md di root : dokumentasi (SPEC.md §M2.2.1).
+M2.3.0: MemoryRecord append-only berprovenance + WorkingMemoryEntry (maks 8) hanya via
+storeMemory/setWorkingMemory dan event MEMORY_STORED/WORKING_MEMORY_UPDATED; snapshot lama
+tanpa memory fields restore hash-identik. Tanpa perception/retrieval/consolidation/
+compression/forgetting/beliefs/cognition/AI memory. Golden 32c31f71fe07a438 (tick 43650)
+dan integrasi 35ed6058a4c17d20 tidak berubah.
 
-Verifikasi M2.2.1 (dijalankan, bukan klaim):
-- Browser preview: 272/272 x2 run identik (results hash 5f147433) + tombol UI 272/272.
-- Worker (bundle): 272/272 x2 identik; smoke emosi/migrasi/replay semua true.
-- Runner publik --twice: ok, 272/272, goldenMatch=true, secondRun identical=true.
-- Golden M0 standar 32c31f71fe07a438 (tick 43650) TIDAK berubah; integrasi A/B 35ed6058a4c17d20 allEqual TIDAK berubah.
-- Scheduler M1.1: 10 NPC x 30 hari = 7200 aksi, tick 43200 (identik baseline M2.1.1); emosi tetap baseline sesudah simulasi.
-- Snapshot kv lama (M2.1, tanpa emotions) termigrasi di UI: 10 emosi baseline tick 0, personality npc_000001 tetap 77/39/73/26/27, hash persisten stabil lintas refresh 99f42130875cc5d6.
-
-Artefak publik M2.2.1:
-- bundle : https://user.uploads.dev/file/eb223469eb1613cc47dac577ba098533.js
-- txt    : https://user.uploads.dev/file/7e0887ac87d4ad1b49d167e58caa9da4.txt
-- report : https://user.uploads.dev/file/6dc6e89f26bf4352f7388abe79a079c8.json
-- runner : https://user.uploads.dev/file/ec111c4ffec33e8708714025d5c4c50c.js
-
-Batas M2.2.1: tanpa stimulus/decay/interpretasi AI; emosi belum memengaruhi scheduler. Berhenti di sini menunggu review Pegi sebelum M2.2.2.
+Review fix integritas snapshot (saran audit Pegi sebelum penerimaan M2.3.0, versi tetap m2.3.0): state-validator mengikat setiap MemoryRecord ke event MEMORY_STORED penyimpanannya dua arah (id mem_<event.id>, payload sama persis, targetIds [ownerId], timestamp sama persis, eventId sumber sebelum event penyimpanan; setiap event penyimpanan wajib memiliki record). Snapshot yang diedit lalu stateHash dihitung ulang tetap ditolak. Penerimaan M2.3.0 menunggu audit ulang Pegi.
