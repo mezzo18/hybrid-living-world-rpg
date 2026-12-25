@@ -1,6 +1,6 @@
 # SPEC — Hybrid Living World RPG (adaptasi Perchance)
 
-Acuan desain lengkap: `BLUEPRINT.md` (Blueprint v1.0 dari ChatGPT share).
+Acuan desain lengkap: `BLUEPRINT.md` (Blueprint v1.0 dari Pegi share).
 File ini mencatat pemetaan blueprint → implementasi di generator ini, dan scope tiap milestone.
 Jika SPEC dan BLUEPRINT bertentangan soal *perilaku/arsitektur*, BLUEPRINT menang.
 Jika soal *stack/runtime*, SPEC menang karena Perchance berjalan di iframe browser.
