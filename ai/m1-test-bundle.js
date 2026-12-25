@@ -119,6 +119,13 @@ var DOMAIN_OWNERSHIP_V2 = Object.freeze({
   "knowledge.factsKnown": "perception-engine",
   "memory.longTerm": "memory-engine",
   "memory.working": "memory-engine",
+  // Koreksi audit Pegi Tahap A/F: collection aktual yang sudah ada sebelum
+  // koreksi tetapi belum mempunyai domain §74.4 — 'memory.lifecycle' untuk
+  // state.memoryLifecycle (B7a) dan 'ai.records' untuk provenance AI
+  // untrusted state.aiResponseRecords (B11). Ditambahkan eksplisit agar
+  // write barrier jalur tunggal dapat menilainya, bukan dikecualikan senyap.
+  "memory.lifecycle": "memory-engine",
+  "ai.records": "ai-engine",
   "cognition.goals": "cognition-engine",
   "cognition.plans": "cognition-engine",
   "cognition.decisions": "cognition-engine",
@@ -149,7 +156,20 @@ var DOMAIN_OWNERSHIP_V2 = Object.freeze({
   "narrative.worldFlags": "quest-engine",
   "player.profile": "player-engine",
   "player.inputState": "player-engine",
-  "persistence.metadata": "persistence"
+  "persistence.metadata": "persistence",
+  // Koreksi lanjutan Tahap G: domain untuk collection aktual yang sudah
+  // dibaca layanan B1–B13 tetapi belum mempunyai domain §74.4 —
+  // 'world.events' (eventLog, dibaca read-only sebagai evidence; tidak
+  // pernah ditulis langsung sistem mana pun — TM yang menambahkannya),
+  // 'world.identity' (worldId/rulesetVersion/calendar/seed),
+  // 'world.scheduler' (scheduledTasks milik world-orchestrator),
+  // 'narrative.texts' (narrativeTexts milik quest-engine). Ditambahkan
+  // eksplisit agar read barrier Tahap C dapat menegakkannya, bukan
+  // dikecualikan senyap.
+  "world.events": "world-core",
+  "world.identity": "world-core",
+  "world.scheduler": "world-orchestrator",
+  "narrative.texts": "quest-engine"
 });
 function isPlainObject(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -173,56 +193,56 @@ function checkStringArray(errors, value, path, code = "SYSTEM_MANIFEST_INVALID")
     }
   });
 }
-function validateSystemManifest(manifest4, { knownEventTypes = null } = {}) {
+function validateSystemManifest(manifest6, { knownEventTypes = null } = {}) {
   const errors = [];
   const err32 = (code, path, expected, actual) => errors.push({ code, path, expected, actual });
-  if (!isPlainObject(manifest4)) {
-    err32("SYSTEM_MANIFEST_INVALID", "manifest", "objek SystemManifest", manifest4);
+  if (!isPlainObject(manifest6)) {
+    err32("SYSTEM_MANIFEST_INVALID", "manifest", "objek SystemManifest", manifest6);
     return { valid: false, errors };
   }
-  for (const key of Object.keys(manifest4)) {
+  for (const key of Object.keys(manifest6)) {
     if (!SYSTEM_MANIFEST_FIELDS.includes(key)) {
       err32("SYSTEM_MANIFEST_INVALID", "manifest." + key, "field diizinkan: " + SYSTEM_MANIFEST_FIELDS.join(", "), key);
     }
   }
   for (const field of SYSTEM_MANIFEST_FIELDS) {
-    if (!Object.prototype.hasOwnProperty.call(manifest4, field)) {
+    if (!Object.prototype.hasOwnProperty.call(manifest6, field)) {
       err32("SYSTEM_MANIFEST_INVALID", "manifest." + field, "field wajib tersedia", void 0);
     }
   }
-  if (!isNonEmptyString(manifest4.systemId)) {
-    err32("SYSTEM_MANIFEST_INVALID", "manifest.systemId", "string tidak kosong", manifest4.systemId);
-  } else if (!KNOWN_SYSTEM_IDS.includes(manifest4.systemId)) {
-    err32("SYSTEM_UNKNOWN", "manifest.systemId", "ID sistem dikenal: " + KNOWN_SYSTEM_IDS.join(", "), manifest4.systemId);
+  if (!isNonEmptyString(manifest6.systemId)) {
+    err32("SYSTEM_MANIFEST_INVALID", "manifest.systemId", "string tidak kosong", manifest6.systemId);
+  } else if (!KNOWN_SYSTEM_IDS.includes(manifest6.systemId)) {
+    err32("SYSTEM_UNKNOWN", "manifest.systemId", "ID sistem dikenal: " + KNOWN_SYSTEM_IDS.join(", "), manifest6.systemId);
   }
-  if (!Number.isInteger(manifest4.contractVersion) || manifest4.contractVersion < 1) {
-    err32("SYSTEM_MANIFEST_INVALID", "manifest.contractVersion", "integer >= 1", manifest4.contractVersion);
+  if (!Number.isInteger(manifest6.contractVersion) || manifest6.contractVersion < 1) {
+    err32("SYSTEM_MANIFEST_INVALID", "manifest.contractVersion", "integer >= 1", manifest6.contractVersion);
   }
-  if (!isNonEmptyString(manifest4.implementationVersion)) {
-    err32("SYSTEM_MANIFEST_INVALID", "manifest.implementationVersion", "string tidak kosong", manifest4.implementationVersion);
+  if (!isNonEmptyString(manifest6.implementationVersion)) {
+    err32("SYSTEM_MANIFEST_INVALID", "manifest.implementationVersion", "string tidak kosong", manifest6.implementationVersion);
   }
   for (const field of ["owns", "reads", "dependsOn", "publishes", "consumes"]) {
-    if (Object.prototype.hasOwnProperty.call(manifest4, field)) {
-      checkStringArray(errors, manifest4[field], "manifest." + field);
+    if (Object.prototype.hasOwnProperty.call(manifest6, field)) {
+      checkStringArray(errors, manifest6[field], "manifest." + field);
     }
   }
-  if (Array.isArray(manifest4.dependsOn)) {
-    manifest4.dependsOn.forEach((dep, i) => {
+  if (Array.isArray(manifest6.dependsOn)) {
+    manifest6.dependsOn.forEach((dep, i) => {
       if (isNonEmptyString(dep) && !KNOWN_SYSTEM_IDS.includes(dep)) {
         err32("SYSTEM_DEPENDENCY_UNKNOWN", "manifest.dependsOn[" + i + "]", "ID sistem dikenal", dep);
       }
-      if (dep === manifest4.systemId) {
+      if (dep === manifest6.systemId) {
         err32("SYSTEM_DEPENDENCY_CYCLE", "manifest.dependsOn[" + i + "]", "tidak depend pada diri sendiri", dep);
       }
     });
   }
-  if (manifest4.deterministic !== true) {
-    err32("SYSTEM_MANIFEST_INVALID", "manifest.deterministic", "true (domain authoritative wajib deterministik)", manifest4.deterministic);
+  if (manifest6.deterministic !== true) {
+    err32("SYSTEM_MANIFEST_INVALID", "manifest.deterministic", "true (domain authoritative wajib deterministik)", manifest6.deterministic);
   }
-  if (!isPlainObject(manifest4.replayModes)) {
-    err32("SYSTEM_MANIFEST_INVALID", "manifest.replayModes", "objek {eventType: mode}", manifest4.replayModes);
+  if (!isPlainObject(manifest6.replayModes)) {
+    err32("SYSTEM_MANIFEST_INVALID", "manifest.replayModes", "objek {eventType: mode}", manifest6.replayModes);
   } else {
-    for (const [eventType, mode] of Object.entries(manifest4.replayModes)) {
+    for (const [eventType, mode] of Object.entries(manifest6.replayModes)) {
       if (!REPLAY_MODES.includes(mode)) {
         err32(
           "SYSTEM_MANIFEST_INVALID",
@@ -232,9 +252,9 @@ function validateSystemManifest(manifest4, { knownEventTypes = null } = {}) {
         );
       }
     }
-    if (Array.isArray(manifest4.publishes)) {
-      for (const eventType of manifest4.publishes) {
-        if (isNonEmptyString(eventType) && !Object.prototype.hasOwnProperty.call(manifest4.replayModes, eventType)) {
+    if (Array.isArray(manifest6.publishes)) {
+      for (const eventType of manifest6.publishes) {
+        if (isNonEmptyString(eventType) && !Object.prototype.hasOwnProperty.call(manifest6.replayModes, eventType)) {
           err32("EVENT_REPLAY_POLICY_MISSING", "manifest.replayModes", "mode replay wajib untuk event terpublikasi: " + eventType, eventType);
         }
         if (isNonEmptyString(eventType) && knownEventTypes !== null && !knownEventTypes.includes(eventType)) {
@@ -243,10 +263,10 @@ function validateSystemManifest(manifest4, { knownEventTypes = null } = {}) {
       }
     }
   }
-  if (!isPlainObject(manifest4.policyVersions)) {
-    err32("SYSTEM_MANIFEST_INVALID", "manifest.policyVersions", "objek {policyId: version string}", manifest4.policyVersions);
+  if (!isPlainObject(manifest6.policyVersions)) {
+    err32("SYSTEM_MANIFEST_INVALID", "manifest.policyVersions", "objek {policyId: version string}", manifest6.policyVersions);
   } else {
-    for (const [policyId, version] of Object.entries(manifest4.policyVersions)) {
+    for (const [policyId, version] of Object.entries(manifest6.policyVersions)) {
       if (!isNonEmptyString(version)) {
         err32("SYSTEM_MANIFEST_INVALID", "manifest.policyVersions." + policyId, "string tidak kosong", version);
       }
@@ -260,19 +280,52 @@ function createDefaultSystemManifests(implementationVersion = "1.0.0") {
   for (const [domainId, owner] of Object.entries(DOMAIN_OWNERSHIP_V2)) {
     bySystem.get(owner).push(domainId);
   }
-  return [...bySystem.entries()].map(([systemId, owns]) => ({
-    systemId,
-    contractVersion: 1,
-    implementationVersion,
-    owns: [...owns].sort(),
-    reads: [],
-    dependsOn: [],
-    publishes: [],
-    consumes: [],
-    replayModes: {},
-    deterministic: true,
-    policyVersions: {}
-  }));
+  const DEFAULT_READS = {
+    "world-core": ["world.locations", "world.time"],
+    "character-engine": ["character.identity", "character.needs", "character.biology", "ecology.resources", "world.locations", "world.time"],
+    // Koreksi lanjutan Tahap G: reads terdeklarasi per sistem baru sesuai
+    // domain yang benar-benar dibaca layanan mereka (diverifikasi per
+    // fungsi saat migrasi; readView menolak domain di luar daftar ini).
+    "economy-engine": ["economy.accounts", "economy.inventory", "economy.jobs", "economy.ledger", "economy.production", "economy.trade", "world.identity", "world.time"],
+    "ecology-engine": ["ecology.habitats", "ecology.resources", "ecology.weather", "world.time"],
+    "spatial-engine": ["spatial.maps", "spatial.occupancy", "spatial.routes", "world.time"],
+    "action-system": ["action.instances", "action.reservations", "character.identity", "character.needs", "spatial.maps", "spatial.occupancy", "spatial.routes", "world.time"],
+    "society-engine": ["society.relationships", "society.groups", "society.norms", "society.politics", "character.identity", "world.events", "world.time"],
+    "conflict-engine": ["conflict.cases", "conflict.wars", "character.identity", "society.norms", "world.events", "world.identity", "world.time"],
+    "quest-engine": ["quest.definitions", "quest.instances", "narrative.worldFlags", "narrative.texts", "society.groups", "character.identity", "economy.accounts", "economy.inventory", "world.events", "world.time"],
+    "player-engine": ["player.inputState", "character.identity", "spatial.maps", "spatial.occupancy", "spatial.routes", "world.time"],
+    "ai-engine": ["ai.records", "character.identity", "world.locations", "world.time"],
+    "cognition-engine": ["cognition.goals", "cognition.plans", "cognition.decisions", "character.identity", "character.needs", "psychology.motivation", "knowledge.beliefs", "world.time"],
+    "psychology-engine": ["psychology.personality", "psychology.emotion", "psychology.motivation", "psychology.conflict", "character.identity", "character.needs", "knowledge.beliefs", "society.relationships", "world.events", "world.time"],
+    "perception-engine": ["knowledge.observations", "knowledge.beliefs", "knowledge.factsKnown", "character.identity", "world.time"],
+    "memory-engine": ["memory.longTerm", "memory.lifecycle", "character.identity", "knowledge.observations", "knowledge.beliefs", "world.events", "world.locations", "world.time"],
+    "world-orchestrator": ["world.scheduler", "world.identity", "world.time"]
+  };
+  const DEFAULT_PUBLISHES = {
+    "world-orchestrator": [
+      "SCHEDULED_TASK_CANCELLED",
+      "SCHEDULED_TASK_COMPLETED",
+      "SCHEDULED_TASK_RESCHEDULED",
+      "SCHEDULED_TASK_SCHEDULED"
+    ],
+    "character-engine": ["TIME_ADVANCED"]
+  };
+  return [...bySystem.entries()].map(([systemId, owns]) => {
+    const publishes = DEFAULT_PUBLISHES[systemId] || [];
+    return {
+      systemId,
+      contractVersion: 1,
+      implementationVersion,
+      owns: [...owns].sort(),
+      reads: DEFAULT_READS[systemId] || [],
+      dependsOn: [],
+      publishes,
+      consumes: [],
+      replayModes: Object.fromEntries(publishes.map((t) => [t, "state-reducer"])),
+      deterministic: true,
+      policyVersions: {}
+    };
+  });
 }
 
 // living-world/shared/utilities/stable-stringify.js
@@ -389,12 +442,12 @@ function cmpAsc(a, b) {
 function sortedStrings(arr) {
   return [...arr].sort(cmpAsc);
 }
-function normalizeManifest(manifest4) {
-  const clone = canonicalClone(manifest4);
+function normalizeManifest(manifest6) {
+  const clone2 = canonicalClone(manifest6);
   for (const field of ["owns", "reads", "dependsOn", "publishes", "consumes"]) {
-    clone[field] = sortedStrings(clone[field]);
+    clone2[field] = sortedStrings(clone2[field]);
   }
-  return clone;
+  return clone2;
 }
 function manifestHashOf(normalized) {
   return computeHash(stableStringify(normalized));
@@ -444,10 +497,10 @@ var SystemRegistry = class {
     this._domainOwners = { ...domainOwners || DOMAIN_OWNERSHIP_V2 };
     this._knownEventTypes = knownEventTypes;
     const initial = manifests === void 0 ? createDefaultSystemManifests() : manifests;
-    for (const manifest4 of initial) this.register(manifest4);
+    for (const manifest6 of initial) this.register(manifest6);
   }
-  _validate(manifest4) {
-    const check = validateSystemManifest(manifest4, { knownEventTypes: this._knownEventTypes });
+  _validate(manifest6) {
+    const check = validateSystemManifest(manifest6, { knownEventTypes: this._knownEventTypes });
     if (!check.valid) {
       const first = check.errors[0];
       fail2(first.code, first.path + " tidak valid (" + first.expected + ")" + (check.errors.length > 1 ? "; + " + (check.errors.length - 1) + " error lain" : ""));
@@ -471,12 +524,12 @@ var SystemRegistry = class {
    * gunakan registerIfSame untuk pengulangan identik yang disengaja.
    * @returns {{ok:true, systemId:string, manifestHash:string}}
    */
-  register(manifest4) {
-    this._validate(manifest4);
-    if (this._manifests.has(manifest4.systemId)) {
-      fail2("SYSTEM_DUPLICATE", "sistem sudah terdaftar: " + manifest4.systemId + " (registerIfSame hanya untuk manifest kanonik-identik)");
+  register(manifest6) {
+    this._validate(manifest6);
+    if (this._manifests.has(manifest6.systemId)) {
+      fail2("SYSTEM_DUPLICATE", "sistem sudah terdaftar: " + manifest6.systemId + " (registerIfSame hanya untuk manifest kanonik-identik)");
     }
-    const normalized = normalizeManifest(manifest4);
+    const normalized = normalizeManifest(manifest6);
     this._checkOwnershipCollisions(normalized);
     this._manifests.set(normalized.systemId, normalized);
     return { ok: true, systemId: normalized.systemId, manifestHash: manifestHashOf(normalized) };
@@ -485,22 +538,33 @@ var SystemRegistry = class {
    * Seperti register, tetapi pengulangan manifest kanonik-identik
    * mengembalikan hasil registrasi lama (idempotent bootstrap).
    */
-  registerIfSame(manifest4) {
-    this._validate(manifest4);
-    const existing = this._manifests.get(manifest4.systemId);
+  registerIfSame(manifest6) {
+    this._validate(manifest6);
+    const existing = this._manifests.get(manifest6.systemId);
     if (existing) {
-      const normalized = normalizeManifest(manifest4);
+      const normalized = normalizeManifest(manifest6);
       if (stableStringify(existing) === stableStringify(normalized)) {
         return { ok: true, systemId: existing.systemId, manifestHash: manifestHashOf(existing) };
       }
-      fail2("SYSTEM_DUPLICATE", "sistem sudah terdaftar dengan manifest berbeda: " + manifest4.systemId);
+      fail2("SYSTEM_DUPLICATE", "sistem sudah terdaftar dengan manifest berbeda: " + manifest6.systemId);
     }
-    return this.register(manifest4);
+    return this.register(manifest6);
   }
   /** Clone manifest terdaftar, atau null bila tak dikenal. */
   getManifest(systemId) {
-    const manifest4 = this._manifests.get(systemId);
-    return manifest4 ? canonicalClone(manifest4) : null;
+    const manifest6 = this._manifests.get(systemId);
+    return manifest6 ? canonicalClone(manifest6) : null;
+  }
+  /**
+   * Koreksi audit Pegi Tahap A: pemilik domain menurut manifest terdaftar
+   * (reverse lookup owns). Dipakai runtime untuk MENENTUKAN writerSystemId
+   * patch — writer tidak bebas dipilih handler. Null bila tak ada pemilik.
+   */
+  getDomainOwner(domainId) {
+    for (const systemId of sortedStrings([...this._manifests.keys()])) {
+      if (this._manifests.get(systemId).owns.includes(domainId)) return systemId;
+    }
+    return null;
   }
   hasSystem(systemId) {
     return this._manifests.has(systemId);
@@ -575,9 +639,9 @@ var SystemRegistry = class {
   }
   /** Assert sistem terdaftar dan domain tercantum pada manifest.reads. */
   assertCanRead(systemId, domainId) {
-    const manifest4 = this._manifests.get(systemId);
-    if (!manifest4) fail2("SYSTEM_UNKNOWN", "sistem tidak terdaftar: " + systemId);
-    if (!manifest4.reads.includes(domainId)) {
+    const manifest6 = this._manifests.get(systemId);
+    if (!manifest6) fail2("SYSTEM_UNKNOWN", "sistem tidak terdaftar: " + systemId);
+    if (!manifest6.reads.includes(domainId)) {
       fail2("SYSTEM_READ_NOT_DECLARED", systemId + " tidak mendeklarasikan read " + domainId);
     }
   }
@@ -586,9 +650,9 @@ var SystemRegistry = class {
    * diberikan — domain tercantum pada declaredWriteSet-nya.
    */
   assertCanWrite(systemId, domainId, txContext = void 0) {
-    const manifest4 = this._manifests.get(systemId);
-    if (!manifest4) fail2("SYSTEM_UNKNOWN", "sistem tidak terdaftar: " + systemId);
-    if (!manifest4.owns.includes(domainId)) {
+    const manifest6 = this._manifests.get(systemId);
+    if (!manifest6) fail2("SYSTEM_UNKNOWN", "sistem tidak terdaftar: " + systemId);
+    if (!manifest6.owns.includes(domainId)) {
       fail2("SYSTEM_WRITE_NOT_OWNED", systemId + " bukan pemilik domain " + domainId);
     }
     if (txContext !== void 0 && txContext !== null) {
@@ -606,6 +670,308 @@ function createSystemRegistry(options2 = {}) {
   return new SystemRegistry(options2);
 }
 
+// living-world/core/system-read-view.js
+function codedError(code, message) {
+  const err32 = new Error(code + ": " + message);
+  err32.code = code;
+  return err32;
+}
+function isPlainObject3(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+function freezeDeep(value) {
+  if (value !== null && typeof value === "object") {
+    for (const child of Object.values(value)) freezeDeep(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+var list = (state, key) => Array.isArray(state[key]) ? state[key] : [];
+var DEFAULT_DOMAIN_ACCESSORS = Object.freeze({
+  "world.time": (s) => ({ currentTime: s.currentTime, nextEventSeq: s.nextEventSeq, revision: s.revision }),
+  "world.locations": (s) => list(s, "locations"),
+  "world.mapMeta": (s) => s.mapMeta ?? null,
+  "world.sessionMeta": (s) => s.sessionMeta ?? null,
+  "character.identity": (s) => list(s, "characters"),
+  "character.biology": (s) => list(s, "lifeStatesV2"),
+  "character.lifecycle": (s) => list(s, "characters"),
+  "character.needs": (s) => ({ lifeStates: s.lifeStates ?? null, lifeStatesV2: s.lifeStatesV2 ?? null }),
+  "character.activity": (s) => ({ lifeStates: s.lifeStates ?? null }),
+  "psychology.personality": (s) => list(s, "personalities"),
+  "psychology.emotion": (s) => list(s, "emotions"),
+  "psychology.motivation": (s) => list(s, "motivations"),
+  "psychology.conflict": (s) => list(s, "internalConflicts"),
+  "knowledge.observations": (s) => list(s, "observations"),
+  "knowledge.beliefs": (s) => ({ beliefs: list(s, "beliefs"), evidenceLinks: list(s, "evidenceLinks") }),
+  "knowledge.factsKnown": (s) => list(s, "knowledgeFacts"),
+  "memory.longTerm": (s) => list(s, "memories"),
+  "memory.working": (s) => list(s, "workingMemories"),
+  "memory.lifecycle": (s) => list(s, "memoryLifecycle"),
+  "ai.records": (s) => list(s, "aiResponseRecords"),
+  "cognition.goals": (s) => list(s, "goals"),
+  "cognition.plans": (s) => ({ plans: list(s, "plans"), planSteps: list(s, "planSteps") }),
+  "cognition.decisions": (s) => list(s, "decisionRecords"),
+  "spatial.maps": (s) => list(s, "maps"),
+  "spatial.occupancy": (s) => list(s, "occupancies"),
+  "spatial.routes": (s) => ({ tileReservations: list(s, "tileReservations"), movements: list(s, "movements") }),
+  "action.instances": (s) => list(s, "actionInstances"),
+  "action.reservations": (s) => list(s, "actionReservations"),
+  "action.outcomes": (s) => list(s, "actionInstances"),
+  "society.relationships": (s) => list(s, "relationships"),
+  "society.groups": (s) => ({ groups: list(s, "groups"), groupDecisions: list(s, "groupDecisions"), groupRoles: list(s, "groupRoles"), groupVotes: list(s, "groupVotes") }),
+  "society.norms": (s) => list(s, "norms"),
+  "society.politics": (s) => ({ politicalClaims: list(s, "politicalClaims"), politicalCrises: list(s, "politicalCrises") }),
+  "economy.accounts": (s) => list(s, "ledgerAccounts"),
+  "economy.ledger": (s) => list(s, "ledgerTransactions"),
+  "economy.inventory": (s) => ({ inventoryStacks: list(s, "inventoryStacks"), inventoryReservations: list(s, "inventoryReservations") }),
+  "economy.jobs": (s) => list(s, "jobs"),
+  "economy.production": (s) => list(s, "productions"),
+  "economy.trade": (s) => list(s, "tradeOffers"),
+  "ecology.weather": (s) => list(s, "weatherStates"),
+  "ecology.resources": (s) => Array.isArray(s.resourceNodes) ? s.resourceNodes : list(s, "resources"),
+  "ecology.habitats": (s) => s.habitats ?? null,
+  "conflict.cases": (s) => ({ conflictCases: list(s, "conflictCases"), crimeRecords: list(s, "crimeRecords"), conflictParticipants: list(s, "conflictParticipants"), conflictResolutions: list(s, "conflictResolutions") }),
+  "conflict.wars": (s) => list(s, "wars"),
+  "conflict.casualties": (s) => s.conflictCasualties ?? null,
+  "quest.definitions": (s) => list(s, "questDefinitions"),
+  "quest.instances": (s) => list(s, "questInstances"),
+  "narrative.worldFlags": (s) => list(s, "worldFlags"),
+  "player.profile": (s) => s.playerProfiles ?? null,
+  "player.inputState": (s) => list(s, "playerIntentRecords"),
+  "persistence.metadata": (s) => ({ worldId: s.worldId, rulesetVersion: s.rulesetVersion, revision: s.revision, seed: s.seed }),
+  // Koreksi lanjutan Tahap G: accessor collection aktual tanpa domain §74.4
+  // lama (lihat DOMAIN_OWNERSHIP_V2). 'world.events' read-only evidence —
+  // tidak ada accessor tulis; TM menambahkan event ke eventLog.
+  "world.events": (s) => list(s, "eventLog"),
+  "world.identity": (s) => ({ worldId: s.worldId, rulesetVersion: s.rulesetVersion, calendar: s.calendar ?? null, seed: s.seed ?? null }),
+  "world.scheduler": (s) => ({ scheduledTasks: list(s, "scheduledTasks"), schedulerMeta: s.schedulerMeta ?? null }),
+  "narrative.texts": (s) => list(s, "narrativeTexts")
+});
+function createSystemReadView({ systemId, state, registry: registry3, domainAccessors = null } = {}) {
+  const fn = "createSystemReadView";
+  if (typeof systemId !== "string" || systemId.trim().length === 0) {
+    throw new TypeError(fn + ": systemId wajib string tidak kosong");
+  }
+  if (!registry3 || typeof registry3.assertCanRead !== "function" || typeof registry3.getManifest !== "function") {
+    throw new TypeError(fn + ": registry wajib SystemRegistry");
+  }
+  if (!isPlainObject3(state)) throw new TypeError(fn + ": state wajib objek snapshot");
+  const manifest6 = registry3.getManifest(systemId);
+  if (!manifest6) throw codedError("SYSTEM_UNKNOWN", "sistem tidak terdaftar: " + systemId);
+  const accessors = domainAccessors || DEFAULT_DOMAIN_ACCESSORS;
+  const snapshot = canonicalClone(state);
+  const view = {
+    systemId,
+    /** Baca satu domain yang dideklarasikan manifest.reads; hasil clone beku. */
+    read(domainId) {
+      registry3.assertCanRead(systemId, domainId);
+      const accessor = accessors[domainId];
+      if (typeof accessor !== "function") {
+        throw codedError(
+          "DOMAIN_ACCESSOR_MISSING",
+          "tidak ada domainAccessor eksplisit untuk domain " + domainId + " (dilarang memetakan berdasarkan tebakan)"
+        );
+      }
+      const slice = accessor(canonicalClone(snapshot));
+      return freezeDeep(canonicalClone(slice ?? null));
+    },
+    /** Seluruh domain yang dideklarasikan & memiliki accessor, sebagai objek beku. */
+    readDeclared() {
+      const out = {};
+      for (const domainId of manifest6.reads) {
+        if (typeof accessors[domainId] === "function") out[domainId] = view.read(domainId);
+      }
+      return freezeDeep(out);
+    },
+    /** Daftar domain yang boleh dibaca sistem ini (clone). */
+    declaredReads() {
+      return [...manifest6.reads].sort();
+    }
+  };
+  return Object.freeze(view);
+}
+function createManagerReadView(manager15, systemId) {
+  const fn = "createManagerReadView";
+  if (!manager15 || typeof manager15.getState !== "function") {
+    throw new TypeError(fn + ": manager wajib menyediakan getState()");
+  }
+  if (!manager15.registry) {
+    throw codedError(
+      "SYSTEM_REGISTRY_MISSING",
+      fn + ": manager tanpa registry (fixture) tidak dapat membuat read view sistem baru"
+    );
+  }
+  const snapshot = manager15.getState();
+  const view = createSystemReadView({ systemId, state: snapshot, registry: manager15.registry });
+  return Object.freeze({
+    view,
+    revision: snapshot.revision,
+    tick: snapshot.currentTime && Number.isSafeInteger(snapshot.currentTime.tick) ? snapshot.currentTime.tick : 0
+  });
+}
+
+// living-world/core/event-write-authority.js
+function authority(writerSystemId, domains) {
+  for (const d of domains) {
+    if (DOMAIN_OWNERSHIP_V2[d] !== writerSystemId) {
+      throw new Error("event-write-authority: domain " + d + " bukan milik " + writerSystemId);
+    }
+  }
+  return Object.freeze({ writerSystemId, domains: Object.freeze([...domains]) });
+}
+var EVENT_WRITE_AUTHORITY = Object.freeze({
+  // world-core / scheduler internal
+  // Koreksi lanjutan Tahap G: mutator scheduler hanya menyentuh collection
+  // scheduledTasks (+schedulerMeta) — domain 'world.scheduler' milik
+  // world-orchestrator (publisher terdeklarasi manifest), bukan world.time.
+  SCHEDULED_TASK_SCHEDULED: authority("world-orchestrator", ["world.scheduler"]),
+  SCHEDULED_TASK_COMPLETED: authority("world-orchestrator", ["world.scheduler"]),
+  SCHEDULED_TASK_CANCELLED: authority("world-orchestrator", ["world.scheduler"]),
+  SCHEDULED_TASK_RESCHEDULED: authority("world-orchestrator", ["world.scheduler"]),
+  LOCATIONS_CREATED: authority("world-core", ["world.locations"]),
+  // character-engine (identity, lifecycle, biology lama, migrasi)
+  CHARACTER_CREATED: authority("character-engine", ["character.identity"]),
+  NPC_POPULATION_CREATED: authority("character-engine", ["character.identity", "character.needs", "character.activity"]),
+  LIFE_STATE_MIGRATED: authority("character-engine", ["character.biology", "character.needs", "character.lifecycle"]),
+  NEED_DRIFT_APPLIED: authority("character-engine", ["character.needs", "character.biology"]),
+  NEED_THRESHOLD_CROSSED: authority("character-engine", ["character.needs", "character.biology"]),
+  HEALTH_CHANGED: authority("character-engine", ["character.biology", "character.needs", "character.lifecycle"]),
+  CHARACTER_INCAPACITATED: authority("character-engine", ["character.biology", "character.lifecycle"]),
+  CHARACTER_DIED: authority("character-engine", ["character.biology", "character.lifecycle"]),
+  LIFECYCLE_ADVANCED: authority("character-engine", ["character.lifecycle", "character.biology"]),
+  // psychology-engine
+  EMOTION_STIMULUS_APPLIED: authority("psychology-engine", ["psychology.emotion"]),
+  EMOTION_DECAY_APPLIED: authority("psychology-engine", ["psychology.emotion"]),
+  MOTIVATION_CREATED: authority("psychology-engine", ["psychology.motivation"]),
+  MOTIVATION_UPDATED: authority("psychology-engine", ["psychology.motivation"]),
+  MOTIVATION_EXPIRED: authority("psychology-engine", ["psychology.motivation"]),
+  INTERNAL_CONFLICT_CREATED: authority("psychology-engine", ["psychology.conflict"]),
+  INTERNAL_CONFLICT_RESOLVED: authority("psychology-engine", ["psychology.conflict"]),
+  // memory-engine
+  MEMORY_STORED: authority("memory-engine", ["memory.longTerm"]),
+  WORKING_MEMORY_UPDATED: authority("memory-engine", ["memory.working"]),
+  MEMORY_CAPTURED: authority("memory-engine", ["memory.longTerm", "memory.lifecycle"]),
+  MEMORY_REINFORCED: authority("memory-engine", ["memory.lifecycle"]),
+  MEMORY_ARCHIVED: authority("memory-engine", ["memory.lifecycle"]),
+  MEMORY_CONSOLIDATED: authority("memory-engine", ["memory.longTerm", "memory.lifecycle"]),
+  // perception-engine
+  OBSERVATION_RECORDED: authority("perception-engine", ["knowledge.observations"]),
+  BELIEF_CREATED: authority("perception-engine", ["knowledge.beliefs"]),
+  BELIEF_EVIDENCE_ADDED: authority("perception-engine", ["knowledge.beliefs"]),
+  BELIEF_DISPUTED: authority("perception-engine", ["knowledge.beliefs"]),
+  BELIEF_RETRACTED: authority("perception-engine", ["knowledge.beliefs"]),
+  KNOWLEDGE_ACQUIRED: authority("perception-engine", ["knowledge.factsKnown"]),
+  // cognition-engine
+  GOAL_CREATED: authority("cognition-engine", ["cognition.goals"]),
+  GOAL_UPDATED: authority("cognition-engine", ["cognition.goals"]),
+  GOAL_COMPLETED: authority("cognition-engine", ["cognition.goals"]),
+  GOAL_FAILED: authority("cognition-engine", ["cognition.goals"]),
+  GOAL_CANCELLED: authority("cognition-engine", ["cognition.goals"]),
+  DECISION_RECORDED: authority("cognition-engine", ["cognition.decisions"]),
+  PLAN_CREATED: authority("cognition-engine", ["cognition.plans"]),
+  PLAN_ACTIVATED: authority("cognition-engine", ["cognition.plans"]),
+  PLAN_BLOCKED: authority("cognition-engine", ["cognition.plans"]),
+  PLAN_REPLANNED: authority("cognition-engine", ["cognition.plans"]),
+  PLAN_STEP_STARTED: authority("cognition-engine", ["cognition.plans"]),
+  PLAN_STEP_COMPLETED: authority("cognition-engine", ["cognition.plans"]),
+  PLAN_STEP_FAILED: authority("cognition-engine", ["cognition.plans"]),
+  // spatial-engine
+  MAP_CREATED: authority("spatial-engine", ["spatial.maps"]),
+  TILE_UPDATED: authority("spatial-engine", ["spatial.maps"]),
+  ENTITY_MOVED: authority("spatial-engine", ["spatial.occupancy", "spatial.routes"]),
+  MOVE_RESERVED: authority("spatial-engine", ["spatial.routes"]),
+  TILE_RESERVATION_RELEASED: authority("spatial-engine", ["spatial.routes"]),
+  TILE_RESERVATION_EXPIRED: authority("spatial-engine", ["spatial.routes"]),
+  MOVEMENT_STARTED: authority("spatial-engine", ["spatial.routes"]),
+  MOVEMENT_UPDATED: authority("spatial-engine", ["spatial.routes"]),
+  MOVE_BLOCKED: authority("spatial-engine", ["spatial.occupancy", "spatial.routes"]),
+  PORTAL_TRAVERSED: authority("spatial-engine", ["spatial.occupancy", "spatial.routes"]),
+  // action-system
+  ACTION_PROPOSED: authority("action-system", ["action.instances"]),
+  ACTION_STARTED: authority("action-system", ["action.instances", "action.reservations"]),
+  ACTION_COMPLETED: authority("action-system", ["action.instances", "action.reservations"]),
+  ACTION_FAILED: authority("action-system", ["action.instances", "action.reservations"]),
+  ACTION_INTERRUPTED: authority("action-system", ["action.instances", "action.reservations"]),
+  ACTION_PROGRESS: authority("action-system", ["action.instances"]),
+  ACTION_REJECTED: authority("action-system", ["action.instances"]),
+  // society-engine
+  RELATIONSHIP_UPDATED: authority("society-engine", ["society.relationships"]),
+  GROUP_CREATED: authority("society-engine", ["society.groups"]),
+  GROUP_DISSOLVED: authority("society-engine", ["society.groups"]),
+  MEMBER_JOINED: authority("society-engine", ["society.groups"]),
+  MEMBER_LEFT: authority("society-engine", ["society.groups"]),
+  MEMBER_REMOVED: authority("society-engine", ["society.groups"]),
+  ROLE_ASSIGNED: authority("society-engine", ["society.groups"]),
+  GROUP_DECISION_PROPOSED: authority("society-engine", ["society.groups"]),
+  VOTE_CAST: authority("society-engine", ["society.groups"]),
+  GROUP_DECISION_RESOLVED: authority("society-engine", ["society.groups"]),
+  NORM_CREATED: authority("society-engine", ["society.norms"]),
+  NORM_VIOLATION_RECORDED: authority("society-engine", ["society.norms"]),
+  POLITICAL_CLAIM_OPENED: authority("society-engine", ["society.politics"]),
+  POLITICAL_CLAIM_UPDATED: authority("society-engine", ["society.politics"]),
+  POLITICAL_CRISIS_OPENED: authority("society-engine", ["society.politics"]),
+  // economy-engine
+  ACCOUNT_CREATED: authority("economy-engine", ["economy.accounts"]),
+  LEDGER_POSTED: authority("economy-engine", ["economy.ledger", "economy.accounts"]),
+  INVENTORY_STACK_CREATED: authority("economy-engine", ["economy.inventory"]),
+  INVENTORY_RESERVED: authority("economy-engine", ["economy.inventory"]),
+  INVENTORY_RELEASED: authority("economy-engine", ["economy.inventory"]),
+  INVENTORY_CONSUMED: authority("economy-engine", ["economy.inventory"]),
+  JOB_CREATED: authority("economy-engine", ["economy.jobs"]),
+  JOB_ACCRUED: authority("economy-engine", ["economy.jobs"]),
+  JOB_ENDED: authority("economy-engine", ["economy.jobs"]),
+  PAYROLL_POSTED: authority("economy-engine", ["economy.jobs", "economy.ledger", "economy.accounts"]),
+  PRODUCTION_STARTED: authority("economy-engine", ["economy.production"]),
+  PRODUCTION_COMPLETED: authority("economy-engine", ["economy.production", "economy.inventory"]),
+  PRODUCTION_CANCELLED: authority("economy-engine", ["economy.production", "economy.inventory"]),
+  TRADE_OFFER_CREATED: authority("economy-engine", ["economy.trade"]),
+  TRADE_ACCEPTED: authority("economy-engine", ["economy.trade", "economy.accounts", "economy.ledger", "economy.inventory"]),
+  TRADE_EXPIRED: authority("economy-engine", ["economy.trade", "economy.inventory"]),
+  // ecology-engine
+  WEATHER_CHANGED: authority("ecology-engine", ["ecology.weather"]),
+  RESOURCE_NODE_CREATED: authority("ecology-engine", ["ecology.resources"]),
+  RESOURCE_HARVESTED: authority("ecology-engine", ["ecology.resources"]),
+  RESOURCE_DEPLETED: authority("ecology-engine", ["ecology.resources"]),
+  RESOURCE_REGENERATED: authority("ecology-engine", ["ecology.resources"]),
+  HABITAT_CREATED: authority("ecology-engine", ["ecology.habitats", "ecology.resources"]),
+  HABITAT_STRESS_CHANGED: authority("ecology-engine", ["ecology.habitats", "ecology.resources"]),
+  // conflict-engine
+  CONFLICT_PROPOSED: authority("conflict-engine", ["conflict.cases"]),
+  CONFLICT_OPENED: authority("conflict-engine", ["conflict.cases"]),
+  CONFLICT_PAUSED: authority("conflict-engine", ["conflict.cases"]),
+  CONFLICT_RESOLVED: authority("conflict-engine", ["conflict.cases"]),
+  CONFLICT_ABORTED: authority("conflict-engine", ["conflict.cases"]),
+  CONFLICT_INTENT_RECORDED: authority("conflict-engine", ["conflict.cases"]),
+  CRIME_RECORDED: authority("conflict-engine", ["conflict.cases"]),
+  CRIME_VALIDATED: authority("conflict-engine", ["conflict.cases"]),
+  CRIME_DISMISSED: authority("conflict-engine", ["conflict.cases"]),
+  WAR_DECLARED: authority("conflict-engine", ["conflict.wars"]),
+  WAR_ACTIVATED: authority("conflict-engine", ["conflict.wars"]),
+  CEASEFIRE_ACCEPTED: authority("conflict-engine", ["conflict.wars"]),
+  WAR_ENDED: authority("conflict-engine", ["conflict.wars"]),
+  // quest-engine / narrative
+  QUEST_DEFINITION_REGISTERED: authority("quest-engine", ["quest.definitions"]),
+  QUEST_OFFERED: authority("quest-engine", ["quest.instances"]),
+  QUEST_ACCEPTED: authority("quest-engine", ["quest.instances"]),
+  QUEST_OBJECTIVE_UPDATED: authority("quest-engine", ["quest.instances"]),
+  QUEST_COMPLETED: authority("quest-engine", ["quest.instances"]),
+  QUEST_FAILED: authority("quest-engine", ["quest.instances"]),
+  QUEST_ABANDONED: authority("quest-engine", ["quest.instances"]),
+  QUEST_REWARD_CLAIMED: authority("quest-engine", ["quest.instances"]),
+  WORLD_FLAG_CHANGED: authority("quest-engine", ["narrative.worldFlags"]),
+  NARRATIVE_TEXT_RECORDED: authority("quest-engine", ["narrative.worldFlags"]),
+  // player-engine
+  PLAYER_INTENT_RECORDED: authority("player-engine", ["player.inputState"]),
+  PLAYER_INTENT_REJECTED: authority("player-engine", ["player.inputState"]),
+  // ai-engine (hanya provenance untrusted; bukan otoritas domain lain)
+  AI_RESPONSE_RECORDED: authority("ai-engine", ["ai.records"]),
+  AI_PROPOSAL_RECORDED: authority("ai-engine", ["ai.records"])
+});
+function resolveEventWriteAuthority(eventType) {
+  if (typeof eventType !== "string") return null;
+  return EVENT_WRITE_AUTHORITY[eventType] || null;
+}
+
 // living-world/core/transaction-context.js
 var TRANSACTION_CONTEXT_FIELDS = Object.freeze([
   "transactionId",
@@ -617,15 +983,22 @@ var TRANSACTION_CONTEXT_FIELDS = Object.freeze([
   "expectedRevision",
   "rulesetHash",
   "policyVersions",
-  "causeEventIds"
+  "causeEventIds",
+  // Koreksi audit Pegi Tahap A (multi-system write authority): peta
+  // domainId -> writerSystemId pemilik domain. OPSIONAL untuk kompatibilitas
+  // command sistem-tunggal lama (writer = actor); transaksi runtime/segmen
+  // WAJIB mengisinya dan divalidasi TM sebelum mutator mana pun berjalan.
+  "writeAuthorities",
+  "emptyWriteDomains"
 ]);
-function isPlainObject3(v) {
+var OPTIONAL_CONTEXT_FIELDS = /* @__PURE__ */ new Set(["writeAuthorities", "emptyWriteDomains"]);
+function isPlainObject4(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString2(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError(code, message) {
+function codedError2(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -649,15 +1022,16 @@ function checkStringArray2(fnName, value, field, { allowEmpty = true } = {}) {
   }
   return [...value];
 }
-function createTransactionContext(input2, { registry: registry2 = null } = {}) {
+function createTransactionContext(input2, { registry: registry3 = null } = {}) {
   const fn = "createTransactionContext";
-  if (!isPlainObject3(input2)) throw new TypeError(fn + ": input wajib berupa objek TransactionContext");
+  if (!isPlainObject4(input2)) throw new TypeError(fn + ": input wajib berupa objek TransactionContext");
   for (const key of Object.keys(input2)) {
     if (!TRANSACTION_CONTEXT_FIELDS.includes(key)) {
       throw new TypeError(fn + ": field tidak dikenal: " + key + " (field diizinkan: " + TRANSACTION_CONTEXT_FIELDS.join(", ") + ")");
     }
   }
   for (const field of TRANSACTION_CONTEXT_FIELDS) {
+    if (OPTIONAL_CONTEXT_FIELDS.has(field)) continue;
     if (!Object.prototype.hasOwnProperty.call(input2, field)) {
       throw new TypeError(fn + ": field wajib tersedia: " + field);
     }
@@ -670,7 +1044,7 @@ function createTransactionContext(input2, { registry: registry2 = null } = {}) {
   if (!Number.isInteger(input2.expectedRevision) || input2.expectedRevision < 0) {
     throw new TypeError(fn + ": expectedRevision wajib integer >= 0");
   }
-  if (!isPlainObject3(input2.policyVersions)) {
+  if (!isPlainObject4(input2.policyVersions)) {
     throw new TypeError(fn + ": policyVersions wajib objek {policyId: version}");
   }
   for (const [policyId, version] of Object.entries(input2.policyVersions)) {
@@ -680,6 +1054,19 @@ function createTransactionContext(input2, { registry: registry2 = null } = {}) {
   }
   const declaredWriteSet = checkStringArray2(fn, input2.declaredWriteSet, "declaredWriteSet");
   const causeEventIds = checkStringArray2(fn, input2.causeEventIds, "causeEventIds");
+  const writeAuthorities = {};
+  if (input2.writeAuthorities !== void 0) {
+    if (!isPlainObject4(input2.writeAuthorities)) {
+      throw new TypeError(fn + ": writeAuthorities wajib berupa objek {domainId: writerSystemId}");
+    }
+    for (const [domainId, writer] of Object.entries(input2.writeAuthorities)) {
+      if (!isNonEmptyString2(domainId) || !isNonEmptyString2(writer)) {
+        throw new TypeError(fn + ": writeAuthorities hanya boleh memuat pasangan string tidak kosong");
+      }
+      writeAuthorities[domainId] = writer;
+    }
+  }
+  const emptyWriteDomains = input2.emptyWriteDomains === void 0 ? [] : checkStringArray2(fn, input2.emptyWriteDomains, "emptyWriteDomains");
   const patches = [];
   const context = {
     transactionId: input2.transactionId,
@@ -692,6 +1079,8 @@ function createTransactionContext(input2, { registry: registry2 = null } = {}) {
     rulesetHash: input2.rulesetHash,
     policyVersions: { ...input2.policyVersions },
     causeEventIds,
+    writeAuthorities,
+    emptyWriteDomains,
     /**
      * Daftarkan patch mutasi untuk satu domain. Ownership (manifest.owns)
      * dan declaredWriteSet diperiksa SEKARANG pada setiap pemanggilan —
@@ -703,16 +1092,17 @@ function createTransactionContext(input2, { registry: registry2 = null } = {}) {
       if (typeof mutator !== "function") {
         throw new TypeError(fn + ".write: mutator wajib berupa fungsi (draft, event) => void");
       }
-      if (!registry2) {
+      if (!registry3) {
         throw new TypeError(fn + ".write memerlukan registry terikat pada konteks");
       }
-      registry2.assertCanWrite(context.actorSystemId, domainId, context);
-      patches.push({ domainId, apply: (draft, event) => mutator(draft, event) });
+      const writerSystemId = writeAuthorities && writeAuthorities[domainId] || context.actorSystemId;
+      registry3.assertCanWrite(writerSystemId, domainId, context);
+      patches.push({ domainId, writerSystemId, apply: (draft, event) => mutator(draft, event) });
       return patches.length;
     },
     /** Salinan patches yang dikumpulkan via write() (untuk executePlan). */
     collectedPatches() {
-      return patches.map((p) => ({ domainId: p.domainId, apply: p.apply }));
+      return patches.map((p) => ({ domainId: p.domainId, writerSystemId: p.writerSystemId, apply: p.apply }));
     }
   };
   return Object.freeze(context);
@@ -722,74 +1112,117 @@ function publicTransactionContext(context) {
   for (const field of TRANSACTION_CONTEXT_FIELDS) out[field] = canonicalClone(context[field]);
   return out;
 }
-function assertTransactionPreconditions(registry2, context, state) {
-  if (!registry2 || typeof registry2.getManifest !== "function") {
+function assertTransactionPreconditions(registry3, context, state) {
+  if (!registry3 || typeof registry3.getManifest !== "function") {
     throw new TypeError("assertTransactionPreconditions: registry wajib SystemRegistry");
   }
-  const manifest4 = registry2.getManifest(context.actorSystemId);
-  if (!manifest4) {
-    throw codedError("SYSTEM_UNKNOWN", "actor tidak terdaftar: " + context.actorSystemId);
+  const manifest6 = registry3.getManifest(context.actorSystemId);
+  if (!manifest6) {
+    throw codedError2("SYSTEM_UNKNOWN", "actor tidak terdaftar: " + context.actorSystemId);
   }
-  for (const domainId of context.declaredWriteSet) {
-    if (!manifest4.owns.includes(domainId)) {
-      throw codedError(
-        "SYSTEM_WRITE_NOT_OWNED",
-        context.actorSystemId + " mendeklarasikan write domain yang bukan miliknya: " + domainId
+  const declared = Array.isArray(context.declaredWriteSet) ? context.declaredWriteSet : [];
+  if (new Set(declared).size !== declared.length) {
+    throw codedError2("WRITE_SET_MISMATCH", "declaredWriteSet mengandung domain duplikat");
+  }
+  const authorities = isPlainObject4(context.writeAuthorities) ? context.writeAuthorities : {};
+  const hasAuthorities = Object.keys(authorities).length > 0;
+  for (const domainId of Object.keys(authorities)) {
+    if (!declared.includes(domainId)) {
+      throw codedError2(
+        "WRITE_AUTHORITY_MISMATCH",
+        "writeAuthorities memuat domain di luar declaredWriteSet: " + domainId
       );
     }
   }
+  for (const domainId of declared) {
+    let writerSystemId;
+    if (hasAuthorities) {
+      writerSystemId = authorities[domainId];
+      if (!writerSystemId) {
+        throw codedError2(
+          "WRITE_AUTHORITY_MISSING",
+          "domain " + domainId + " tidak mempunyai writer pada writeAuthorities"
+        );
+      }
+    } else {
+      writerSystemId = context.actorSystemId;
+    }
+    if (!registry3.getManifest(writerSystemId)) {
+      throw codedError2("SYSTEM_UNKNOWN", "writer tidak terdaftar: " + writerSystemId);
+    }
+    registry3.assertCanWrite(writerSystemId, domainId, context);
+  }
   if (context.expectedRevision !== state.revision) {
-    throw codedError(
+    throw codedError2(
       "EXPECTED_REVISION_MISMATCH",
       "expectedRevision " + context.expectedRevision + " != revision state " + state.revision
     );
   }
   return true;
 }
-function executeCommand(manager14, registry2, command, contextInput, handler) {
+function executeCommand(manager15, registry3, command, contextInput, handler) {
   const fn = "executeCommand";
-  if (!manager14 || typeof manager14.dispatchPlan !== "function" || typeof manager14.getState !== "function") {
+  if (!manager15 || typeof manager15.dispatchPlan !== "function" || typeof manager15.getState !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan dispatchPlan/getState)");
   }
   if (typeof handler !== "function") {
     throw new TypeError(fn + ": handler wajib berupa fungsi (readView, context) => plan");
   }
-  const context = createTransactionContext(contextInput, { registry: registry2 });
-  assertTransactionPreconditions(registry2, context, manager14.getState());
+  const context = createTransactionContext(contextInput, { registry: registry3 });
+  assertTransactionPreconditions(registry3, context, manager15.getState());
   const requestIdentity = stableStringify({
     command: canonicalClone(command),
     actorSystemId: context.actorSystemId,
     commandId: context.commandId,
     declaredWriteSet: context.declaredWriteSet,
+    writeAuthorities: context.writeAuthorities || {},
     causeEventIds: context.causeEventIds
   });
-  const prior = manager14._findCommandResult ? manager14._findCommandResult(context.idempotencyKey) : null;
+  const prior = manager15._findCommandResult ? manager15._findCommandResult(context.idempotencyKey) : null;
   if (prior) {
     if (prior.requestIdentity !== requestIdentity) {
-      throw codedError(
+      throw codedError2(
         "IDEMPOTENCY_KEY_CONFLICT",
         "idempotencyKey " + context.idempotencyKey + " sudah dipakai untuk request berbeda"
       );
     }
     return canonicalClone(prior.result);
   }
-  const readView4 = canonicalClone(manager14.getState());
-  const produced = handler(readView4, context);
-  if (!isPlainObject3(produced) || !Array.isArray(produced.eventDrafts)) {
+  const readView4 = createSystemReadView({
+    systemId: context.actorSystemId,
+    state: manager15.getState(),
+    registry: registry3
+  });
+  const hadProposalFlag = manager15._proposalPhase === true;
+  manager15._proposalPhase = true;
+  let produced;
+  try {
+    produced = handler(readView4, context);
+  } finally {
+    manager15._proposalPhase = hadProposalFlag;
+  }
+  if (!isPlainObject4(produced) || !Array.isArray(produced.eventDrafts)) {
     throw new TypeError(fn + ": handler wajib mengembalikan {eventDrafts: [...], patches?}");
   }
   const patches = [...context.collectedPatches(), ...produced.patches || []];
-  const result = manager14.dispatchPlan(
-    {
-      context: publicTransactionContext(context),
-      command: canonicalClone(command),
-      eventDrafts: produced.eventDrafts,
-      patches
-    },
-    registry2
-  );
-  if (result && result.ok && manager14._rememberCommandResult) {
-    manager14._rememberCommandResult(context.idempotencyKey, {
+  const hadCommitFlag = manager15._runtimeCommit === true;
+  manager15._runtimeCommit = true;
+  let result;
+  try {
+    result = manager15.dispatchPlan(
+      {
+        context: publicTransactionContext(context),
+        command: canonicalClone(command),
+        eventDrafts: produced.eventDrafts,
+        patches
+      },
+      registry3
+    );
+  } finally {
+    manager15._runtimeCommit = hadCommitFlag;
+  }
+  if (result && result.ok && manager15._rememberCommandResult) {
+    manager15._rememberCommandResult(context.idempotencyKey, {
       requestIdentity,
       result: {
         ok: true,
@@ -798,6 +1231,115 @@ function executeCommand(manager14, registry2, command, contextInput, handler) {
         events: result.events,
         revisions: result.state ? result.state.revision : null
       }
+    });
+  }
+  return result;
+}
+function dispatchSystemCommand(manager15, input2 = {}) {
+  const fn = "dispatchSystemCommand";
+  if (!manager15 || typeof manager15.dispatchNew !== "function" || typeof manager15.getState !== "function") {
+    throw new TypeError(fn + ": manager wajib WorldManager (dengan dispatchNew/getState)");
+  }
+  const { systemId, reads = [], event, mutator, idempotencyKey = null, expectedRevision = null, writes = null } = input2;
+  if (typeof systemId !== "string" || systemId.trim().length === 0) {
+    throw new TypeError(fn + ": systemId wajib string tidak kosong");
+  }
+  if (!isPlainObject4(event) || typeof event.type !== "string" || event.type.length === 0) {
+    throw new TypeError(fn + ": event wajib berupa objek dengan type string tidak kosong");
+  }
+  if (mutator !== void 0 && mutator !== null && typeof mutator !== "function") {
+    throw new TypeError(fn + ": mutator wajib fungsi (draft, event) => void bila diberikan");
+  }
+  const registry3 = manager15.registry;
+  if (!registry3) {
+    throw codedError2(
+      "SYSTEM_REGISTRY_MISSING",
+      fn + ": manager tanpa registry tidak dapat menjalankan command sistem (fixture tanpa registry hanya untuk jalur compatibility lama)"
+    );
+  }
+  const manifest6 = registry3.getManifest(systemId);
+  if (!manifest6) {
+    throw codedError2("SYSTEM_UNKNOWN", fn + ": sistem tidak terdaftar: " + systemId);
+  }
+  const declaredReads = checkStringArray2(fn, reads, "reads");
+  for (const domainId of declaredReads) registry3.assertCanRead(systemId, domainId);
+  const authority2 = resolveEventWriteAuthority(event.type);
+  let writeDomains;
+  if (authority2) {
+    if (authority2.writerSystemId !== systemId) {
+      throw codedError2(
+        "WRITE_AUTHORITY_MISMATCH",
+        fn + ": actor " + systemId + " bukan writer terdaftar event " + event.type + " (" + authority2.writerSystemId + ")"
+      );
+    }
+    writeDomains = [...authority2.domains];
+  } else {
+    if (!Array.isArray(writes) || writes.length === 0) {
+      throw codedError2(
+        "WRITE_AUTHORITY_MISSING",
+        fn + ": event " + event.type + " tidak ada di peta otoritas \u2014 writes eksplisit wajib dinyatakan"
+      );
+    }
+    writeDomains = checkStringArray2(fn, writes, "writes", { allowEmpty: false });
+    for (const domainId of writeDomains) {
+      const owner = registry3.getDomainOwner(domainId);
+      if (owner !== systemId) {
+        throw codedError2(
+          "SYSTEM_WRITE_NOT_OWNED",
+          fn + ": domain " + domainId + " bukan milik " + systemId + " (pemilik: " + owner + ")"
+        );
+      }
+    }
+  }
+  const currentRevision = typeof manager15.revision === "number" ? manager15.revision : manager15.getState().revision;
+  const expected = expectedRevision ?? currentRevision;
+  if (!Number.isInteger(expected) || expected < 0) {
+    throw new TypeError(fn + ": expectedRevision wajib integer >= 0");
+  }
+  const failResult = (code, message) => ({
+    ok: false,
+    duplicate: false,
+    errors: [code + ": " + message],
+    errorDetails: [{ code, component: "system-command", operation: "dispatchSystemCommand", message }],
+    event: null,
+    state: manager15.getState()
+  });
+  if (expected !== currentRevision) {
+    return failResult(
+      "EXPECTED_REVISION_MISMATCH",
+      "expectedRevision " + expected + " != revision kini " + currentRevision
+    );
+  }
+  let requestIdentity = null;
+  if (idempotencyKey !== null) {
+    if (!isNonEmptyString2(idempotencyKey)) {
+      throw new TypeError(fn + ": idempotencyKey wajib string tidak kosong bila diberikan");
+    }
+    requestIdentity = stableStringify({
+      systemId,
+      reads: [...declaredReads].sort(),
+      writeDomains,
+      event: { type: event.type, payload: event.payload ?? {}, targetIds: event.targetIds ?? [] }
+    });
+    const prior = manager15._findCommandResult ? manager15._findCommandResult(idempotencyKey) : null;
+    if (prior) {
+      if (prior.requestIdentity !== requestIdentity) {
+        return failResult(
+          "IDEMPOTENCY_KEY_CONFLICT",
+          "idempotencyKey " + idempotencyKey + " sudah dipakai untuk request berbeda"
+        );
+      }
+      return { ...canonicalClone(prior.result), duplicate: true, state: manager15.getState() };
+    }
+  }
+  const result = manager15.dispatchNew(
+    { ...canonicalClone(event), writerSystemId: systemId, writeDomains },
+    mutator ?? void 0
+  );
+  if (result.ok && idempotencyKey !== null && manager15._rememberCommandResult) {
+    manager15._rememberCommandResult(idempotencyKey, {
+      requestIdentity,
+      result: { ok: true, errors: [], errorDetails: [], event: result.event, duplicate: false }
     });
   }
   return result;
@@ -1000,18 +1542,18 @@ var EventBus = class {
   subscribe(pattern, handler) {
     if (typeof pattern !== "string" || pattern.length === 0) throw new TypeError("EventBus.subscribe: pattern harus string tidak kosong");
     if (typeof handler !== "function") throw new TypeError("EventBus.subscribe: handler harus fungsi");
-    let list = this._handlers.get(pattern);
-    if (!list) {
-      list = [];
-      this._handlers.set(pattern, list);
+    let list2 = this._handlers.get(pattern);
+    if (!list2) {
+      list2 = [];
+      this._handlers.set(pattern, list2);
     }
-    list.push(handler);
+    list2.push(handler);
     let active = true;
     return () => {
       if (!active) return;
       active = false;
-      const i = list.indexOf(handler);
-      if (i >= 0) list.splice(i, 1);
+      const i = list2.indexOf(handler);
+      if (i >= 0) list2.splice(i, 1);
     };
   }
   once(pattern, handler) {
@@ -1046,7 +1588,7 @@ var EventBus = class {
   listenerCount(pattern) {
     if (pattern === void 0) {
       let n = 0;
-      for (const list of this._handlers.values()) n += list.length;
+      for (const list2 of this._handlers.values()) n += list2.length;
       return n;
     }
     return (this._handlers.get(pattern) || []).length;
@@ -1073,7 +1615,7 @@ var WORLD_RULE_KEYS = Object.freeze([
   "capabilityScale",
   "lifecycleStatuses"
 ]);
-function isPlainObject4(v) {
+function isPlainObject5(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function summarizeActual(v) {
@@ -1103,7 +1645,7 @@ function normalizeWorldRules(worldRules) {
     lifecycleStatuses: [...CHARACTER_LIFECYCLE_STATUSES]
   };
   if (worldRules === null || worldRules === void 0) return { rules, errors };
-  if (!isPlainObject4(worldRules)) {
+  if (!isPlainObject5(worldRules)) {
     return { rules, errors: [characterError("CHARACTER_INVALID", "worldRules", "object", worldRules)] };
   }
   for (const key of Object.keys(worldRules)) {
@@ -1123,7 +1665,7 @@ function normalizeWorldRules(worldRules) {
   };
   const range = (path, v, { integer = false } = {}) => {
     if (v === void 0 || v === null) return null;
-    if (!isPlainObject4(v) || !Number.isFinite(v.min) || !Number.isFinite(v.max) || integer && (!Number.isInteger(v.min) || !Number.isInteger(v.max)) || v.min > v.max) {
+    if (!isPlainObject5(v) || !Number.isFinite(v.min) || !Number.isFinite(v.max) || integer && (!Number.isInteger(v.min) || !Number.isInteger(v.max)) || v.min > v.max) {
       err32(path, "rentang {min, max} finite dengan min <= max" + (integer ? " (integer)" : ""));
       return null;
     }
@@ -1143,7 +1685,7 @@ function normalizeWorldRules(worldRules) {
   }
   if (worldRules.biologicalRanges !== void 0) {
     const br = worldRules.biologicalRanges;
-    if (!isPlainObject4(br)) {
+    if (!isPlainObject5(br)) {
       err32("worldRules.biologicalRanges", "object");
     } else {
       for (const k of Object.keys(br)) {
@@ -1556,10 +2098,10 @@ function migrateCharacter(character) {
   if (!SUPPORTED_CHARACTER_SCHEMA_VERSIONS.includes(version)) {
     throw new CharacterValidationError([characterError("CHARACTER_SCHEMA_VERSION_UNSUPPORTED", "metadata.schemaVersion", "versi didukung: " + SUPPORTED_CHARACTER_SCHEMA_VERSIONS.join(", "), version)]);
   }
-  const clone = canonicalClone(character);
-  const result = validateCharacter(clone);
+  const clone2 = canonicalClone(character);
+  const result = validateCharacter(clone2);
   if (!result.valid) throw new CharacterValidationError(result.errors);
-  return clone;
+  return clone2;
 }
 
 // living-world/character/personality.js
@@ -1573,7 +2115,7 @@ var PERSONALITY_TRAIT_IDS = Object.freeze([
 var PERSONALITY_DEFAULT_VALUE = 50;
 var PERSONALITY_GENERATION_MIN = 20;
 var PERSONALITY_GENERATION_MAX = 80;
-function isPlainObject5(v) {
+function isPlainObject6(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function createDefaultPersonalityTraits() {
@@ -1584,7 +2126,7 @@ function createDefaultPersonalityTraits() {
 function validatePersonalityTraits(traits, path = "personality") {
   const errors = [];
   const err32 = (code, p, expected, actual) => errors.push(characterError(code, p, expected, actual));
-  if (!isPlainObject5(traits)) {
+  if (!isPlainObject6(traits)) {
     err32("CHARACTER_FIELD_TYPE_INVALID", path, "object personality traits", traits);
     return { valid: false, errors };
   }
@@ -1618,7 +2160,7 @@ function validatePersonalityTraits(traits, path = "personality") {
 function validatePersonalityEntry(entry, path = "personality") {
   const errors = [];
   const err32 = (code, p, expected, actual) => errors.push(characterError(code, p, expected, actual));
-  if (!isPlainObject5(entry)) {
+  if (!isPlainObject6(entry)) {
     err32("CHARACTER_FIELD_TYPE_INVALID", path, "object entri personality {characterId, traits}", entry);
     return { valid: false, errors };
   }
@@ -1690,7 +2232,7 @@ var EMOTION_ENTRY_FIELDS = Object.freeze([
   "lastUpdatedTick",
   "lastStimulusType"
 ]);
-function isPlainObject6(v) {
+function isPlainObject7(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function assertCharacterId(characterId, fnName) {
@@ -1701,7 +2243,7 @@ function assertCharacterId(characterId, fnName) {
 function createDefaultEmotion(characterId, options2 = {}) {
   const fn = "createDefaultEmotion";
   assertCharacterId(characterId, fn);
-  if (!isPlainObject6(options2)) throw new TypeError(fn + ": options harus berupa objek bila diberikan");
+  if (!isPlainObject7(options2)) throw new TypeError(fn + ": options harus berupa objek bila diberikan");
   const hasTick = Object.prototype.hasOwnProperty.call(options2, "tick");
   const hasLast = Object.prototype.hasOwnProperty.call(options2, "lastUpdatedTick");
   if (hasTick && hasLast && options2.tick !== options2.lastUpdatedTick) {
@@ -1726,7 +2268,7 @@ function createDefaultEmotion(characterId, options2 = {}) {
 function validateEmotionEntry(entry, path = "emotion") {
   const errors = [];
   const err32 = (code, p, expected, actual) => errors.push(characterError(code, p, expected, actual));
-  if (!isPlainObject6(entry)) {
+  if (!isPlainObject7(entry)) {
     err32("CHARACTER_FIELD_TYPE_INVALID", path, "object entri emosi {characterId, valence, arousal, lastUpdatedTick, lastStimulusType}", entry);
     return { valid: false, errors };
   }
@@ -1816,7 +2358,7 @@ function validateEmotionCollection(emotions, characters, path = "emotions") {
     const p = path + "[" + i + "]";
     const res = validateEmotionEntry(entry, p);
     errors.push(...res.errors);
-    if (!isPlainObject6(entry) || typeof entry.characterId !== "string") return;
+    if (!isPlainObject7(entry) || typeof entry.characterId !== "string") return;
     const cid = entry.characterId;
     if (seen.has(cid)) {
       err32("CHARACTER_ID_INVALID", p + ".characterId", "characterId unik dalam collection emosi", cid);
@@ -1914,7 +2456,7 @@ var WORKING_MEMORY_ENTRY_FIELDS = Object.freeze([
   "memoryIds",
   "lastUpdatedTick"
 ]);
-function isPlainObject7(v) {
+function isPlainObject8(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString3(v) {
@@ -1989,7 +2531,7 @@ function validateWorkingMemoryIds(memoryIds, path = "memoryIds", { allowEmpty = 
 function validateMemoryRecord(record, path = "memory") {
   const errors = [];
   const err32 = (code, p, expected, actual) => errors.push(characterError(code, p, expected, actual));
-  if (!isPlainObject7(record)) {
+  if (!isPlainObject8(record)) {
     err32("CHARACTER_FIELD_TYPE_INVALID", path, "object MemoryRecord {" + MEMORY_RECORD_FIELDS.join(", ") + "}", record);
     return { valid: false, errors };
   }
@@ -2024,7 +2566,7 @@ function validateMemoryRecord(record, path = "memory") {
   if (has2("timestamp")) {
     const ts = record.timestamp;
     const p = path + ".timestamp";
-    if (!isPlainObject7(ts)) {
+    if (!isPlainObject8(ts)) {
       err32("CHARACTER_FIELD_TYPE_INVALID", p, "objek WorldTime", ts);
     } else if (!Number.isInteger(ts.tick) || ts.tick < 0) {
       err32("CHARACTER_FIELD_TYPE_INVALID", p + ".tick", "integer >= 0", ts.tick);
@@ -2079,7 +2621,7 @@ function validateMemoryRecord(record, path = "memory") {
 function validateWorkingMemoryEntry(entry, path = "workingMemory") {
   const errors = [];
   const err32 = (code, p, expected, actual) => errors.push(characterError(code, p, expected, actual));
-  if (!isPlainObject7(entry)) {
+  if (!isPlainObject8(entry)) {
     err32(
       "CHARACTER_FIELD_TYPE_INVALID",
       path,
@@ -2148,20 +2690,20 @@ var LEGACY_RECOVERY_DELTAS_MILLI = Object.freeze({
   SLEEP: Object.freeze({ fatigue: -18e3 }),
   REST: Object.freeze({ fatigue: -8e3 })
 });
-function isPlainObject8(v) {
+function isPlainObject9(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString4(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError2(code, message) {
+function codedError3(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
 }
 function ceilDiv(numerator, denominator) {
   if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator) || denominator <= 0) {
-    throw codedError2("BIOLOGY_INVALID", "ceilDiv wajib numerator safe integer & denominator positif");
+    throw codedError3("BIOLOGY_INVALID", "ceilDiv wajib numerator safe integer & denominator positif");
   }
   const q = Math.trunc(numerator / denominator);
   const r = numerator - q * denominator;
@@ -2170,7 +2712,7 @@ function ceilDiv(numerator, denominator) {
 function validateNeedDefinition(def, path = "needDefinition") {
   const errors = [];
   const err32 = (p, expected, actual) => errors.push({ path: p, expected, actual });
-  if (!isPlainObject8(def)) {
+  if (!isPlainObject9(def)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: def === null ? "null" : typeof def }] };
   }
   for (const key of Object.keys(def)) {
@@ -2202,7 +2744,7 @@ function validateNeedDefinition(def, path = "needDefinition") {
     const seenEffectDirection = /* @__PURE__ */ new Set();
     def.thresholdRules.forEach((rule4, i) => {
       const rp = path + ".thresholdRules[" + i + "]";
-      if (!isPlainObject8(rule4)) {
+      if (!isPlainObject9(rule4)) {
         err32(rp, "plain object", typeof rule4);
         return;
       }
@@ -2238,13 +2780,13 @@ function createNeedDefinitionRegistry(definitions) {
   for (const def of definitions) {
     const check = validateNeedDefinition(def);
     if (!check.valid) {
-      throw codedError2(
+      throw codedError3(
         "BIOLOGY_NEED_DEFINITION_INVALID",
         check.errors.map((e) => e.path + " (" + e.expected + ")").join("; ")
       );
     }
     if (byId.has(def.id)) {
-      throw codedError2("BIOLOGY_NEED_DEFINITION_DUPLICATE", "id need duplikat: " + def.id);
+      throw codedError3("BIOLOGY_NEED_DEFINITION_DUPLICATE", "id need duplikat: " + def.id);
     }
     byId.set(def.id, Object.freeze({
       ...def,
@@ -2423,7 +2965,7 @@ var LIFE_ACTIVITY_V2_FIELDS = Object.freeze([
   "completionTick",
   "actionInstanceId"
 ]);
-function isPlainObject9(v) {
+function isPlainObject10(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString5(v) {
@@ -2434,7 +2976,7 @@ function err(errors, path, expected, actual) {
 }
 function validateNeedStateV2(need, rateDenominator = null, path = "need") {
   const errors = [];
-  if (!isPlainObject9(need)) {
+  if (!isPlainObject10(need)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: need === null ? "null" : typeof need }] };
   }
   for (const key of Object.keys(need)) {
@@ -2458,7 +3000,7 @@ function validateNeedStateV2(need, rateDenominator = null, path = "need") {
   if (!Number.isSafeInteger(need.lastUpdatedTick) || need.lastUpdatedTick < 0) {
     err(errors, path + ".lastUpdatedTick", "integer >= 0", need.lastUpdatedTick);
   }
-  if (!isPlainObject9(need.thresholdFlags)) {
+  if (!isPlainObject10(need.thresholdFlags)) {
     err(errors, path + ".thresholdFlags", "plain object Record<string,boolean>", typeof need.thresholdFlags);
   } else {
     for (const [k, v] of Object.entries(need.thresholdFlags)) {
@@ -2486,7 +3028,7 @@ function createNeedStateV2(valueMilli, lastUpdatedTick, { definition = null, thr
 }
 function validateLifeStateV2(entry, { needDefinitions = null, currentTick = null, path = "lifeState" } = {}) {
   const errors = [];
-  if (!isPlainObject9(entry)) {
+  if (!isPlainObject10(entry)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: entry === null ? "null" : typeof entry }] };
   }
   for (const key of Object.keys(entry)) {
@@ -2500,12 +3042,12 @@ function validateLifeStateV2(entry, { needDefinitions = null, currentTick = null
   if (!LIFE_STATE_STATUSES.includes(entry.status)) {
     err(errors, path + ".status", LIFE_STATE_STATUSES.join("|"), entry.status);
   }
-  const registry2 = needDefinitions === null || needDefinitions === void 0 ? null : resolveNeedDefinitions(needDefinitions);
-  if (!isPlainObject9(entry.needs)) {
+  const registry3 = needDefinitions === null || needDefinitions === void 0 ? null : resolveNeedDefinitions(needDefinitions);
+  if (!isPlainObject10(entry.needs)) {
     err(errors, path + ".needs", "plain object Record<needId,NeedStateV2>", typeof entry.needs);
   } else {
-    if (registry2) {
-      const expected = new Set(registry2.ids());
+    if (registry3) {
+      const expected = new Set(registry3.ids());
       for (const id of Object.keys(entry.needs)) {
         if (!expected.has(id)) err(errors, path + ".needs." + id, "need terdaftar", "tidak terdaftar");
       }
@@ -2516,7 +3058,7 @@ function validateLifeStateV2(entry, { needDefinitions = null, currentTick = null
       }
     }
     for (const [id, need] of Object.entries(entry.needs)) {
-      const def = registry2 ? registry2.get(id) : null;
+      const def = registry3 ? registry3.get(id) : null;
       const check = validateNeedStateV2(need, def ? def.driftDenominator : null, path + ".needs." + id);
       for (const e of check.errors) errors.push(e);
     }
@@ -2528,7 +3070,7 @@ function validateLifeStateV2(entry, { needDefinitions = null, currentTick = null
     err(errors, path + ".inventoryRef", "string tidak kosong | null", entry.inventoryRef);
   }
   const activity = entry.activity;
-  if (!isPlainObject9(activity)) {
+  if (!isPlainObject10(activity)) {
     err(errors, path + ".activity", "plain object", typeof activity);
   } else {
     for (const key of Object.keys(activity)) {
@@ -2592,9 +3134,9 @@ function createLifeStateV2(characterId, options2 = {}) {
   if (!Number.isSafeInteger(tick) || tick < 0) {
     throw new RangeError("createLifeStateV2: tick wajib integer >= 0");
   }
-  const registry2 = resolveNeedDefinitions(needDefinitions);
+  const registry3 = resolveNeedDefinitions(needDefinitions);
   const needs = {};
-  for (const def of registry2.list()) {
+  for (const def of registry3.list()) {
     const initial = needsMilli[def.id];
     if (initial === void 0) {
       throw new TypeError("createLifeStateV2: needsMilli wajib memuat nilai awal untuk need terdaftar: " + def.id);
@@ -2602,7 +3144,7 @@ function createLifeStateV2(characterId, options2 = {}) {
     needs[def.id] = createNeedStateV2(initial, tick, { definition: def });
   }
   for (const id of Object.keys(needsMilli)) {
-    if (!registry2.has(id)) throw new TypeError("createLifeStateV2: need tidak terdaftar: " + id);
+    if (!registry3.has(id)) throw new TypeError("createLifeStateV2: need tidak terdaftar: " + id);
   }
   const entry = {
     schemaVersion: 2,
@@ -2624,7 +3166,7 @@ function createLifeStateV2(characterId, options2 = {}) {
     lastUpdatedTick: tick,
     ageTicks
   };
-  const check = validateLifeStateV2(entry, { needDefinitions: registry2, currentTick: tick });
+  const check = validateLifeStateV2(entry, { needDefinitions: registry3, currentTick: tick });
   if (!check.valid) {
     throw new TypeError("createLifeStateV2: " + check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
@@ -2661,13 +3203,13 @@ var MOTIVATION_RULE_FIELDS = Object.freeze([
 var MOTIVATION_MERGE_RULES = Object.freeze(["max", "capped-additive"]);
 var NEED_BAND_LOW_MAX_MILLI = 25e3;
 var NEED_BAND_HIGH_MIN_MILLI = 75e3;
-function isPlainObject10(v) {
+function isPlainObject11(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString6(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError3(code, message) {
+function codedError4(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -2688,7 +3230,7 @@ function bandOfNeed(valueMilli) {
 }
 function validateMotivation(motivation, path = "motivation") {
   const errors = [];
-  if (!isPlainObject10(motivation)) {
+  if (!isPlainObject11(motivation)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: motivation === null ? "null" : typeof motivation }] };
   }
   for (const key of Object.keys(motivation)) {
@@ -2739,7 +3281,7 @@ function createMotivationId(characterId, ruleId, sourceEventId, createdTick) {
 }
 function validateMotivationRule(rule4, path = "motivationRule") {
   const errors = [];
-  if (!isPlainObject10(rule4)) {
+  if (!isPlainObject11(rule4)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: rule4 === null ? "null" : typeof rule4 }] };
   }
   for (const key of Object.keys(rule4)) {
@@ -2758,7 +3300,7 @@ function validateMotivationRule(rule4, path = "motivationRule") {
     const seenNeeds = /* @__PURE__ */ new Set();
     rule4.requiredNeedBands.forEach((band, i) => {
       const bp = path + ".requiredNeedBands[" + i + "]";
-      if (!isPlainObject10(band)) {
+      if (!isPlainObject11(band)) {
         err2(errors, bp, "plain object", typeof band);
         return;
       }
@@ -2798,10 +3340,10 @@ function createMotivationRuleRegistry(rules) {
   for (const rule4 of rules) {
     const check = validateMotivationRule(rule4);
     if (!check.valid) {
-      throw codedError3("MOTIVATION_RULE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+      throw codedError4("MOTIVATION_RULE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     }
     if (byId.has(rule4.ruleId)) {
-      throw codedError3("MOTIVATION_RULE_DUPLICATE", "ruleId duplikat: " + rule4.ruleId);
+      throw codedError4("MOTIVATION_RULE_DUPLICATE", "ruleId duplikat: " + rule4.ruleId);
     }
     byId.set(rule4.ruleId, Object.freeze({
       ...rule4,
@@ -2839,7 +3381,7 @@ function knownCharacterIds(readView4) {
 function needBandsMet(readView4, characterId, requiredBands) {
   if (!requiredBands || requiredBands.length === 0) return true;
   const entry = (Array.isArray(readView4.lifeStatesV2) ? readView4.lifeStatesV2 : []).find((e) => e && e.characterId === characterId);
-  if (!entry || !isPlainObject10(entry.needs)) return false;
+  if (!entry || !isPlainObject11(entry.needs)) return false;
   return requiredBands.every(({ needId, band }) => {
     const need = entry.needs[needId];
     return need && Number.isSafeInteger(need.valueMilli) && bandOfNeed(need.valueMilli) === band;
@@ -2862,11 +3404,11 @@ function deriveTargetRef(event, characterId) {
   return isNonEmptyString6(other) ? other : null;
 }
 function evaluateMotivationTriggers(readView4, event, options2 = {}) {
-  if (!isPlainObject10(readView4)) throw new TypeError("evaluateMotivationTriggers: readView wajib objek state");
-  if (!isPlainObject10(event) || !isNonEmptyString6(event.id) || !isNonEmptyString6(event.type) || !isPlainObject10(event.timestamp) || !Number.isSafeInteger(event.timestamp.tick) || event.timestamp.tick < 0) {
+  if (!isPlainObject11(readView4)) throw new TypeError("evaluateMotivationTriggers: readView wajib objek state");
+  if (!isPlainObject11(event) || !isNonEmptyString6(event.id) || !isNonEmptyString6(event.type) || !isPlainObject11(event.timestamp) || !Number.isSafeInteger(event.timestamp.tick) || event.timestamp.tick < 0) {
     throw new TypeError("evaluateMotivationTriggers: event wajib {id, type, timestamp:{tick}}");
   }
-  const registry2 = resolveMotivationRules(options2.rules ?? null);
+  const registry3 = resolveMotivationRules(options2.rules ?? null);
   const eventTick = event.timestamp.tick;
   const known = knownCharacterIds(readView4);
   const subjectSet = /* @__PURE__ */ new Set();
@@ -2880,7 +3422,7 @@ function evaluateMotivationTriggers(readView4, event, options2 = {}) {
   const existing = Array.isArray(readView4.motivations) ? readView4.motivations : [];
   const candidates = [];
   for (const characterId of subjects) {
-    for (const rule4 of registry2.list()) {
+    for (const rule4 of registry3.list()) {
       if (!rule4.triggerEventTypes.includes(event.type)) continue;
       if (!needBandsMet(readView4, characterId, rule4.requiredNeedBands)) continue;
       if (!beliefTagsMet(readView4, characterId, rule4.requiredBeliefTags)) continue;
@@ -2932,38 +3474,38 @@ function evaluateMotivationTriggers(readView4, event, options2 = {}) {
   return candidates;
 }
 function applyMotivationCreatedToDraft(draft, payload) {
-  if (!isPlainObject10(payload) || !isPlainObject10(payload.motivation)) {
-    throw codedError3("MOTIVATION_INVALID", "payload MOTIVATION_CREATED wajib {motivation}");
+  if (!isPlainObject11(payload) || !isPlainObject11(payload.motivation)) {
+    throw codedError4("MOTIVATION_INVALID", "payload MOTIVATION_CREATED wajib {motivation}");
   }
   const check = validateMotivation(payload.motivation);
   if (!check.valid) {
-    throw codedError3("MOTIVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError4("MOTIVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.motivations)) draft.motivations = [];
   if (draft.motivations.some((m) => m && m.id === payload.motivation.id)) {
-    throw codedError3("MOTIVATION_DUPLICATE", "motivasi sudah ada: " + payload.motivation.id);
+    throw codedError4("MOTIVATION_DUPLICATE", "motivasi sudah ada: " + payload.motivation.id);
   }
   draft.motivations.push(canonicalClone(payload.motivation));
   return canonicalClone(payload.motivation);
 }
 function applyMotivationUpdatedToDraft(draft, payload) {
-  if (!isPlainObject10(payload) || !isPlainObject10(payload.motivation)) {
-    throw codedError3("MOTIVATION_INVALID", "payload wajib {motivation} after-state penuh");
+  if (!isPlainObject11(payload) || !isPlainObject11(payload.motivation)) {
+    throw codedError4("MOTIVATION_INVALID", "payload wajib {motivation} after-state penuh");
   }
   const check = validateMotivation(payload.motivation);
   if (!check.valid) {
-    throw codedError3("MOTIVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError4("MOTIVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.motivations)) draft.motivations = [];
   const index = draft.motivations.findIndex((m) => m && m.id === payload.motivation.id);
   if (index < 0) {
-    throw codedError3("MOTIVATION_NOT_FOUND", "motivasi tidak ditemukan: " + payload.motivation.id);
+    throw codedError4("MOTIVATION_NOT_FOUND", "motivasi tidak ditemukan: " + payload.motivation.id);
   }
   draft.motivations[index] = canonicalClone(payload.motivation);
   return canonicalClone(payload.motivation);
 }
 function applyMotivationCandidates(draft, candidates) {
-  if (!isPlainObject10(draft)) throw new TypeError("applyMotivationCandidates: draft wajib objek state");
+  if (!isPlainObject11(draft)) throw new TypeError("applyMotivationCandidates: draft wajib objek state");
   if (!Array.isArray(candidates)) throw new TypeError("applyMotivationCandidates: candidates wajib array");
   const applied = [];
   for (const candidate2 of candidates) {
@@ -2973,7 +3515,7 @@ function applyMotivationCandidates(draft, candidates) {
     } else if (candidate2.decision === "merge") {
       const existing = (draft.motivations ?? []).find((m) => m && m.id === candidate2.motivationId);
       if (!existing || existing.status !== "active") {
-        throw codedError3("MOTIVATION_NOT_FOUND", "motivasi aktif untuk merge tidak ditemukan: " + candidate2.motivationId);
+        throw codedError4("MOTIVATION_NOT_FOUND", "motivasi aktif untuk merge tidak ditemukan: " + candidate2.motivationId);
       }
       const after = {
         ...canonicalClone(existing),
@@ -2984,7 +3526,7 @@ function applyMotivationCandidates(draft, candidates) {
       applyMotivationUpdatedToDraft(draft, { motivation: after });
       applied.push({ motivationId: candidate2.motivationId, decision: "merge" });
     } else {
-      throw codedError3("MOTIVATION_INVALID", "decision kandidat tidak dikenal: " + String(candidate2.decision));
+      throw codedError4("MOTIVATION_INVALID", "decision kandidat tidak dikenal: " + String(candidate2.decision));
     }
   }
   return applied;
@@ -2996,8 +3538,8 @@ function motivationUpdatedReducer(draft, event) {
   applyMotivationUpdatedToDraft(draft, event.payload);
 }
 function motivationExpiredReducer(draft, event) {
-  if (!isPlainObject10(event.payload) || !isPlainObject10(event.payload.motivation) || event.payload.motivation.status !== "expired") {
-    throw codedError3("MOTIVATION_INVALID", "payload MOTIVATION_EXPIRED wajib {motivation} berstatus expired");
+  if (!isPlainObject11(event.payload) || !isPlainObject11(event.payload.motivation) || event.payload.motivation.status !== "expired") {
+    throw codedError4("MOTIVATION_INVALID", "payload MOTIVATION_EXPIRED wajib {motivation} berstatus expired");
   }
   applyMotivationUpdatedToDraft(draft, event.payload);
 }
@@ -3015,13 +3557,13 @@ var INTERNAL_CONFLICT_FIELDS = Object.freeze([
   "resolutionId"
 ]);
 var INCOMPATIBILITY_FIELDS = Object.freeze(["motiveTypeA", "motiveTypeB", "weightMilli"]);
-function isPlainObject11(v) {
+function isPlainObject12(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString7(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError4(code, message) {
+function codedError5(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -3031,7 +3573,7 @@ function err3(errors, path, expected, actual) {
 }
 function validateInternalConflict(conflict, path = "internalConflict") {
   const errors = [];
-  if (!isPlainObject11(conflict)) {
+  if (!isPlainObject12(conflict)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: conflict === null ? "null" : typeof conflict }] };
   }
   for (const key of Object.keys(conflict)) {
@@ -3078,17 +3620,17 @@ function createInternalConflictId(characterId, motiveIds, createdTick) {
   return "cnf_" + hashString53(stableStringify([characterId, [...motiveIds].sort(), createdTick]));
 }
 function createConflictPolicy(options2 = {}) {
-  if (!isPlainObject11(options2)) throw new TypeError("createConflictPolicy: options wajib objek");
+  if (!isPlainObject12(options2)) throw new TypeError("createConflictPolicy: options wajib objek");
   const { incompatibilities = [], motiveGroups = {} } = options2;
   if (!Array.isArray(incompatibilities)) {
     throw new TypeError("createConflictPolicy: incompatibilities wajib array");
   }
-  if (!isPlainObject11(motiveGroups)) {
+  if (!isPlainObject12(motiveGroups)) {
     throw new TypeError("createConflictPolicy: motiveGroups wajib plain object");
   }
   const weights = /* @__PURE__ */ new Map();
   for (const entry of incompatibilities) {
-    if (!isPlainObject11(entry)) throw new TypeError("createConflictPolicy: entri incompatibility wajib objek");
+    if (!isPlainObject12(entry)) throw new TypeError("createConflictPolicy: entri incompatibility wajib objek");
     for (const key2 of Object.keys(entry)) {
       if (!INCOMPATIBILITY_FIELDS.includes(key2)) {
         throw new TypeError("createConflictPolicy: field asing incompatibility: " + key2);
@@ -3105,7 +3647,7 @@ function createConflictPolicy(options2 = {}) {
     }
     const key = [entry.motiveTypeA, entry.motiveTypeB].sort().join("|");
     if (weights.has(key)) {
-      throw codedError4("CONFLICT_POLICY_DUPLICATE", "pair incompatibility duplikat: " + key);
+      throw codedError5("CONFLICT_POLICY_DUPLICATE", "pair incompatibility duplikat: " + key);
     }
     weights.set(key, entry.weightMilli);
   }
@@ -3135,7 +3677,7 @@ function createConflictPolicy(options2 = {}) {
 function resolveConflictPolicy(input2) {
   if (input2 === null || input2 === void 0) return createConflictPolicy();
   if (typeof input2.weightBetween === "function" && typeof input2.groupOf === "function") return input2;
-  if (isPlainObject11(input2)) return createConflictPolicy(input2);
+  if (isPlainObject12(input2)) return createConflictPolicy(input2);
   throw new TypeError("resolveConflictPolicy: input wajib policy, opsi createConflictPolicy, atau null (kosong)");
 }
 function pairQualifies(policy2, motiveA, motiveB) {
@@ -3172,9 +3714,9 @@ function computeConflictTension(motives, policy2) {
 }
 function evaluateInternalConflicts(characterId, readView4, options2 = {}) {
   if (!isNonEmptyString7(characterId)) throw new TypeError("evaluateInternalConflicts: characterId wajib string tidak kosong");
-  if (!isPlainObject11(readView4)) throw new TypeError("evaluateInternalConflicts: readView wajib objek state");
+  if (!isPlainObject12(readView4)) throw new TypeError("evaluateInternalConflicts: readView wajib objek state");
   const policy2 = resolveConflictPolicy(options2.policy ?? null);
-  const nowTick2 = options2.nowTick ?? (isPlainObject11(readView4.currentTime) ? readView4.currentTime.tick : void 0);
+  const nowTick2 = options2.nowTick ?? (isPlainObject12(readView4.currentTime) ? readView4.currentTime.tick : void 0);
   if (!Number.isSafeInteger(nowTick2) || nowTick2 < 0) {
     throw new TypeError("evaluateInternalConflicts: nowTick wajib integer >= 0 (atau readView.currentTime.tick)");
   }
@@ -3199,31 +3741,31 @@ function evaluateInternalConflicts(characterId, readView4, options2 = {}) {
   };
 }
 function applyInternalConflictCreatedToDraft(draft, payload) {
-  if (!isPlainObject11(payload) || !isPlainObject11(payload.conflict)) {
-    throw codedError4("CONFLICT_INVALID", "payload INTERNAL_CONFLICT_CREATED wajib {conflict}");
+  if (!isPlainObject12(payload) || !isPlainObject12(payload.conflict)) {
+    throw codedError5("CONFLICT_INVALID", "payload INTERNAL_CONFLICT_CREATED wajib {conflict}");
   }
   const check = validateInternalConflict(payload.conflict);
   if (!check.valid) {
-    throw codedError4("CONFLICT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError5("CONFLICT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.internalConflicts)) draft.internalConflicts = [];
   if (draft.internalConflicts.some((c) => c && c.id === payload.conflict.id)) {
-    throw codedError4("CONFLICT_DUPLICATE", "konflik sudah ada: " + payload.conflict.id);
+    throw codedError5("CONFLICT_DUPLICATE", "konflik sudah ada: " + payload.conflict.id);
   }
   draft.internalConflicts.push(canonicalClone(payload.conflict));
   return canonicalClone(payload.conflict);
 }
 function applyInternalConflictResolvedToDraft(draft, payload) {
-  if (!isPlainObject11(payload) || !isNonEmptyString7(payload.conflictId) || !isNonEmptyString7(payload.resolutionId) || !Number.isSafeInteger(payload.resolvedTick) || payload.resolvedTick < 0) {
-    throw codedError4("CONFLICT_INVALID", "payload INTERNAL_CONFLICT_RESOLVED wajib {conflictId, resolutionId, resolvedTick}");
+  if (!isPlainObject12(payload) || !isNonEmptyString7(payload.conflictId) || !isNonEmptyString7(payload.resolutionId) || !Number.isSafeInteger(payload.resolvedTick) || payload.resolvedTick < 0) {
+    throw codedError5("CONFLICT_INVALID", "payload INTERNAL_CONFLICT_RESOLVED wajib {conflictId, resolutionId, resolvedTick}");
   }
-  const list = Array.isArray(draft.internalConflicts) ? draft.internalConflicts : [];
-  const conflict = list.find((c) => c && c.id === payload.conflictId);
+  const list2 = Array.isArray(draft.internalConflicts) ? draft.internalConflicts : [];
+  const conflict = list2.find((c) => c && c.id === payload.conflictId);
   if (!conflict) {
-    throw codedError4("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + payload.conflictId);
+    throw codedError5("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + payload.conflictId);
   }
   if (conflict.status !== "active") {
-    throw codedError4("CONFLICT_INVALID", "konflik tidak berstatus active: " + payload.conflictId);
+    throw codedError5("CONFLICT_INVALID", "konflik tidak berstatus active: " + payload.conflictId);
   }
   conflict.status = "resolved";
   conflict.resolutionId = payload.resolutionId;
@@ -3266,13 +3808,13 @@ var OBSERVATION_INPUT_FIELDS = Object.freeze([
 ]);
 var OBSERVATION_RESULTS = Object.freeze(["VISIBLE", "NOT_VISIBLE", "UNKNOWN"]);
 var DEFAULT_VISUAL_RANGE_TILES = 8;
-function isPlainObject12(v) {
+function isPlainObject13(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString8(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError5(code, message) {
+function codedError6(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -3284,12 +3826,12 @@ function isJsonSafeValue(value) {
   if (value === null || typeof value === "string" || typeof value === "boolean") return true;
   if (typeof value === "number") return Number.isFinite(value);
   if (Array.isArray(value)) return value.every(isJsonSafeValue);
-  if (isPlainObject12(value)) return Object.values(value).every(isJsonSafeValue);
+  if (isPlainObject13(value)) return Object.values(value).every(isJsonSafeValue);
   return false;
 }
 function validateObservationRecord(record, path = "observation") {
   const errors = [];
-  if (!isPlainObject12(record)) {
+  if (!isPlainObject13(record)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: record === null ? "null" : typeof record }] };
   }
   for (const key of Object.keys(record)) {
@@ -3339,7 +3881,7 @@ function createObservationId({ observerId, observedEntityId, predicate, value, m
   ]));
 }
 function createPredicateRegistry(definitions = {}) {
-  if (!isPlainObject12(definitions)) {
+  if (!isPlainObject13(definitions)) {
     throw new TypeError("createPredicateRegistry: definitions wajib plain object {predicate: valueType}");
   }
   const types = /* @__PURE__ */ new Set(["string", "number", "boolean", "object", "array", "any"]);
@@ -3365,23 +3907,23 @@ function createPredicateRegistry(definitions = {}) {
 function resolvePredicateRegistry(input2) {
   if (input2 === null || input2 === void 0) return null;
   if (typeof input2.has === "function" && typeof input2.valueTypeOf === "function") return input2;
-  if (isPlainObject12(input2)) return createPredicateRegistry(input2);
+  if (isPlainObject13(input2)) return createPredicateRegistry(input2);
   throw new TypeError("resolvePredicateRegistry: input wajib registry, plain object, atau null (permisif)");
 }
-function validateObservationValue(predicate, value, registry2 = null) {
-  const resolved = resolvePredicateRegistry(registry2);
+function validateObservationValue(predicate, value, registry3 = null) {
+  const resolved = resolvePredicateRegistry(registry3);
   if (!isJsonSafeValue(value)) {
-    throw codedError5("OBSERVATION_VALUE_INVALID", "value predicate " + predicate + " wajib JSON-safe");
+    throw codedError6("OBSERVATION_VALUE_INVALID", "value predicate " + predicate + " wajib JSON-safe");
   }
   if (!resolved) return true;
   const expected = resolved.valueTypeOf(predicate);
   if (!expected) {
-    throw codedError5("OBSERVATION_PREDICATE_UNREGISTERED", "predicate tidak terdaftar: " + predicate);
+    throw codedError6("OBSERVATION_PREDICATE_UNREGISTERED", "predicate tidak terdaftar: " + predicate);
   }
   if (expected === "any") return true;
   const actual = Array.isArray(value) ? "array" : value === null ? "object" : typeof value;
   if (actual !== expected) {
-    throw codedError5(
+    throw codedError6(
       "OBSERVATION_VALUE_INVALID",
       "value predicate " + predicate + " wajib " + expected + ", diterima " + actual
     );
@@ -3389,7 +3931,7 @@ function validateObservationValue(predicate, value, registry2 = null) {
   return true;
 }
 function createObservation(input2, context = {}) {
-  if (!isPlainObject12(input2)) throw new TypeError("createObservation: input wajib objek");
+  if (!isPlainObject13(input2)) throw new TypeError("createObservation: input wajib objek");
   for (const key of Object.keys(input2)) {
     if (!OBSERVATION_INPUT_FIELDS.includes(key)) {
       throw new TypeError("createObservation: field input tidak dikenal: " + key);
@@ -3399,7 +3941,7 @@ function createObservation(input2, context = {}) {
   if (context.knownCharacterIds !== void 0 && context.knownCharacterIds !== null) {
     const known = context.knownCharacterIds instanceof Set ? context.knownCharacterIds : new Set(context.knownCharacterIds);
     if (!known.has(input2.observerId)) {
-      throw codedError5("OBSERVATION_OBSERVER_UNKNOWN", "observer tidak terdaftar: " + input2.observerId);
+      throw codedError6("OBSERVATION_OBSERVER_UNKNOWN", "observer tidak terdaftar: " + input2.observerId);
     }
   }
   const observedTick = input2.observedTick ?? context.tick;
@@ -3426,7 +3968,7 @@ function createObservation(input2, context = {}) {
   record.id = createObservationId(record);
   const check = validateObservationRecord(record);
   if (!check.valid) {
-    throw codedError5("OBSERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError6("OBSERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   return record;
 }
@@ -3459,9 +4001,9 @@ function bresenhamLine(x0, y0, x1, y1) {
 }
 function resolvePosition(readView4, options2, characterId) {
   const fromOptions = options2.positions && options2.positions[characterId];
-  if (isPlainObject12(fromOptions)) return fromOptions;
+  if (isPlainObject13(fromOptions)) return fromOptions;
   const fromView = readView4.positions && readView4.positions[characterId];
-  if (isPlainObject12(fromView)) return fromView;
+  if (isPlainObject13(fromView)) return fromView;
   return null;
 }
 function knownId(readView4, characterId) {
@@ -3475,7 +4017,7 @@ function canObserve(observerId, targetId, tick, readView4, options2 = {}) {
   if (!Number.isSafeInteger(tick) || tick < 0) {
     throw new RangeError("canObserve: tick wajib integer >= 0");
   }
-  if (!isPlainObject12(readView4)) throw new TypeError("canObserve: readView wajib objek state");
+  if (!isPlainObject13(readView4)) throw new TypeError("canObserve: readView wajib objek state");
   const visualRangeTiles = options2.visualRangeTiles ?? DEFAULT_VISUAL_RANGE_TILES;
   if (!Number.isSafeInteger(visualRangeTiles) || visualRangeTiles < 0) {
     throw new RangeError("canObserve: visualRangeTiles wajib integer >= 0");
@@ -3485,7 +4027,7 @@ function canObserve(observerId, targetId, tick, readView4, options2 = {}) {
     return result("UNKNOWN", "unknown-character");
   }
   if (observerId === targetId) return result("VISIBLE", "self");
-  const disclosure = typeof options2.disclosureOf === "function" ? options2.disclosureOf(targetId) : isPlainObject12(readView4.disclosurePolicies) ? readView4.disclosurePolicies[targetId] : void 0;
+  const disclosure = typeof options2.disclosureOf === "function" ? options2.disclosureOf(targetId) : isPlainObject13(readView4.disclosurePolicies) ? readView4.disclosurePolicies[targetId] : void 0;
   if (disclosure === "private") return result("NOT_VISIBLE", "private");
   const a = resolvePosition(readView4, options2, observerId);
   const b = resolvePosition(readView4, options2, targetId);
@@ -3510,16 +4052,16 @@ function canObserve(observerId, targetId, tick, readView4, options2 = {}) {
   return result("VISIBLE", "visible");
 }
 function applyObservationRecordedToDraft(draft, payload) {
-  if (!isPlainObject12(payload) || !isPlainObject12(payload.observation)) {
-    throw codedError5("OBSERVATION_INVALID", "payload OBSERVATION_RECORDED wajib {observation}");
+  if (!isPlainObject13(payload) || !isPlainObject13(payload.observation)) {
+    throw codedError6("OBSERVATION_INVALID", "payload OBSERVATION_RECORDED wajib {observation}");
   }
   const check = validateObservationRecord(payload.observation);
   if (!check.valid) {
-    throw codedError5("OBSERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError6("OBSERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.observations)) draft.observations = [];
   if (draft.observations.some((o) => o && o.id === payload.observation.id)) {
-    throw codedError5("OBSERVATION_DUPLICATE", "observasi sudah ada: " + payload.observation.id);
+    throw codedError6("OBSERVATION_DUPLICATE", "observasi sudah ada: " + payload.observation.id);
   }
   draft.observations.push(canonicalClone(payload.observation));
   return canonicalClone(payload.observation);
@@ -3563,13 +4105,13 @@ var KNOWLEDGE_FACT_FIELDS = Object.freeze([
 ]);
 var KNOWLEDGE_ACCESS_LEVELS = Object.freeze(["private", "shareable", "public"]);
 var EVIDENCE_TOTAL_CAP = 1e6;
-function isPlainObject13(v) {
+function isPlainObject14(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString9(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError6(code, message) {
+function codedError7(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -3581,7 +4123,7 @@ function jsonSafe(v) {
   if (v === null || typeof v === "string" || typeof v === "boolean") return true;
   if (typeof v === "number") return Number.isFinite(v);
   if (Array.isArray(v)) return v.every(jsonSafe);
-  if (isPlainObject13(v)) return Object.values(v).every(jsonSafe);
+  if (isPlainObject14(v)) return Object.values(v).every(jsonSafe);
   return false;
 }
 function createPropositionKey(subjectRef, predicate, value) {
@@ -3612,7 +4154,7 @@ function createKnowledgeFactId(ownerId, propositionKey, acquiredTick) {
 }
 function validateBeliefRecord(belief, path = "belief") {
   const errors = [];
-  if (!isPlainObject13(belief)) {
+  if (!isPlainObject14(belief)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: belief === null ? "null" : typeof belief }] };
   }
   for (const key of Object.keys(belief)) {
@@ -3652,7 +4194,7 @@ function validateBeliefRecord(belief, path = "belief") {
 }
 function validateEvidenceLink(link, path = "evidenceLink") {
   const errors = [];
-  if (!isPlainObject13(link)) {
+  if (!isPlainObject14(link)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: link === null ? "null" : typeof link }] };
   }
   for (const key of Object.keys(link)) {
@@ -3676,7 +4218,7 @@ function validateEvidenceLink(link, path = "evidenceLink") {
 }
 function validateKnowledgeFact(fact, path = "knowledgeFact") {
   const errors = [];
-  if (!isPlainObject13(fact)) {
+  if (!isPlainObject14(fact)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: fact === null ? "null" : typeof fact }] };
   }
   for (const key of Object.keys(fact)) {
@@ -3731,22 +4273,22 @@ function findObservation(draft, observationId) {
   return (Array.isArray(draft.observations) ? draft.observations : []).find((o) => o && o.id === observationId) ?? null;
 }
 function applyEvidenceToDraft(draft, beliefId, input2) {
-  if (!isPlainObject13(draft)) throw new TypeError("applyEvidenceToDraft: draft wajib objek state");
-  if (!isPlainObject13(input2) || !isNonEmptyString9(input2.observationId) || !EVIDENCE_STANCES.includes(input2.stance) || !Number.isSafeInteger(input2.sourceTrustMilli) || input2.sourceTrustMilli < 0 || input2.sourceTrustMilli > 1e5) {
+  if (!isPlainObject14(draft)) throw new TypeError("applyEvidenceToDraft: draft wajib objek state");
+  if (!isPlainObject14(input2) || !isNonEmptyString9(input2.observationId) || !EVIDENCE_STANCES.includes(input2.stance) || !Number.isSafeInteger(input2.sourceTrustMilli) || input2.sourceTrustMilli < 0 || input2.sourceTrustMilli > 1e5) {
     throw new TypeError("applyEvidenceToDraft: input wajib {observationId, stance supports|contradicts, sourceTrustMilli 0..100000}");
   }
   const belief = findBelief(draft, beliefId);
-  if (!belief) throw codedError6("BELIEF_NOT_FOUND", "belief tidak ditemukan: " + beliefId);
+  if (!belief) throw codedError7("BELIEF_NOT_FOUND", "belief tidak ditemukan: " + beliefId);
   if (belief.status === "retracted") {
-    throw codedError6("BELIEF_RETRACTED", "evidence pada belief retracted ditolak: " + beliefId);
+    throw codedError7("BELIEF_RETRACTED", "evidence pada belief retracted ditolak: " + beliefId);
   }
   const observation = findObservation(draft, input2.observationId);
   if (!observation) {
-    throw codedError6("OBSERVATION_NOT_FOUND", "observasi tidak ditemukan: " + input2.observationId);
+    throw codedError7("OBSERVATION_NOT_FOUND", "observasi tidak ditemukan: " + input2.observationId);
   }
   const linkCheck = validateObservationRecord(observation);
   if (!linkCheck.valid) {
-    throw codedError6("OBSERVATION_INVALID", linkCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError7("OBSERVATION_INVALID", linkCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.evidenceLinks)) draft.evidenceLinks = [];
   const existing = draft.evidenceLinks.find((l) => l && l.beliefId === beliefId && l.observationId === input2.observationId);
@@ -3763,7 +4305,7 @@ function applyEvidenceToDraft(draft, beliefId, input2) {
   };
   const check = validateEvidenceLink(link);
   if (!check.valid) {
-    throw codedError6("EVIDENCE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError7("EVIDENCE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   draft.evidenceLinks.push(link);
   const totals = computeEvidenceTotals(draft.evidenceLinks, beliefId);
@@ -3776,36 +4318,36 @@ function applyEvidenceToDraft(draft, beliefId, input2) {
   return { added: true, evidence: canonicalClone(link), belief: canonicalClone(belief) };
 }
 function applyBeliefCreatedToDraft(draft, payload) {
-  if (!isPlainObject13(payload) || !isPlainObject13(payload.belief)) {
-    throw codedError6("BELIEF_INVALID", "payload BELIEF_CREATED wajib {belief}");
+  if (!isPlainObject14(payload) || !isPlainObject14(payload.belief)) {
+    throw codedError7("BELIEF_INVALID", "payload BELIEF_CREATED wajib {belief}");
   }
   const check = validateBeliefRecord(payload.belief);
   if (!check.valid) {
-    throw codedError6("BELIEF_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError7("BELIEF_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.beliefs)) draft.beliefs = [];
   if (draft.beliefs.some((b) => b && b.id === payload.belief.id)) {
-    throw codedError6("BELIEF_DUPLICATE", "belief sudah ada: " + payload.belief.id);
+    throw codedError7("BELIEF_DUPLICATE", "belief sudah ada: " + payload.belief.id);
   }
   draft.beliefs.push(canonicalClone(payload.belief));
   return canonicalClone(payload.belief);
 }
 function applyBeliefEvidenceAddedToDraft(draft, payload) {
-  if (!isPlainObject13(payload) || !isPlainObject13(payload.belief) || !isPlainObject13(payload.evidence)) {
-    throw codedError6("BELIEF_INVALID", "payload BELIEF_EVIDENCE_ADDED wajib {belief, evidence}");
+  if (!isPlainObject14(payload) || !isPlainObject14(payload.belief) || !isPlainObject14(payload.evidence)) {
+    throw codedError7("BELIEF_INVALID", "payload BELIEF_EVIDENCE_ADDED wajib {belief, evidence}");
   }
   const beliefCheck = validateBeliefRecord(payload.belief);
   if (!beliefCheck.valid) {
-    throw codedError6("BELIEF_INVALID", beliefCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError7("BELIEF_INVALID", beliefCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   const linkCheck = validateEvidenceLink(payload.evidence);
   if (!linkCheck.valid) {
-    throw codedError6("EVIDENCE_INVALID", linkCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError7("EVIDENCE_INVALID", linkCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.beliefs)) draft.beliefs = [];
   const index = draft.beliefs.findIndex((b) => b && b.id === payload.belief.id);
   if (index < 0) {
-    throw codedError6("BELIEF_NOT_FOUND", "belief tidak ditemukan: " + payload.belief.id);
+    throw codedError7("BELIEF_NOT_FOUND", "belief tidak ditemukan: " + payload.belief.id);
   }
   if (!Array.isArray(draft.evidenceLinks)) draft.evidenceLinks = [];
   if (!draft.evidenceLinks.some((l) => l && l.id === payload.evidence.id)) {
@@ -3815,28 +4357,28 @@ function applyBeliefEvidenceAddedToDraft(draft, payload) {
   return canonicalClone(payload.belief);
 }
 function applyBeliefUpdatedToDraft(draft, payload) {
-  if (!isPlainObject13(payload) || !isPlainObject13(payload.belief)) {
-    throw codedError6("BELIEF_INVALID", "payload wajib {belief} after-state penuh");
+  if (!isPlainObject14(payload) || !isPlainObject14(payload.belief)) {
+    throw codedError7("BELIEF_INVALID", "payload wajib {belief} after-state penuh");
   }
   const check = validateBeliefRecord(payload.belief);
   if (!check.valid) {
-    throw codedError6("BELIEF_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError7("BELIEF_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.beliefs)) draft.beliefs = [];
   const index = draft.beliefs.findIndex((b) => b && b.id === payload.belief.id);
   if (index < 0) {
-    throw codedError6("BELIEF_NOT_FOUND", "belief tidak ditemukan: " + payload.belief.id);
+    throw codedError7("BELIEF_NOT_FOUND", "belief tidak ditemukan: " + payload.belief.id);
   }
   draft.beliefs[index] = canonicalClone(payload.belief);
   return canonicalClone(payload.belief);
 }
 function applyKnowledgeAcquiredToDraft(draft, payload) {
-  if (!isPlainObject13(payload) || !isPlainObject13(payload.knowledgeFact)) {
-    throw codedError6("KNOWLEDGE_INVALID", "payload KNOWLEDGE_ACQUIRED wajib {knowledgeFact}");
+  if (!isPlainObject14(payload) || !isPlainObject14(payload.knowledgeFact)) {
+    throw codedError7("KNOWLEDGE_INVALID", "payload KNOWLEDGE_ACQUIRED wajib {knowledgeFact}");
   }
   const check = validateKnowledgeFact(payload.knowledgeFact);
   if (!check.valid) {
-    throw codedError6("KNOWLEDGE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError7("KNOWLEDGE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.knowledgeFacts)) draft.knowledgeFacts = [];
   if (!draft.knowledgeFacts.some((f) => f && f.id === payload.knowledgeFact.id)) {
@@ -3851,14 +4393,14 @@ function beliefEvidenceAddedReducer(draft, event) {
   applyBeliefEvidenceAddedToDraft(draft, event.payload);
 }
 function beliefDisputedReducer(draft, event) {
-  if (!isPlainObject13(event.payload) || !isPlainObject13(event.payload.belief) || event.payload.belief.status !== "disputed") {
-    throw codedError6("BELIEF_INVALID", "payload BELIEF_DISPUTED wajib {belief} berstatus disputed");
+  if (!isPlainObject14(event.payload) || !isPlainObject14(event.payload.belief) || event.payload.belief.status !== "disputed") {
+    throw codedError7("BELIEF_INVALID", "payload BELIEF_DISPUTED wajib {belief} berstatus disputed");
   }
   applyBeliefUpdatedToDraft(draft, event.payload);
 }
 function beliefRetractedReducer(draft, event) {
-  if (!isPlainObject13(event.payload) || !isPlainObject13(event.payload.belief) || event.payload.belief.status !== "retracted") {
-    throw codedError6("BELIEF_INVALID", "payload BELIEF_RETRACTED wajib {belief} berstatus retracted");
+  if (!isPlainObject14(event.payload) || !isPlainObject14(event.payload.belief) || event.payload.belief.status !== "retracted") {
+    throw codedError7("BELIEF_INVALID", "payload BELIEF_RETRACTED wajib {belief} berstatus retracted");
   }
   applyBeliefUpdatedToDraft(draft, event.payload);
 }
@@ -3882,14 +4424,14 @@ var MEMORY_STORE_INPUT_FIELDS = Object.freeze([
   "relatedBeliefIds"
 ]);
 var WORKING_MEMORY_UPDATE_FIELDS = Object.freeze(["ownerId", "memoryIds"]);
-function isPlainObject14(v) {
+function isPlainObject15(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString10(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function assertManager(manager14, fnName) {
-  if (!manager14 || typeof manager14.dispatch !== "function" || typeof manager14.createEvent !== "function" || typeof manager14.dispatchNew !== "function" || typeof manager14.getState !== "function" || !manager14.clock || !manager14.currentTime) {
+function assertManager(manager15, fnName) {
+  if (!manager15 || typeof manager15.dispatch !== "function" || typeof manager15.createEvent !== "function" || typeof manager15.dispatchNew !== "function" || typeof manager15.getState !== "function" || !manager15.clock || !manager15.currentTime) {
     throw new TypeError(fnName + ": manager wajib WorldManager (dengan createEvent/dispatch/getState/clock)");
   }
 }
@@ -3912,8 +4454,8 @@ function stringArrayOf(value, field, fnName) {
   }
   return [...value];
 }
-function validateStoreInput(manager14, input2, fnName) {
-  if (!isPlainObject14(input2)) throw new TypeError(fnName + ": input wajib berupa objek");
+function validateStoreInput(manager15, input2, fnName) {
+  if (!isPlainObject15(input2)) throw new TypeError(fnName + ": input wajib berupa objek");
   for (const key of Object.keys(input2)) {
     if (!MEMORY_STORE_INPUT_FIELDS.includes(key)) {
       throw new TypeError(fnName + ": field tidak dikenal: " + key + " (id dan timestamp dibentuk service dari event; dilarang dikirim caller)");
@@ -3976,7 +4518,7 @@ function validateStoreInput(manager14, input2, fnName) {
   const emotionalImpact = checkRange("emotionalImpact", -1, 1);
   const relatedCharacterIds = stringArrayOf(input2.relatedCharacterIds, "relatedCharacterIds", fnName);
   const relatedBeliefIds = stringArrayOf(input2.relatedBeliefIds, "relatedBeliefIds", fnName);
-  const state = manager14.getState();
+  const state = manager15.getState();
   const known = characterIdSet(state);
   if (!known.has(input2.ownerId)) {
     throw new Error("MEMORY_OWNER_NOT_FOUND: ownerId tidak merujuk karakter terdaftar: " + input2.ownerId);
@@ -4069,15 +4611,15 @@ function workingRecordsOf(state, ownerId) {
   const byId = new Map((Array.isArray(state.memories) ? state.memories : []).map((r) => [r && r.id, r]));
   return entry.memoryIds.map((id) => canonicalClone(byId.get(id))).filter(Boolean);
 }
-function storeMemory(manager14, input2) {
+function storeMemory(manager15, input2) {
   const fn = "storeMemory";
-  assertManager(manager14, fn);
-  const clean = validateStoreInput(manager14, input2, fn);
-  const probe = manager14.createEvent({ type: "MEMORY_STORED", targetIds: [clean.ownerId], payload: {} });
+  assertManager(manager15, fn);
+  const clean = validateStoreInput(manager15, input2, fn);
+  const probe = manager15.createEvent({ type: "MEMORY_STORED", targetIds: [clean.ownerId], payload: {} });
   const memoryId = createMemoryId(probe.id);
-  const timestamp = canonicalClone(manager14.currentTime);
+  const timestamp = canonicalClone(manager15.currentTime);
   const record = buildMemoryRecord(clean, memoryId, timestamp);
-  const event = manager14.createEvent({
+  const event = manager15.createEvent({
     type: "MEMORY_STORED",
     targetIds: [clean.ownerId],
     causeType: "SYSTEM",
@@ -4085,16 +4627,16 @@ function storeMemory(manager14, input2) {
     payload: record,
     effects: [{ system: "memory-engine", description: "Memory disimpan untuk " + clean.ownerId + " (" + memoryId + ")" }]
   });
-  const result = manager14.dispatch(event, (draft) => {
+  const result = manager15.dispatch(event, (draft) => {
     applyMemoryStoredToDraft(draft, record);
   });
   if (!result.ok) return result;
   return { ...result, memory: canonicalClone(record) };
 }
-function setWorkingMemory(manager14, input2) {
+function setWorkingMemory(manager15, input2) {
   const fn = "setWorkingMemory";
-  assertManager(manager14, fn);
-  if (!isPlainObject14(input2)) throw new TypeError(fn + ": input wajib berupa objek {ownerId, memoryIds}");
+  assertManager(manager15, fn);
+  if (!isPlainObject15(input2)) throw new TypeError(fn + ": input wajib berupa objek {ownerId, memoryIds}");
   for (const key of Object.keys(input2)) {
     if (!WORKING_MEMORY_UPDATE_FIELDS.includes(key)) {
       throw new TypeError(fn + ": field tidak dikenal: " + key + " (tick/timestamp berasal dari event, tidak boleh dikirim caller)");
@@ -4109,7 +4651,7 @@ function setWorkingMemory(manager14, input2) {
     const first = idsCheck.errors[0];
     throw new RangeError(fn + ": " + first.path + " tidak valid (" + first.expected + ")");
   }
-  const state = manager14.getState();
+  const state = manager15.getState();
   if (!characterIdSet(state).has(input2.ownerId)) {
     throw new Error("WORKING_MEMORY_OWNER_NOT_FOUND: ownerId tidak merujuk karakter terdaftar: " + input2.ownerId);
   }
@@ -4138,7 +4680,7 @@ function setWorkingMemory(manager14, input2) {
     };
   }
   const tick = state.currentTime.tick;
-  const result = manager14.dispatchNew(
+  const result = manager15.dispatchNew(
     {
       type: "WORKING_MEMORY_UPDATED",
       targetIds: [input2.ownerId],
@@ -4154,7 +4696,7 @@ function setWorkingMemory(manager14, input2) {
     }
   );
   if (!result.ok) return result;
-  return { ...result, workingMemory: manager14.getWorkingMemory(input2.ownerId) };
+  return { ...result, workingMemory: manager15.getWorkingMemory(input2.ownerId) };
 }
 
 // living-world/character/memory-lifecycle.js
@@ -4191,13 +4733,13 @@ var MEMORY_CAPTURE_RULE_FIELDS = Object.freeze([
   "retentionClass",
   "policyVersion"
 ]);
-function isPlainObject15(v) {
+function isPlainObject16(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString11(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError7(code, message) {
+function codedError8(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -4208,14 +4750,25 @@ function err6(errors, path, expected, actual) {
 function stringArrayValid2(v) {
   return Array.isArray(v) && v.every(isNonEmptyString11) && new Set(v).size === v.length;
 }
-function assertManager2(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager2(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
+function memoryView(manager15, domains = ["memory.longTerm", "memory.lifecycle", "knowledge.observations", "knowledge.beliefs", "world.events", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "memory-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("memory.longTerm")) state.memories = view.read("memory.longTerm");
+  if (domains.includes("memory.lifecycle")) state.memoryLifecycle = view.read("memory.lifecycle");
+  if (domains.includes("knowledge.observations")) state.observations = view.read("knowledge.observations");
+  if (domains.includes("knowledge.beliefs")) Object.assign(state, view.read("knowledge.beliefs"));
+  if (domains.includes("world.events")) state.eventLog = view.read("world.events");
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
+}
 function validateMemoryLifecycleMetadata(meta, path = "memoryLifecycle") {
   const errors = [];
-  if (!isPlainObject15(meta)) {
+  if (!isPlainObject16(meta)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: meta === null ? "null" : typeof meta }] };
   }
   for (const key of Object.keys(meta)) {
@@ -4254,7 +4807,7 @@ function validateMemoryLifecycleMetadata(meta, path = "memoryLifecycle") {
 }
 function validateConsolidationGroup(group, path = "consolidationGroup") {
   const errors = [];
-  if (!isPlainObject15(group)) {
+  if (!isPlainObject16(group)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: group === null ? "null" : typeof group }] };
   }
   for (const key of Object.keys(group)) {
@@ -4295,7 +4848,7 @@ function createConsolidationGroupId(ownerId, memberMemoryIds, createdTick) {
 }
 function validateMemoryCaptureRule(rule4, path = "memoryCaptureRule") {
   const errors = [];
-  if (!isPlainObject15(rule4)) {
+  if (!isPlainObject16(rule4)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: rule4 === null ? "null" : typeof rule4 }] };
   }
   for (const key of Object.keys(rule4)) {
@@ -4331,10 +4884,10 @@ function createMemoryCaptureRuleRegistry(rules) {
   for (const rule4 of rules) {
     const check = validateMemoryCaptureRule(rule4);
     if (!check.valid) {
-      throw codedError7("MEMORY_CAPTURE_RULE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+      throw codedError8("MEMORY_CAPTURE_RULE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     }
     if (byId.has(rule4.ruleId)) {
-      throw codedError7("MEMORY_CAPTURE_RULE_DUPLICATE", "ruleId duplikat: " + rule4.ruleId);
+      throw codedError8("MEMORY_CAPTURE_RULE_DUPLICATE", "ruleId duplikat: " + rule4.ruleId);
     }
     byId.set(rule4.ruleId, Object.freeze({
       ...rule4,
@@ -4356,90 +4909,90 @@ function createMemoryCaptureRuleRegistry(rules) {
   });
 }
 function resolveMemoryCaptureRule(ruleOrId, options2 = {}) {
-  if (isPlainObject15(ruleOrId)) {
+  if (isPlainObject16(ruleOrId)) {
     const check = validateMemoryCaptureRule(ruleOrId);
     if (!check.valid) {
-      throw codedError7("MEMORY_CAPTURE_RULE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+      throw codedError8("MEMORY_CAPTURE_RULE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     }
     return ruleOrId;
   }
   if (isNonEmptyString11(ruleOrId)) {
     const rules = options2.rules;
-    const registry2 = rules && typeof rules.get === "function" ? rules : createMemoryCaptureRuleRegistry(rules ?? []);
-    const rule4 = registry2.get(ruleOrId);
-    if (!rule4) throw codedError7("MEMORY_CAPTURE_RULE_NOT_FOUND", "aturan capture tidak ditemukan: " + ruleOrId);
+    const registry3 = rules && typeof rules.get === "function" ? rules : createMemoryCaptureRuleRegistry(rules ?? []);
+    const rule4 = registry3.get(ruleOrId);
+    if (!rule4) throw codedError8("MEMORY_CAPTURE_RULE_NOT_FOUND", "aturan capture tidak ditemukan: " + ruleOrId);
     return rule4;
   }
   throw new TypeError("resolveMemoryCaptureRule: ruleOrId wajib objek aturan atau ruleId string");
 }
 function renderObservationContent(observation) {
-  if (!isPlainObject15(observation)) throw new TypeError("renderObservationContent: observation wajib objek");
+  if (!isPlainObject16(observation)) throw new TypeError("renderObservationContent: observation wajib objek");
   return "observed:" + String(observation.predicate) + ":" + stableStringify(observation.value);
 }
 function findMemoryLifecycle(state, memoryId) {
   return (Array.isArray(state.memoryLifecycle) ? state.memoryLifecycle : []).find((m) => m && m.memoryId === memoryId) ?? null;
 }
 function getMemoryLifecycle(readView4, memoryId) {
-  if (!isPlainObject15(readView4)) throw new TypeError("getMemoryLifecycle: readView wajib objek state");
+  if (!isPlainObject16(readView4)) throw new TypeError("getMemoryLifecycle: readView wajib objek state");
   if (!isNonEmptyString11(memoryId)) throw new TypeError("getMemoryLifecycle: memoryId wajib string tidak kosong");
   const meta = findMemoryLifecycle(readView4, memoryId);
   return meta ? canonicalClone(meta) : null;
 }
 function applyMemoryCapturedToDraft(draft, payload) {
-  if (!isPlainObject15(payload) || !isPlainObject15(payload.metadata)) {
-    throw codedError7("MEMORY_LIFECYCLE_INVALID", "payload MEMORY_CAPTURED wajib {metadata}");
+  if (!isPlainObject16(payload) || !isPlainObject16(payload.metadata)) {
+    throw codedError8("MEMORY_LIFECYCLE_INVALID", "payload MEMORY_CAPTURED wajib {metadata}");
   }
   const check = validateMemoryLifecycleMetadata(payload.metadata);
   if (!check.valid) {
-    throw codedError7("MEMORY_LIFECYCLE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError8("MEMORY_LIFECYCLE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.memoryLifecycle)) draft.memoryLifecycle = [];
   if (draft.memoryLifecycle.some((m) => m && m.memoryId === payload.metadata.memoryId)) {
-    throw codedError7("MEMORY_LIFECYCLE_DUPLICATE", "metadata sudah ada: " + payload.metadata.memoryId);
+    throw codedError8("MEMORY_LIFECYCLE_DUPLICATE", "metadata sudah ada: " + payload.metadata.memoryId);
   }
   draft.memoryLifecycle.push(canonicalClone(payload.metadata));
   return canonicalClone(payload.metadata);
 }
 function applyMemoryLifecycleUpdatedToDraft(draft, payload) {
-  if (!isPlainObject15(payload) || !isPlainObject15(payload.metadata)) {
-    throw codedError7("MEMORY_LIFECYCLE_INVALID", "payload wajib {metadata} after-state penuh");
+  if (!isPlainObject16(payload) || !isPlainObject16(payload.metadata)) {
+    throw codedError8("MEMORY_LIFECYCLE_INVALID", "payload wajib {metadata} after-state penuh");
   }
   const check = validateMemoryLifecycleMetadata(payload.metadata);
   if (!check.valid) {
-    throw codedError7("MEMORY_LIFECYCLE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError8("MEMORY_LIFECYCLE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.memoryLifecycle)) draft.memoryLifecycle = [];
   const index = draft.memoryLifecycle.findIndex((m) => m && m.memoryId === payload.metadata.memoryId);
   if (index < 0) {
-    throw codedError7("MEMORY_LIFECYCLE_NOT_FOUND", "metadata tidak ditemukan: " + payload.metadata.memoryId);
+    throw codedError8("MEMORY_LIFECYCLE_NOT_FOUND", "metadata tidak ditemukan: " + payload.metadata.memoryId);
   }
   draft.memoryLifecycle[index] = canonicalClone(payload.metadata);
   return canonicalClone(payload.metadata);
 }
 function applyMemoryConsolidatedToDraft(draft, payload) {
-  if (!isPlainObject15(payload) || !isPlainObject15(payload.group) || !Array.isArray(payload.memberMetadata)) {
-    throw codedError7("MEMORY_LIFECYCLE_INVALID", "payload MEMORY_CONSOLIDATED wajib {group, memberMetadata[], summaryMemoryId}");
+  if (!isPlainObject16(payload) || !isPlainObject16(payload.group) || !Array.isArray(payload.memberMetadata)) {
+    throw codedError8("MEMORY_LIFECYCLE_INVALID", "payload MEMORY_CONSOLIDATED wajib {group, memberMetadata[], summaryMemoryId}");
   }
   const groupCheck = validateConsolidationGroup(payload.group);
   if (!groupCheck.valid) {
-    throw codedError7("CONSOLIDATION_GROUP_INVALID", groupCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError8("CONSOLIDATION_GROUP_INVALID", groupCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   for (const meta of payload.memberMetadata) {
     const check = validateMemoryLifecycleMetadata(meta);
     if (!check.valid) {
-      throw codedError7("MEMORY_LIFECYCLE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+      throw codedError8("MEMORY_LIFECYCLE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     }
   }
   if (!Array.isArray(draft.consolidationGroups)) draft.consolidationGroups = [];
   if (draft.consolidationGroups.some((g) => g && g.id === payload.group.id)) {
-    throw codedError7("CONSOLIDATION_GROUP_DUPLICATE", "grup sudah ada: " + payload.group.id);
+    throw codedError8("CONSOLIDATION_GROUP_DUPLICATE", "grup sudah ada: " + payload.group.id);
   }
   draft.consolidationGroups.push(canonicalClone(payload.group));
   if (!Array.isArray(draft.memoryLifecycle)) draft.memoryLifecycle = [];
   for (const meta of payload.memberMetadata) {
     const index = draft.memoryLifecycle.findIndex((m) => m && m.memoryId === meta.memoryId);
     if (index < 0) {
-      throw codedError7("MEMORY_LIFECYCLE_NOT_FOUND", "metadata anggota tidak ditemukan: " + meta.memoryId);
+      throw codedError8("MEMORY_LIFECYCLE_NOT_FOUND", "metadata anggota tidak ditemukan: " + meta.memoryId);
     }
     draft.memoryLifecycle[index] = canonicalClone(meta);
   }
@@ -4452,18 +5005,18 @@ function memoryReinforcedReducer(draft, event) {
   applyMemoryLifecycleUpdatedToDraft(draft, event.payload);
 }
 function memoryArchivedReducer(draft, event) {
-  if (!isPlainObject15(event.payload) || !isPlainObject15(event.payload.metadata) || event.payload.metadata.status !== "archived") {
-    throw codedError7("MEMORY_LIFECYCLE_INVALID", "payload MEMORY_ARCHIVED wajib {metadata} berstatus archived");
+  if (!isPlainObject16(event.payload) || !isPlainObject16(event.payload.metadata) || event.payload.metadata.status !== "archived") {
+    throw codedError8("MEMORY_LIFECYCLE_INVALID", "payload MEMORY_ARCHIVED wajib {metadata} berstatus archived");
   }
   applyMemoryLifecycleUpdatedToDraft(draft, event.payload);
 }
 function memoryConsolidatedReducer(draft, event) {
   applyMemoryConsolidatedToDraft(draft, event.payload);
 }
-function captureMemory(manager14, input2, ruleOrId, options2 = {}) {
+function captureMemory(manager15, input2, ruleOrId, options2 = {}) {
   const fn = "captureMemory";
-  assertManager2(manager14, fn);
-  if (!isPlainObject15(input2)) throw new TypeError(fn + ": input wajib objek {ownerId, observationId, importanceMilli, ...}");
+  assertManager2(manager15, fn);
+  if (!isPlainObject16(input2)) throw new TypeError(fn + ": input wajib objek {ownerId, observationId, importanceMilli, ...}");
   for (const key of Object.keys(input2)) {
     if (!["ownerId", "observationId", "importanceMilli", "inferenceRuleId", "evidenceIds"].includes(key)) {
       throw new TypeError(fn + ": field input tidak dikenal: " + key);
@@ -4475,25 +5028,25 @@ function captureMemory(manager14, input2, ruleOrId, options2 = {}) {
     throw new RangeError(fn + ": importanceMilli wajib integer 0..100000 (input eksplisit; tidak dikarang modul)");
   }
   const rule4 = resolveMemoryCaptureRule(ruleOrId, options2);
-  const state = manager14.getState();
+  const { state } = memoryView(manager15);
   const currentTick = state.currentTime.tick;
   const observation = (Array.isArray(state.observations) ? state.observations : []).find((o) => o && o.id === input2.observationId);
   if (!observation) {
-    throw codedError7("OBSERVATION_NOT_FOUND", "observasi tidak ditemukan: " + input2.observationId);
+    throw codedError8("OBSERVATION_NOT_FOUND", "observasi tidak ditemukan: " + input2.observationId);
   }
   if (rule4.requiredObservationModalities.length > 0 && !rule4.requiredObservationModalities.includes(observation.modality)) {
-    throw codedError7(
+    throw codedError8(
       "CAPTURE_REJECTED",
       "modalitas observasi " + observation.modality + " tidak dalam requiredObservationModalities aturan " + rule4.ruleId
     );
   }
   if (rule4.sourceEventTypes.length > 0) {
     if (!observation.sourceEventId) {
-      throw codedError7("CAPTURE_REJECTED", "aturan mensyaratkan sourceEventTypes tetapi observasi tanpa sourceEventId");
+      throw codedError8("CAPTURE_REJECTED", "aturan mensyaratkan sourceEventTypes tetapi observasi tanpa sourceEventId");
     }
     const sourceEvent = (state.eventLog ?? []).find((e) => e && e.id === observation.sourceEventId);
     if (!sourceEvent || !rule4.sourceEventTypes.includes(sourceEvent.type)) {
-      throw codedError7(
+      throw codedError8(
         "CAPTURE_REJECTED",
         "tipe event sumber " + String(sourceEvent && sourceEvent.type) + " tidak dalam sourceEventTypes aturan " + rule4.ruleId
       );
@@ -4501,10 +5054,10 @@ function captureMemory(manager14, input2, ruleOrId, options2 = {}) {
   }
   const confidenceMilli = observation.reliabilityMilli;
   if (input2.importanceMilli < rule4.minImportanceMilli) {
-    throw codedError7("CAPTURE_REJECTED", "importanceMilli di bawah minImportanceMilli aturan " + rule4.ruleId);
+    throw codedError8("CAPTURE_REJECTED", "importanceMilli di bawah minImportanceMilli aturan " + rule4.ruleId);
   }
   if (confidenceMilli < rule4.minConfidenceMilli) {
-    throw codedError7("CAPTURE_REJECTED", "confidenceMilli (reliability observasi) di bawah minConfidenceMilli aturan " + rule4.ruleId);
+    throw codedError8("CAPTURE_REJECTED", "confidenceMilli (reliability observasi) di bawah minConfidenceMilli aturan " + rule4.ruleId);
   }
   let sourceType;
   let sourceCharacterId;
@@ -4514,7 +5067,7 @@ function captureMemory(manager14, input2, ruleOrId, options2 = {}) {
     }
     const allowed = options2.inferenceRules instanceof Set ? options2.inferenceRules : new Set(options2.inferenceRules ?? []);
     if (!allowed.has(input2.inferenceRuleId)) {
-      throw codedError7("CAPTURE_REJECTED", "aturan inferensi tidak terdaftar: " + input2.inferenceRuleId);
+      throw codedError8("CAPTURE_REJECTED", "aturan inferensi tidak terdaftar: " + input2.inferenceRuleId);
     }
     if (!Array.isArray(input2.evidenceIds) || input2.evidenceIds.length === 0 || !stringArrayValid2(input2.evidenceIds)) {
       throw new TypeError(fn + ": evidenceIds wajib array tidak kosong unik untuk capture inferred");
@@ -4525,7 +5078,7 @@ function captureMemory(manager14, input2, ruleOrId, options2 = {}) {
     ]);
     for (const id of input2.evidenceIds) {
       if (!knownIds.has(id)) {
-        throw codedError7("CAPTURE_REJECTED", "evidenceId tidak dikenal: " + id);
+        throw codedError8("CAPTURE_REJECTED", "evidenceId tidak dikenal: " + id);
       }
     }
     sourceType = "inferred";
@@ -4537,7 +5090,7 @@ function captureMemory(manager14, input2, ruleOrId, options2 = {}) {
   }
   const content = renderObservationContent(observation);
   if (content.length > 2e3) {
-    throw codedError7("CAPTURE_REJECTED", "konten template melebihi maksimum 2000 karakter");
+    throw codedError8("CAPTURE_REJECTED", "konten template melebihi maksimum 2000 karakter");
   }
   const memoryType = options2.memoryType ?? "observation";
   if (!isNonEmptyString11(memoryType)) throw new TypeError(fn + ": memoryType bila tersedia wajib string tidak kosong");
@@ -4560,12 +5113,12 @@ function captureMemory(manager14, input2, ruleOrId, options2 = {}) {
     return owner && owner.ownerId === input2.ownerId;
   }).length;
   if (capturedThisTick >= rule4.maxPerTick) {
-    throw codedError7(
+    throw codedError8(
       "CAPTURE_REJECTED",
       "batas maxPerTick aturan " + rule4.ruleId + " tercapai pada tick " + currentTick
     );
   }
-  const stored = storeMemory(manager14, {
+  const stored = storeMemory(manager15, {
     ownerId: input2.ownerId,
     ...observation.sourceEventId ? { eventId: observation.sourceEventId } : {},
     content,
@@ -4591,8 +5144,12 @@ function captureMemory(manager14, input2, ruleOrId, options2 = {}) {
     archivedTick: null,
     policyVersion: rule4.policyVersion
   };
-  const captured = manager14.dispatchNew(
-    {
+  const { revision } = memoryView(manager15, ["memory.lifecycle"]);
+  const captured = dispatchSystemCommand(manager15, {
+    systemId: "memory-engine",
+    reads: ["memory.longTerm", "memory.lifecycle", "knowledge.observations", "knowledge.beliefs", "world.events", "world.time"],
+    expectedRevision: revision,
+    event: {
       type: "MEMORY_CAPTURED",
       targetIds: [input2.ownerId],
       causeType: "SYSTEM",
@@ -4600,10 +5157,10 @@ function captureMemory(manager14, input2, ruleOrId, options2 = {}) {
       payload: { metadata, ruleId: rule4.ruleId, observationId: observation.id },
       effects: [{ system: "memory-engine", description: "Lifecycle capture " + stored.memory.id + " (" + rule4.retentionClass + ")" }]
     },
-    (draft) => {
+    mutator: (draft) => {
       applyMemoryCapturedToDraft(draft, { metadata });
     }
-  );
+  });
   if (!captured.ok) return { ok: false, duplicate: false, result: captured, memory: stored.memory, events: [stored.event] };
   return {
     ok: true,
@@ -4613,30 +5170,30 @@ function captureMemory(manager14, input2, ruleOrId, options2 = {}) {
     events: [stored.event, captured.event]
   };
 }
-function requireMetadata(manager14, memoryId, fn) {
-  const state = manager14.getState();
+function requireMetadata(manager15, memoryId, fn, domains = ["memory.lifecycle", "knowledge.observations", "world.events", "world.time"]) {
+  const { state, revision } = memoryView(manager15, domains);
   const meta = findMemoryLifecycle(state, memoryId);
   if (!meta) {
-    throw codedError7("MEMORY_LIFECYCLE_NOT_FOUND", "metadata lifecycle tidak ditemukan: " + memoryId);
+    throw codedError8("MEMORY_LIFECYCLE_NOT_FOUND", "metadata lifecycle tidak ditemukan: " + memoryId);
   }
-  return { state, meta };
+  return { state, meta, revision };
 }
-function reinforceMemory(manager14, memoryId, evidenceRef) {
+function reinforceMemory(manager15, memoryId, evidenceRef) {
   const fn = "reinforceMemory";
-  assertManager2(manager14, fn);
+  assertManager2(manager15, fn);
   if (!isNonEmptyString11(memoryId)) throw new TypeError(fn + ": memoryId wajib string tidak kosong");
-  if (!isPlainObject15(evidenceRef) || evidenceRef.observationId === void 0 && evidenceRef.eventId === void 0 || evidenceRef.observationId !== void 0 && evidenceRef.eventId !== void 0) {
+  if (!isPlainObject16(evidenceRef) || evidenceRef.observationId === void 0 && evidenceRef.eventId === void 0 || evidenceRef.observationId !== void 0 && evidenceRef.eventId !== void 0) {
     throw new TypeError(fn + ": evidenceRef wajib tepat satu {observationId} atau {eventId}");
   }
-  const { state, meta } = requireMetadata(manager14, memoryId, fn);
+  const { state, meta, revision } = requireMetadata(manager15, memoryId, fn);
   if (evidenceRef.observationId !== void 0 && !(Array.isArray(state.observations) ? state.observations : []).some((o) => o && o.id === evidenceRef.observationId)) {
-    throw codedError7("OBSERVATION_NOT_FOUND", "observasi bukti tidak ditemukan: " + evidenceRef.observationId);
+    throw codedError8("OBSERVATION_NOT_FOUND", "observasi bukti tidak ditemukan: " + evidenceRef.observationId);
   }
   if (evidenceRef.eventId !== void 0 && !(Array.isArray(state.eventLog) ? state.eventLog : []).some((e) => e && e.id === evidenceRef.eventId)) {
-    throw codedError7("MEMORY_SOURCE_EVENT_NOT_FOUND", "event bukti tidak ditemukan: " + evidenceRef.eventId);
+    throw codedError8("MEMORY_SOURCE_EVENT_NOT_FOUND", "event bukti tidak ditemukan: " + evidenceRef.eventId);
   }
   if (meta.status === "forgotten") {
-    throw codedError7("MEMORY_LIFECYCLE_INVALID", "reinforce pada metadata forgotten ditolak (terminal): " + memoryId);
+    throw codedError8("MEMORY_LIFECYCLE_INVALID", "reinforce pada metadata forgotten ditolak (terminal): " + memoryId);
   }
   const nowTick2 = state.currentTime.tick;
   const after = {
@@ -4646,29 +5203,32 @@ function reinforceMemory(manager14, memoryId, evidenceRef) {
     status: meta.status === "archived" ? "active" : meta.status,
     archivedTick: meta.status === "archived" ? null : meta.archivedTick
   };
-  const result = manager14.dispatchNew(
-    {
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "memory-engine",
+    reads: ["memory.lifecycle", "knowledge.observations", "world.events", "world.time"],
+    expectedRevision: revision,
+    event: {
       type: "MEMORY_REINFORCED",
       targetIds: [meta.memoryId],
       causeType: "SYSTEM",
       payload: { metadata: after, evidenceRef: canonicalClone(evidenceRef) },
       effects: [{ system: "memory-engine", description: "Memory " + memoryId + " diperkuat (ke-" + after.reinforcementCount + ")" }]
     },
-    (draft) => {
+    mutator: (draft) => {
       applyMemoryLifecycleUpdatedToDraft(draft, { metadata: after });
     }
-  );
+  });
   if (!result.ok) return { ok: false, changed: false, result };
   return { ok: true, changed: true, metadata: after, events: [result.event] };
 }
-function archiveMemory(manager14, memoryId, reason = null) {
+function archiveMemory(manager15, memoryId, reason = null) {
   const fn = "archiveMemory";
-  assertManager2(manager14, fn);
+  assertManager2(manager15, fn);
   if (!isNonEmptyString11(memoryId)) throw new TypeError(fn + ": memoryId wajib string tidak kosong");
   if (reason !== null && typeof reason !== "string") throw new TypeError(fn + ": reason bila tersedia wajib string");
-  const { state, meta } = requireMetadata(manager14, memoryId, fn);
+  const { state, meta, revision } = requireMetadata(manager15, memoryId, fn, ["memory.lifecycle", "world.time"]);
   if (meta.status === "forgotten") {
-    throw codedError7("MEMORY_LIFECYCLE_INVALID", "archive pada metadata forgotten ditolak (terminal): " + memoryId);
+    throw codedError8("MEMORY_LIFECYCLE_INVALID", "archive pada metadata forgotten ditolak (terminal): " + memoryId);
   }
   if (meta.status === "archived") {
     return { ok: true, changed: false, metadata: canonicalClone(meta), events: [] };
@@ -4678,54 +5238,57 @@ function archiveMemory(manager14, memoryId, reason = null) {
     status: "archived",
     archivedTick: state.currentTime.tick
   };
-  const result = manager14.dispatchNew(
-    {
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "memory-engine",
+    reads: ["memory.lifecycle", "world.time"],
+    expectedRevision: revision,
+    event: {
       type: "MEMORY_ARCHIVED",
       targetIds: [memoryId],
       causeType: "SYSTEM",
       payload: { metadata: after, reason },
       effects: [{ system: "memory-engine", description: "Memory " + memoryId + " diarsipkan (soft; record utuh)" }]
     },
-    (draft) => {
+    mutator: (draft) => {
       applyMemoryLifecycleUpdatedToDraft(draft, { metadata: after });
     }
-  );
+  });
   if (!result.ok) return { ok: false, changed: false, result };
   return { ok: true, changed: true, metadata: after, events: [result.event] };
 }
-function createConsolidationGroup(manager14, ownerId, memoryIds, options2 = {}) {
+function createConsolidationGroup(manager15, ownerId, memoryIds, options2 = {}) {
   const fn = "createConsolidationGroup";
-  assertManager2(manager14, fn);
+  assertManager2(manager15, fn);
   if (!isNonEmptyString11(ownerId)) throw new TypeError(fn + ": ownerId wajib string tidak kosong");
   if (!Array.isArray(memoryIds) || memoryIds.length === 0 || !stringArrayValid2(memoryIds)) {
     throw new TypeError(fn + ": memoryIds wajib array ID tidak kosong unik");
   }
-  const state = manager14.getState();
+  const { state } = memoryView(manager15, ["memory.longTerm", "memory.lifecycle", "world.time"]);
   const nowTick2 = options2.tick ?? state.currentTime.tick;
   if (!Number.isSafeInteger(nowTick2) || nowTick2 < 0) {
     throw new RangeError(fn + ": tick wajib integer >= 0");
   }
   const members = memoryIds.map((id) => {
     const record = (Array.isArray(state.memories) ? state.memories : []).find((m) => m && m.id === id);
-    if (!record) throw codedError7("MEMORY_NOT_FOUND", "record anggota tidak ditemukan: " + id);
+    if (!record) throw codedError8("MEMORY_NOT_FOUND", "record anggota tidak ditemukan: " + id);
     if (record.ownerId !== ownerId) {
-      throw codedError7(
+      throw codedError8(
         "CONSOLIDATION_OWNER_MISMATCH",
         "record " + id + " milik " + record.ownerId + ", bukan " + ownerId + "; seluruh grup ditolak"
       );
     }
     const meta = findMemoryLifecycle(state, id);
     if (!meta) {
-      throw codedError7("MEMORY_LIFECYCLE_NOT_FOUND", "metadata anggota tidak ditemukan: " + id);
+      throw codedError8("MEMORY_LIFECYCLE_NOT_FOUND", "metadata anggota tidak ditemukan: " + id);
     }
     if (meta.status === "forgotten") {
-      throw codedError7("MEMORY_LIFECYCLE_INVALID", "anggota forgotten tidak dapat dikonsolidasi: " + id);
+      throw codedError8("MEMORY_LIFECYCLE_INVALID", "anggota forgotten tidak dapat dikonsolidasi: " + id);
     }
     return { record, meta };
   });
   const classes = new Set(members.map((m) => m.meta.retentionClass));
   if (classes.size !== 1) {
-    throw codedError7(
+    throw codedError8(
       "CONSOLIDATION_CLASS_MISMATCH",
       "retentionClass anggota tidak kompatibel: " + [...classes].join(",")
     );
@@ -4748,28 +5311,28 @@ function createConsolidationGroup(manager14, ownerId, memoryIds, options2 = {}) 
   };
   const check = validateConsolidationGroup(group);
   if (!check.valid) {
-    throw codedError7("CONSOLIDATION_GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError8("CONSOLIDATION_GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   return group;
 }
-function commitConsolidation(manager14, group, summaryInput, options2 = {}) {
+function commitConsolidation(manager15, group, summaryInput, options2 = {}) {
   const fn = "commitConsolidation";
-  assertManager2(manager14, fn);
+  assertManager2(manager15, fn);
   const groupCheck = validateConsolidationGroup(group);
   if (!groupCheck.valid) {
-    throw codedError7("CONSOLIDATION_GROUP_INVALID", groupCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError8("CONSOLIDATION_GROUP_INVALID", groupCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (group.status !== "open") {
-    throw codedError7("CONSOLIDATION_GROUP_INVALID", "hanya grup open yang dapat di-commit: " + group.id);
+    throw codedError8("CONSOLIDATION_GROUP_INVALID", "hanya grup open yang dapat di-commit: " + group.id);
   }
-  if (!isPlainObject15(summaryInput) || !isNonEmptyString11(summaryInput.content)) {
+  if (!isPlainObject16(summaryInput) || !isNonEmptyString11(summaryInput.content)) {
     throw new TypeError(fn + ": summaryInput wajib {content string, ...}");
   }
-  const revalidated = createConsolidationGroup(manager14, group.ownerId, group.memberMemoryIds, { tick: group.createdTick });
+  const revalidated = createConsolidationGroup(manager15, group.ownerId, group.memberMemoryIds, { tick: group.createdTick });
   if (revalidated.id !== group.id) {
-    throw codedError7("CONSOLIDATION_GROUP_INVALID", "isi grup tidak cocok lagi dengan state terkini");
+    throw codedError8("CONSOLIDATION_GROUP_INVALID", "isi grup tidak cocok lagi dengan state terkini");
   }
-  const state = manager14.getState();
+  const { state } = memoryView(manager15, ["memory.longTerm", "memory.lifecycle", "world.time"]);
   const nowTick2 = state.currentTime.tick;
   const memberRecords = group.memberMemoryIds.map((id) => (state.memories ?? []).find((m) => m && m.id === id));
   const minConfidence = Math.min(...memberRecords.map((r) => r.confidence));
@@ -4781,7 +5344,7 @@ function commitConsolidation(manager14, group, summaryInput, options2 = {}) {
       throw new RangeError(fn + ": " + field + " wajib integer 0..100000");
     }
   }
-  const stored = storeMemory(manager14, {
+  const stored = storeMemory(manager15, {
     ownerId: group.ownerId,
     content: summaryInput.content,
     memoryType: options2.memoryType ?? "consolidation-summary",
@@ -4806,7 +5369,7 @@ function commitConsolidation(manager14, group, summaryInput, options2 = {}) {
     policyVersion: group.policyVersion
   };
   const memberMetadata = group.memberMemoryIds.map((id) => {
-    const meta = findMemoryLifecycle(manager14.getState(), id);
+    const meta = findMemoryLifecycle(memoryView(manager15, ["memory.lifecycle"]).state, id);
     return {
       ...canonicalClone(meta),
       status: "consolidated",
@@ -4814,23 +5377,32 @@ function commitConsolidation(manager14, group, summaryInput, options2 = {}) {
       lastReinforcedTick: Math.max(meta.lastReinforcedTick, nowTick2)
     };
   });
-  const capturedSummary = manager14.dispatchNew(
-    {
+  const capReads = ["memory.longTerm", "memory.lifecycle", "world.time"];
+  const { revision: capRevision } = memoryView(manager15, ["memory.lifecycle"]);
+  const capturedSummary = dispatchSystemCommand(manager15, {
+    systemId: "memory-engine",
+    reads: capReads,
+    expectedRevision: capRevision,
+    event: {
       type: "MEMORY_CAPTURED",
       targetIds: [group.ownerId],
       causeType: "SYSTEM",
       payload: { metadata: summaryMeta, ruleId: "consolidation-summary", observationId: null },
       effects: [{ system: "memory-engine", description: "Lifecycle ringkasan konsolidasi " + stored.memory.id }]
     },
-    (draft) => {
+    mutator: (draft) => {
       applyMemoryCapturedToDraft(draft, { metadata: summaryMeta });
     }
-  );
+  });
   if (!capturedSummary.ok) {
     return { ok: false, committed: false, result: capturedSummary, memory: stored.memory, events: [stored.event] };
   }
-  const consolidated = manager14.dispatchNew(
-    {
+  const { revision: consRevision } = memoryView(manager15, ["memory.lifecycle"]);
+  const consolidated = dispatchSystemCommand(manager15, {
+    systemId: "memory-engine",
+    reads: capReads,
+    expectedRevision: consRevision,
+    event: {
       type: "MEMORY_CONSOLIDATED",
       targetIds: [group.ownerId],
       causeType: "SYSTEM",
@@ -4838,10 +5410,10 @@ function commitConsolidation(manager14, group, summaryInput, options2 = {}) {
       payload: { group: committedGroup, memberMetadata, summaryMemoryId: stored.memory.id },
       effects: [{ system: "memory-engine", description: "Konsolidasi " + group.id + " \u2192 " + stored.memory.id + " (" + group.memberMemoryIds.length + " anggota)" }]
     },
-    (draft) => {
+    mutator: (draft) => {
       applyMemoryConsolidatedToDraft(draft, { group: committedGroup, memberMetadata, summaryMemoryId: stored.memory.id });
     }
-  );
+  });
   if (!consolidated.ok) {
     return { ok: false, committed: false, result: consolidated, memory: stored.memory, events: [stored.event, capturedSummary.event] };
   }
@@ -4891,13 +5463,13 @@ var GOAL_RULE_FIELDS = Object.freeze([
 var GOAL_UPDATE_MODES = Object.freeze(["refresh-urgency", "max-priority", "ignore"]);
 var GOAL_TARGET_SELECTOR_KINDS = Object.freeze(["fixed", "context"]);
 var GOAL_DEADLINE_KINDS = Object.freeze(["none", "afterTicks"]);
-function isPlainObject16(v) {
+function isPlainObject17(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString12(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError8(code, message) {
+function codedError9(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -4908,14 +5480,31 @@ function err7(errors, path, expected, actual) {
 function stringArrayValid3(v) {
   return Array.isArray(v) && v.every(isNonEmptyString12) && new Set(v).size === v.length;
 }
-function assertManager3(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager3(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
+function cognitionView(manager15, domains = ["cognition.goals", "character.needs", "psychology.motivation", "knowledge.beliefs", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "cognition-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("cognition.goals")) state.goals = view.read("cognition.goals");
+  if (domains.includes("cognition.plans")) Object.assign(state, view.read("cognition.plans"));
+  if (domains.includes("cognition.decisions")) state.decisionRecords = view.read("cognition.decisions");
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("character.needs")) {
+    const needs = view.read("character.needs");
+    state.lifeStates = needs.lifeStates;
+    state.lifeStatesV2 = needs.lifeStatesV2;
+  }
+  if (domains.includes("psychology.motivation")) state.motivations = view.read("psychology.motivation");
+  if (domains.includes("knowledge.beliefs")) Object.assign(state, view.read("knowledge.beliefs"));
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
+}
 function validateGoal(goal, path = "goal") {
   const errors = [];
-  if (!isPlainObject16(goal)) {
+  if (!isPlainObject17(goal)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: goal === null ? "null" : typeof goal }] };
   }
   for (const key of Object.keys(goal)) {
@@ -4967,7 +5556,7 @@ function createGoalId(ownerId, ruleId, targetRef, triggerTick) {
 }
 function validateGoalRule(rule4, path = "goalRule") {
   const errors = [];
-  if (!isPlainObject16(rule4)) {
+  if (!isPlainObject17(rule4)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: rule4 === null ? "null" : typeof rule4 }] };
   }
   for (const key of Object.keys(rule4)) {
@@ -4983,7 +5572,7 @@ function validateGoalRule(rule4, path = "goalRule") {
     const seen = /* @__PURE__ */ new Set();
     rule4.requiredNeedBands.forEach((band, i) => {
       const bp = path + ".requiredNeedBands[" + i + "]";
-      if (!isPlainObject16(band)) {
+      if (!isPlainObject17(band)) {
         err7(errors, bp, "plain object", typeof band);
         return;
       }
@@ -5003,7 +5592,7 @@ function validateGoalRule(rule4, path = "goalRule") {
   }
   if (!isNonEmptyString12(rule4.goalType)) err7(errors, path + ".goalType", "string tidak kosong", rule4.goalType);
   const selector = rule4.targetSelector;
-  if (!isPlainObject16(selector) || !GOAL_TARGET_SELECTOR_KINDS.includes(selector.kind)) {
+  if (!isPlainObject17(selector) || !GOAL_TARGET_SELECTOR_KINDS.includes(selector.kind)) {
     err7(errors, path + ".targetSelector.kind", GOAL_TARGET_SELECTOR_KINDS.join("|"), selector && selector.kind);
   } else {
     for (const key of Object.keys(selector)) {
@@ -5022,7 +5611,7 @@ function validateGoalRule(rule4, path = "goalRule") {
     }
   }
   const deadline = rule4.deadlineFormula;
-  if (!isPlainObject16(deadline) || !GOAL_DEADLINE_KINDS.includes(deadline.kind)) {
+  if (!isPlainObject17(deadline) || !GOAL_DEADLINE_KINDS.includes(deadline.kind)) {
     err7(errors, path + ".deadlineFormula.kind", GOAL_DEADLINE_KINDS.join("|"), deadline && deadline.kind);
   } else {
     for (const key of Object.keys(deadline)) {
@@ -5053,10 +5642,10 @@ function createGoalRuleRegistry(rules) {
   for (const rule4 of rules) {
     const check = validateGoalRule(rule4);
     if (!check.valid) {
-      throw codedError8("GOAL_RULE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+      throw codedError9("GOAL_RULE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     }
     if (byId.has(rule4.ruleId)) {
-      throw codedError8("GOAL_RULE_DUPLICATE", "ruleId duplikat: " + rule4.ruleId);
+      throw codedError9("GOAL_RULE_DUPLICATE", "ruleId duplikat: " + rule4.ruleId);
     }
     byId.set(rule4.ruleId, Object.freeze({
       ...rule4,
@@ -5107,15 +5696,15 @@ function conditionsMet(readView4, ownerId, rule4) {
 }
 function generateGoalCandidates(ownerId, readView4, options2 = {}) {
   if (!isNonEmptyString12(ownerId)) throw new TypeError("generateGoalCandidates: ownerId wajib string tidak kosong");
-  if (!isPlainObject16(readView4)) throw new TypeError("generateGoalCandidates: readView wajib objek state");
-  const registry2 = resolveGoalRules(options2.rules ?? null);
-  const triggerTick = options2.tick ?? (isPlainObject16(readView4.currentTime) ? readView4.currentTime.tick : void 0);
+  if (!isPlainObject17(readView4)) throw new TypeError("generateGoalCandidates: readView wajib objek state");
+  const registry3 = resolveGoalRules(options2.rules ?? null);
+  const triggerTick = options2.tick ?? (isPlainObject17(readView4.currentTime) ? readView4.currentTime.tick : void 0);
   if (!Number.isSafeInteger(triggerTick) || triggerTick < 0) {
     throw new TypeError("generateGoalCandidates: tick wajib integer >= 0 (options.tick/readView.currentTime.tick)");
   }
   const goals = Array.isArray(readView4.goals) ? readView4.goals : [];
   const candidates = [];
-  for (const rule4 of registry2.list()) {
+  for (const rule4 of registry3.list()) {
     if (!conditionsMet(readView4, ownerId, rule4)) continue;
     let targetRef;
     if (rule4.targetSelector.kind === "fixed") {
@@ -5175,36 +5764,36 @@ function findGoal(state, goalId) {
   return (Array.isArray(state.goals) ? state.goals : []).find((g) => g && g.id === goalId) ?? null;
 }
 function applyGoalCreatedToDraft(draft, payload) {
-  if (!isPlainObject16(payload) || !isPlainObject16(payload.goal)) {
-    throw codedError8("GOAL_INVALID", "payload GOAL_CREATED wajib {goal}");
+  if (!isPlainObject17(payload) || !isPlainObject17(payload.goal)) {
+    throw codedError9("GOAL_INVALID", "payload GOAL_CREATED wajib {goal}");
   }
   const check = validateGoal(payload.goal);
   if (!check.valid) {
-    throw codedError8("GOAL_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError9("GOAL_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.goals)) draft.goals = [];
   if (draft.goals.some((g) => g && g.id === payload.goal.id)) {
-    throw codedError8("GOAL_DUPLICATE", "goal sudah ada: " + payload.goal.id);
+    throw codedError9("GOAL_DUPLICATE", "goal sudah ada: " + payload.goal.id);
   }
   draft.goals.push(canonicalClone(payload.goal));
   return canonicalClone(payload.goal);
 }
 function applyGoalUpdatedToDraft(draft, payload) {
-  if (!isPlainObject16(payload) || !isPlainObject16(payload.goal)) {
-    throw codedError8("GOAL_INVALID", "payload wajib {goal} after-state penuh");
+  if (!isPlainObject17(payload) || !isPlainObject17(payload.goal)) {
+    throw codedError9("GOAL_INVALID", "payload wajib {goal} after-state penuh");
   }
   const check = validateGoal(payload.goal);
   if (!check.valid) {
-    throw codedError8("GOAL_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError9("GOAL_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.goals)) draft.goals = [];
   const index = draft.goals.findIndex((g) => g && g.id === payload.goal.id);
-  if (index < 0) throw codedError8("GOAL_NOT_FOUND", "goal tidak ditemukan: " + payload.goal.id);
+  if (index < 0) throw codedError9("GOAL_NOT_FOUND", "goal tidak ditemukan: " + payload.goal.id);
   draft.goals[index] = canonicalClone(payload.goal);
   return canonicalClone(payload.goal);
 }
 function applyGoalCandidatesToDraft(draft, candidates) {
-  if (!isPlainObject16(draft)) throw new TypeError("applyGoalCandidatesToDraft: draft wajib objek state");
+  if (!isPlainObject17(draft)) throw new TypeError("applyGoalCandidatesToDraft: draft wajib objek state");
   if (!Array.isArray(candidates)) throw new TypeError("applyGoalCandidatesToDraft: candidates wajib array");
   const applied = [];
   for (const candidate2 of candidates) {
@@ -5213,7 +5802,7 @@ function applyGoalCandidatesToDraft(draft, candidates) {
       applied.push({ goalId: candidate2.goal.id, decision: "create" });
     } else if (candidate2.decision === "update") {
       const existing = (draft.goals ?? []).find((g) => g && g.id === candidate2.goalId);
-      if (!existing) throw codedError8("GOAL_NOT_FOUND", "goal untuk update tidak ditemukan: " + candidate2.goalId);
+      if (!existing) throw codedError9("GOAL_NOT_FOUND", "goal untuk update tidak ditemukan: " + candidate2.goalId);
       applyGoalUpdatedToDraft(draft, {
         goal: {
           ...canonicalClone(existing),
@@ -5225,7 +5814,7 @@ function applyGoalCandidatesToDraft(draft, candidates) {
       });
       applied.push({ goalId: candidate2.goalId, decision: "update" });
     } else {
-      throw codedError8("GOAL_INVALID", "decision kandidat tidak dikenal: " + String(candidate2.decision));
+      throw codedError9("GOAL_INVALID", "decision kandidat tidak dikenal: " + String(candidate2.decision));
     }
   }
   return applied;
@@ -5238,8 +5827,8 @@ function goalUpdatedReducer(draft, event) {
 }
 function terminalReducer(expectedStatus) {
   return (draft, event) => {
-    if (!isPlainObject16(event.payload) || !isPlainObject16(event.payload.goal) || event.payload.goal.status !== expectedStatus) {
-      throw codedError8("GOAL_INVALID", "payload wajib {goal} berstatus " + expectedStatus);
+    if (!isPlainObject17(event.payload) || !isPlainObject17(event.payload.goal) || event.payload.goal.status !== expectedStatus) {
+      throw codedError9("GOAL_INVALID", "payload wajib {goal} berstatus " + expectedStatus);
     }
     applyGoalUpdatedToDraft(draft, event.payload);
   };
@@ -5247,24 +5836,31 @@ function terminalReducer(expectedStatus) {
 var goalCompletedReducer = terminalReducer("completed");
 var goalFailedReducer = terminalReducer("failed");
 var goalCancelledReducer = terminalReducer("cancelled");
-function upsertGoals(manager14, ownerId, options2 = {}) {
+function upsertGoals(manager15, ownerId, options2 = {}) {
   const fn = "upsertGoals";
-  assertManager3(manager14, fn);
-  const state = manager14.getState();
+  assertManager3(manager15, fn);
+  const { state } = cognitionView(manager15);
   const candidates = generateGoalCandidates(ownerId, state, options2);
   if (candidates.length === 0) return { ok: true, candidates, events: [] };
   const events = [];
   for (const candidate2 of candidates) {
     let result;
+    const { revision } = cognitionView(manager15, ["cognition.goals"]);
     if (candidate2.decision === "create") {
-      result = manager14.dispatchNew({
-        type: "GOAL_CREATED",
-        targetIds: [ownerId],
-        causeType: "SYSTEM",
-        payload: { goal: candidate2.goal, ruleId: candidate2.ruleId },
-        effects: [{ system: "character-engine", description: "Goal " + candidate2.goal.goalType + " dibuat untuk " + ownerId }]
-      }, (draft) => {
-        applyGoalCreatedToDraft(draft, { goal: candidate2.goal });
+      result = dispatchSystemCommand(manager15, {
+        systemId: "cognition-engine",
+        reads: ["cognition.goals", "character.needs", "psychology.motivation", "knowledge.beliefs", "world.time"],
+        expectedRevision: revision,
+        event: {
+          type: "GOAL_CREATED",
+          targetIds: [ownerId],
+          causeType: "SYSTEM",
+          payload: { goal: candidate2.goal, ruleId: candidate2.ruleId },
+          effects: [{ system: "character-engine", description: "Goal " + candidate2.goal.goalType + " dibuat untuk " + ownerId }]
+        },
+        mutator: (draft) => {
+          applyGoalCreatedToDraft(draft, { goal: candidate2.goal });
+        }
       });
     } else {
       const existing = findGoal(state, candidate2.goalId);
@@ -5275,14 +5871,20 @@ function upsertGoals(manager14, ownerId, options2 = {}) {
         deadlineTick: candidate2.deadlineTick,
         sourceRefs: candidate2.sourceRefs
       };
-      result = manager14.dispatchNew({
-        type: "GOAL_UPDATED",
-        targetIds: [ownerId],
-        causeType: "SYSTEM",
-        payload: { goal: after, ruleId: candidate2.ruleId },
-        effects: [{ system: "character-engine", description: "Goal " + candidate2.goalId + " diperbarui aturan " + candidate2.ruleId }]
-      }, (draft) => {
-        applyGoalUpdatedToDraft(draft, { goal: after });
+      result = dispatchSystemCommand(manager15, {
+        systemId: "cognition-engine",
+        reads: ["cognition.goals", "character.needs", "psychology.motivation", "knowledge.beliefs", "world.time"],
+        expectedRevision: revision,
+        event: {
+          type: "GOAL_UPDATED",
+          targetIds: [ownerId],
+          causeType: "SYSTEM",
+          payload: { goal: after, ruleId: candidate2.ruleId },
+          effects: [{ system: "character-engine", description: "Goal " + candidate2.goalId + " diperbarui aturan " + candidate2.ruleId }]
+        },
+        mutator: (draft) => {
+          applyGoalUpdatedToDraft(draft, { goal: after });
+        }
       });
     }
     if (!result.ok) return { ok: false, candidates, failedDecision: candidate2.decision, result, events };
@@ -5290,58 +5892,64 @@ function upsertGoals(manager14, ownerId, options2 = {}) {
   }
   return { ok: true, candidates, events };
 }
-function transitionGoal(manager14, goalId, statusAfter, eventType, description, extraPayload = {}) {
-  const state = manager14.getState();
+function transitionGoal(manager15, goalId, statusAfter, eventType, description, extraPayload = {}) {
+  const { state, revision } = cognitionView(manager15, ["cognition.goals"]);
   const goal = findGoal(state, goalId);
-  if (!goal) throw codedError8("GOAL_NOT_FOUND", "goal tidak ditemukan: " + goalId);
+  if (!goal) throw codedError9("GOAL_NOT_FOUND", "goal tidak ditemukan: " + goalId);
   const after = { ...canonicalClone(goal), status: statusAfter };
-  const result = manager14.dispatchNew({
-    type: eventType,
-    targetIds: [goal.ownerId],
-    causeType: "SYSTEM",
-    payload: { goal: after, ...extraPayload },
-    effects: [{ system: "character-engine", description }]
-  }, (draft) => {
-    applyGoalUpdatedToDraft(draft, { goal: after });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "cognition-engine",
+    reads: ["cognition.goals"],
+    expectedRevision: revision,
+    event: {
+      type: eventType,
+      targetIds: [goal.ownerId],
+      causeType: "SYSTEM",
+      payload: { goal: after, ...extraPayload },
+      effects: [{ system: "character-engine", description }]
+    },
+    mutator: (draft) => {
+      applyGoalUpdatedToDraft(draft, { goal: after });
+    }
   });
   if (!result.ok) return { ok: false, changed: false, result };
   return { ok: true, changed: true, goal: after, events: [result.event] };
 }
-function completeGoal(manager14, goalId, proof, options2 = {}) {
+function completeGoal(manager15, goalId, proof, options2 = {}) {
   const fn = "completeGoal";
-  assertManager3(manager14, fn);
+  assertManager3(manager15, fn);
   if (!isNonEmptyString12(goalId)) throw new TypeError(fn + ": goalId wajib string tidak kosong");
-  if (!isPlainObject16(proof) || !isNonEmptyString12(proof.objectiveType) || !Array.isArray(proof.evidenceEventIds) || proof.evidenceEventIds.some((id) => !isNonEmptyString12(id))) {
+  if (!isPlainObject17(proof) || !isNonEmptyString12(proof.objectiveType) || !Array.isArray(proof.evidenceEventIds) || proof.evidenceEventIds.some((id) => !isNonEmptyString12(id))) {
     throw new TypeError(fn + ": proof wajib {objectiveType string, evidenceEventIds string[]}");
   }
-  const state = manager14.getState();
+  const { state } = cognitionView(manager15, ["cognition.goals"]);
   const goal = findGoal(state, goalId);
-  if (!goal) throw codedError8("GOAL_NOT_FOUND", "goal tidak ditemukan: " + goalId);
+  if (!goal) throw codedError9("GOAL_NOT_FOUND", "goal tidak ditemukan: " + goalId);
   if (GOAL_TERMINAL_STATUSES.includes(goal.status)) {
-    throw codedError8("GOAL_INVALID", "goal terminal tidak dapat diselesaikan: " + goalId + " (" + goal.status + ")");
+    throw codedError9("GOAL_INVALID", "goal terminal tidak dapat diselesaikan: " + goalId + " (" + goal.status + ")");
   }
   const registered = options2.objectivePredicates?.[goal.goalType];
   if (!registered || registered.objectiveType !== proof.objectiveType || typeof registered.test !== "function") {
-    throw codedError8(
+    throw codedError9(
       "GOAL_OBJECTIVE_UNPROVEN",
       "objectiveType bukti tidak cocok dengan predikat terdaftar goalType " + goal.goalType
     );
   }
   if (registered.test(canonicalClone(state), canonicalClone(goal)) !== true) {
-    throw codedError8("GOAL_OBJECTIVE_UNPROVEN", "predikat objektif goalType " + goal.goalType + " belum terpenuhi");
+    throw codedError9("GOAL_OBJECTIVE_UNPROVEN", "predikat objektif goalType " + goal.goalType + " belum terpenuhi");
   }
   const children = (Array.isArray(state.goals) ? state.goals : []).filter((g) => g && g.parentGoalId === goalId && g.status !== "cancelled");
   if (children.length > 0) {
     if (options2.parentPolicy === "any-child-completed") {
       if (!children.some((c) => c.status === "completed")) {
-        throw codedError8("GOAL_OBJECTIVE_UNPROVEN", "parentPolicy any-child-completed: belum ada anak completed");
+        throw codedError9("GOAL_OBJECTIVE_UNPROVEN", "parentPolicy any-child-completed: belum ada anak completed");
       }
     } else if (!children.every((c) => c.status === "completed")) {
-      throw codedError8("GOAL_OBJECTIVE_UNPROVEN", "seluruh anak goal harus completed sebelum parent selesai");
+      throw codedError9("GOAL_OBJECTIVE_UNPROVEN", "seluruh anak goal harus completed sebelum parent selesai");
     }
   }
   return transitionGoal(
-    manager14,
+    manager15,
     goalId,
     "completed",
     "GOAL_COMPLETED",
@@ -5349,43 +5957,43 @@ function completeGoal(manager14, goalId, proof, options2 = {}) {
     { proof: canonicalClone(proof) }
   );
 }
-function cancelGoal(manager14, goalId) {
-  const state = manager14.getState();
+function cancelGoal(manager15, goalId) {
+  const { state } = cognitionView(manager15, ["cognition.goals"]);
   const goal = findGoal(state, goalId);
-  if (!goal) throw codedError8("GOAL_NOT_FOUND", "goal tidak ditemukan: " + goalId);
+  if (!goal) throw codedError9("GOAL_NOT_FOUND", "goal tidak ditemukan: " + goalId);
   if (GOAL_TERMINAL_STATUSES.includes(goal.status)) {
-    throw codedError8("GOAL_INVALID", "goal terminal tidak dapat dibatalkan: " + goalId);
+    throw codedError9("GOAL_INVALID", "goal terminal tidak dapat dibatalkan: " + goalId);
   }
-  return transitionGoal(manager14, goalId, "cancelled", "GOAL_CANCELLED", "Goal " + goalId + " dibatalkan");
+  return transitionGoal(manager15, goalId, "cancelled", "GOAL_CANCELLED", "Goal " + goalId + " dibatalkan");
 }
-function setGoalSuspended(manager14, goalId, suspended) {
-  const state = manager14.getState();
+function setGoalSuspended(manager15, goalId, suspended) {
+  const { state } = cognitionView(manager15, ["cognition.goals"]);
   const goal = findGoal(state, goalId);
-  if (!goal) throw codedError8("GOAL_NOT_FOUND", "goal tidak ditemukan: " + goalId);
+  if (!goal) throw codedError9("GOAL_NOT_FOUND", "goal tidak ditemukan: " + goalId);
   const target = suspended ? "suspended" : "active";
   if (GOAL_TERMINAL_STATUSES.includes(goal.status)) {
-    throw codedError8("GOAL_INVALID", "goal terminal tidak dapat diubah statusnya: " + goalId);
+    throw codedError9("GOAL_INVALID", "goal terminal tidak dapat diubah statusnya: " + goalId);
   }
   if (goal.status === target) return { ok: true, changed: false, goal: canonicalClone(goal), events: [] };
   return transitionGoal(
-    manager14,
+    manager15,
     goalId,
     target,
     "GOAL_UPDATED",
     "Goal " + goalId + " \u2192 " + target
   );
 }
-function sweepGoalDeadlines(manager14) {
+function sweepGoalDeadlines(manager15) {
   const fn = "sweepGoalDeadlines";
-  assertManager3(manager14, fn);
-  const state = manager14.getState();
+  assertManager3(manager15, fn);
+  const { state } = cognitionView(manager15, ["cognition.goals", "world.time"]);
   const nowTick2 = state.currentTime.tick;
   const due = (Array.isArray(state.goals) ? state.goals : []).filter((g) => g && (g.status === "active" || g.status === "suspended") && g.deadlineTick !== null && g.deadlineTick <= nowTick2).sort((a, b) => a.id < b.id ? -1 : 1);
   const failedIds = [];
   const events = [];
   for (const goal of due) {
     const result = transitionGoal(
-      manager14,
+      manager15,
       goal.id,
       "failed",
       "GOAL_FAILED",
@@ -5436,13 +6044,13 @@ var DECISION_REJECTION = Object.freeze({
   ABILITY_ABSENT: "ABILITY_ABSENT",
   EVALUATION_INPUT_MISSING: "EVALUATION_INPUT_MISSING"
 });
-function isPlainObject17(v) {
+function isPlainObject18(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString13(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError9(code, message) {
+function codedError10(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -5450,17 +6058,34 @@ function codedError9(code, message) {
 function err8(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager4(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager4(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function cognitionView2(manager15, domains = ["cognition.decisions", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "cognition-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("cognition.goals")) state.goals = view.read("cognition.goals");
+  if (domains.includes("cognition.plans")) Object.assign(state, view.read("cognition.plans"));
+  if (domains.includes("cognition.decisions")) state.decisionRecords = view.read("cognition.decisions");
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("character.needs")) {
+    const needs = view.read("character.needs");
+    state.lifeStates = needs.lifeStates;
+    state.lifeStatesV2 = needs.lifeStatesV2;
+  }
+  if (domains.includes("psychology.motivation")) state.motivations = view.read("psychology.motivation");
+  if (domains.includes("knowledge.beliefs")) Object.assign(state, view.read("knowledge.beliefs"));
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function componentValid(v) {
   return Number.isSafeInteger(v) && v >= 0 && v <= 1e5;
 }
 function validateDecisionRecord(record, path = "decisionRecord") {
   const errors = [];
-  if (!isPlainObject17(record)) {
+  if (!isPlainObject18(record)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: record === null ? "null" : typeof record }] };
   }
   for (const key of Object.keys(record)) {
@@ -5474,7 +6099,7 @@ function validateDecisionRecord(record, path = "decisionRecord") {
   if (!Number.isSafeInteger(record.tick) || record.tick < 0) err8(errors, path + ".tick", "integer >= 0", record.tick);
   if (!isNonEmptyString13(record.candidateId)) err8(errors, path + ".candidateId", "string tidak kosong", record.candidateId);
   if (!componentValid(record.scoreMilli)) err8(errors, path + ".scoreMilli", "integer 0..100000", record.scoreMilli);
-  if (!isPlainObject17(record.breakdown)) {
+  if (!isPlainObject18(record.breakdown)) {
     err8(errors, path + ".breakdown", "plain object", typeof record.breakdown);
   } else {
     for (const [key, value] of Object.entries(record.breakdown)) {
@@ -5503,9 +6128,9 @@ function createDecisionId(ownerId, candidateId, tick) {
   return "dec_" + hashString53(stableStringify([ownerId, candidateId, tick]));
 }
 function readComponents(candidate2) {
-  const components = isPlainObject17(candidate2.components) ? candidate2.components : {};
-  const penalties = isPlainObject17(candidate2.penalties) ? candidate2.penalties : {};
-  const notApplicable = isPlainObject17(penalties.notApplicable) ? penalties.notApplicable : {};
+  const components = isPlainObject18(candidate2.components) ? candidate2.components : {};
+  const penalties = isPlainObject18(candidate2.penalties) ? candidate2.penalties : {};
+  const notApplicable = isPlainObject18(penalties.notApplicable) ? penalties.notApplicable : {};
   const breakdown = {};
   let reasons = [];
   if (Array.isArray(candidate2.hardRejectionReasons)) {
@@ -5552,7 +6177,7 @@ function readComponents(candidate2) {
   return { breakdown, scoreMilli, rejectionReasons: [...new Set(reasons)].sort() };
 }
 function scoreCandidate(candidate2, context = null, policy2 = null) {
-  if (!isPlainObject17(candidate2)) throw new TypeError("scoreCandidate: candidate wajib objek");
+  if (!isPlainObject18(candidate2)) throw new TypeError("scoreCandidate: candidate wajib objek");
   if (!isNonEmptyString13(candidate2.candidateId)) throw new TypeError("scoreCandidate: candidateId wajib string tidak kosong");
   const policyVersion = policy2 && isNonEmptyString13(policy2.policyVersion) ? policy2.policyVersion : DEFAULT_DECISION_POLICY_VERSION;
   const scored = readComponents(candidate2);
@@ -5582,7 +6207,7 @@ function actorActive(readView4, ownerId) {
 }
 function hasAbility(character, abilityId) {
   const caps = character && Array.isArray(character.capabilities) ? character.capabilities : [];
-  return caps.some((c) => c === abilityId || isPlainObject17(c) && (c.capabilityId === abilityId || c.id === abilityId));
+  return caps.some((c) => c === abilityId || isPlainObject18(c) && (c.capabilityId === abilityId || c.id === abilityId));
 }
 function goalAppliesToAction(summary, goal) {
   const types = summary.goalTypes;
@@ -5603,14 +6228,14 @@ function evaluateActionCandidates(ownerId, goalIds, readView4, options2 = {}) {
   const fn = "evaluateActionCandidates";
   if (!isNonEmptyString13(ownerId)) throw new TypeError(fn + ": ownerId wajib string tidak kosong");
   if (!Array.isArray(goalIds)) throw new TypeError(fn + ": goalIds wajib array");
-  if (!isPlainObject17(readView4)) throw new TypeError(fn + ": readView wajib objek state");
+  if (!isPlainObject18(readView4)) throw new TypeError(fn + ": readView wajib objek state");
   if (!Array.isArray(options2.actions)) throw new TypeError(fn + ": options.actions wajib array ringkasan aksi");
-  const tick = options2.tick ?? (isPlainObject17(readView4.currentTime) ? readView4.currentTime.tick : void 0);
+  const tick = options2.tick ?? (isPlainObject18(readView4.currentTime) ? readView4.currentTime.tick : void 0);
   if (!Number.isSafeInteger(tick) || tick < 0) throw new TypeError(fn + ": tick wajib integer >= 0");
   const policyVersion = isNonEmptyString13(options2.policyVersion) ? options2.policyVersion : DEFAULT_DECISION_POLICY_VERSION;
   const character = characterOf(readView4, ownerId);
   if (!character && !actorActive(readView4, ownerId)) {
-    throw codedError9("DECISION_OWNER_UNKNOWN", "owner tidak dikenal di readView: " + ownerId);
+    throw codedError10("DECISION_OWNER_UNKNOWN", "owner tidak dikenal di readView: " + ownerId);
   }
   const goals = Array.isArray(readView4.goals) ? readView4.goals : [];
   const goalById = new Map(goalIds.map((id) => [id, goals.find((g) => g && g.id === id) ?? null]));
@@ -5632,7 +6257,7 @@ function evaluateActionCandidates(ownerId, goalIds, readView4, options2 = {}) {
       continue;
     }
     for (const summary of options2.actions) {
-      if (!isPlainObject17(summary) || !isNonEmptyString13(summary.actionId)) {
+      if (!isPlainObject18(summary) || !isNonEmptyString13(summary.actionId)) {
         throw new TypeError(fn + ": setiap ringkasan aksi wajib {actionId string tidak kosong}");
       }
       if (!goalAppliesToAction(summary, goal)) continue;
@@ -5732,16 +6357,16 @@ function findDecisionRecord(state, decisionId) {
   return (Array.isArray(state.decisionRecords) ? state.decisionRecords : []).find((d) => d && d.id === decisionId) ?? null;
 }
 function applyDecisionRecordedToDraft(draft, payload) {
-  if (!isPlainObject17(payload) || !isPlainObject17(payload.decision)) {
-    throw codedError9("DECISION_INVALID", "payload DECISION_RECORDED wajib {decision}");
+  if (!isPlainObject18(payload) || !isPlainObject18(payload.decision)) {
+    throw codedError10("DECISION_INVALID", "payload DECISION_RECORDED wajib {decision}");
   }
   const check = validateDecisionRecord(payload.decision);
   if (!check.valid) {
-    throw codedError9("DECISION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError10("DECISION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.decisionRecords)) draft.decisionRecords = [];
   if (draft.decisionRecords.some((d) => d && d.id === payload.decision.id)) {
-    throw codedError9("DECISION_DUPLICATE", "decision record sudah ada: " + payload.decision.id);
+    throw codedError10("DECISION_DUPLICATE", "decision record sudah ada: " + payload.decision.id);
   }
   draft.decisionRecords.push(canonicalClone(payload.decision));
   return canonicalClone(payload.decision);
@@ -5749,13 +6374,13 @@ function applyDecisionRecordedToDraft(draft, payload) {
 function decisionRecordedReducer(draft, event) {
   applyDecisionRecordedToDraft(draft, event.payload);
 }
-function recordDecisions(manager14, evaluation, options2 = {}) {
+function recordDecisions(manager15, evaluation, options2 = {}) {
   const fn = "recordDecisions";
-  assertManager4(manager14, fn);
-  if (!isPlainObject17(evaluation) || !isNonEmptyString13(evaluation.ownerId) || !Array.isArray(evaluation.candidates)) {
+  assertManager4(manager15, fn);
+  if (!isPlainObject18(evaluation) || !isNonEmptyString13(evaluation.ownerId) || !Array.isArray(evaluation.candidates)) {
     throw new TypeError(fn + ": evaluation wajib hasil evaluateActionCandidates");
   }
-  const state = manager14.getState();
+  const { state } = cognitionView2(manager15);
   const tick = options2.tick ?? evaluation.tick ?? state.currentTime.tick;
   const events = [];
   for (const candidate2 of evaluation.candidates) {
@@ -5769,14 +6394,21 @@ function recordDecisions(manager14, evaluation, options2 = {}) {
       selected: candidate2.selected === true,
       policyVersion: candidate2.policyVersion ?? evaluation.policyVersion ?? DEFAULT_DECISION_POLICY_VERSION
     };
-    const result = manager14.dispatchNew({
-      type: "DECISION_RECORDED",
-      targetIds: [evaluation.ownerId],
-      causeType: "SYSTEM",
-      payload: { decision },
-      effects: [{ system: "character-engine", description: "Keputusan " + decision.id + " direkam untuk " + evaluation.ownerId }]
-    }, (draft) => {
-      applyDecisionRecordedToDraft(draft, { decision });
+    const { revision } = cognitionView2(manager15);
+    const result = dispatchSystemCommand(manager15, {
+      systemId: "cognition-engine",
+      reads: ["cognition.decisions", "world.time"],
+      expectedRevision: revision,
+      event: {
+        type: "DECISION_RECORDED",
+        targetIds: [evaluation.ownerId],
+        causeType: "SYSTEM",
+        payload: { decision },
+        effects: [{ system: "character-engine", description: "Keputusan " + decision.id + " direkam untuk " + evaluation.ownerId }]
+      },
+      mutator: (draft) => {
+        applyDecisionRecordedToDraft(draft, { decision });
+      }
     });
     if (!result.ok) return { ok: false, events, result };
     events.push(result.event);
@@ -5822,13 +6454,13 @@ var PLANNER_ERRORS = Object.freeze({
   NO_PLAN: "NO_PLAN",
   BUDGET_EXCEEDED: "PLANNER_BUDGET_EXCEEDED"
 });
-function isPlainObject18(v) {
+function isPlainObject19(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString14(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError10(code, message) {
+function codedError11(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -5836,10 +6468,18 @@ function codedError10(code, message) {
 function err9(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager5(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager5(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function plannerView(manager15, domains = ["cognition.goals", "cognition.plans", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "cognition-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("cognition.goals")) state.goals = view.read("cognition.goals");
+  if (domains.includes("cognition.plans")) Object.assign(state, view.read("cognition.plans"));
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function stringArrayValid4(v) {
   return Array.isArray(v) && v.every(isNonEmptyString14) && new Set(v).size === v.length;
@@ -5856,7 +6496,7 @@ function isJsonSafe(v, seen = /* @__PURE__ */ new Set()) {
 }
 function validatePlan(plan, path = "plan") {
   const errors = [];
-  if (!isPlainObject18(plan)) {
+  if (!isPlainObject19(plan)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: plan === null ? "null" : typeof plan }] };
   }
   for (const key of Object.keys(plan)) {
@@ -5885,7 +6525,7 @@ function validatePlan(plan, path = "plan") {
 }
 function validatePlanStep(step, path = "planStep") {
   const errors = [];
-  if (!isPlainObject18(step)) {
+  if (!isPlainObject19(step)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: step === null ? "null" : typeof step }] };
   }
   for (const key of Object.keys(step)) {
@@ -5897,7 +6537,7 @@ function validatePlanStep(step, path = "planStep") {
   if (!isNonEmptyString14(step.id)) err9(errors, path + ".id", "string tidak kosong", step.id);
   if (!isNonEmptyString14(step.actionId)) err9(errors, path + ".actionId", "string tidak kosong", step.actionId);
   if (step.targetRef !== null && !isNonEmptyString14(step.targetRef)) err9(errors, path + ".targetRef", "string tidak kosong | null", step.targetRef);
-  if (!isPlainObject18(step.parameters) || !isJsonSafe(step.parameters)) err9(errors, path + ".parameters", "plain object JSON-safe", typeof step.parameters);
+  if (!isPlainObject19(step.parameters) || !isJsonSafe(step.parameters)) err9(errors, path + ".parameters", "plain object JSON-safe", typeof step.parameters);
   if (!PLAN_STEP_STATUSES.includes(step.status)) err9(errors, path + ".status", PLAN_STEP_STATUSES.join("|"), step.status);
   if (!stringArrayValid4(step.preconditionIds)) err9(errors, path + ".preconditionIds", "array string unik", step.preconditionIds);
   if (!Number.isSafeInteger(step.expectedDurationTicks) || step.expectedDurationTicks < 0) {
@@ -5928,7 +6568,7 @@ function findPlanStep(state, stepId) {
 }
 function validateActionSummary(summary, index) {
   const p = "actions[" + index + "]";
-  if (!isPlainObject18(summary)) throw new TypeError("planGoalCreation: " + p + " wajib objek");
+  if (!isPlainObject19(summary)) throw new TypeError("planGoalCreation: " + p + " wajib objek");
   if (!isNonEmptyString14(summary.actionId)) throw new TypeError("planGoalCreation: " + p + ".actionId wajib string tidak kosong");
   for (const field of ["preconditionIds", "effectIds"]) {
     if (!stringArrayValid4(summary[field])) {
@@ -5944,7 +6584,7 @@ function validateActionSummary(summary, index) {
   if (summary.targetRef !== void 0 && summary.targetRef !== null && !isNonEmptyString14(summary.targetRef)) {
     throw new TypeError("planGoalCreation: " + p + ".targetRef wajib string tidak kosong | null");
   }
-  if (summary.parameters !== void 0 && (!isPlainObject18(summary.parameters) || !isJsonSafe(summary.parameters))) {
+  if (summary.parameters !== void 0 && (!isPlainObject19(summary.parameters) || !isJsonSafe(summary.parameters))) {
     throw new TypeError("planGoalCreation: " + p + ".parameters wajib plain object JSON-safe");
   }
   return {
@@ -5974,7 +6614,7 @@ function planGoalCreation(goal, readView4, options2 = {}) {
   const fn = "planGoalCreation";
   const goalCheck = validateGoal(goal);
   if (!goalCheck.valid) {
-    throw codedError10("GOAL_INVALID", goalCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError11("GOAL_INVALID", goalCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(options2.actions)) throw new TypeError(fn + ": options.actions wajib array ringkasan aksi");
   const actions = options2.actions.map(validateActionSummary);
@@ -5989,7 +6629,7 @@ function planGoalCreation(goal, readView4, options2 = {}) {
       throw new RangeError(fn + ": budget." + field + " wajib integer >= 0");
     }
   }
-  const tick = options2.tick ?? (isPlainObject18(readView4) && isPlainObject18(readView4.currentTime) ? readView4.currentTime.tick : void 0) ?? goal.createdTick;
+  const tick = options2.tick ?? (isPlainObject19(readView4) && isPlainObject19(readView4.currentTime) ? readView4.currentTime.tick : void 0) ?? goal.createdTick;
   if (!Number.isSafeInteger(tick) || tick < 0) throw new RangeError(fn + ": tick wajib integer >= 0");
   const retryCount = options2.retryCount ?? 0;
   if (!Number.isSafeInteger(retryCount) || retryCount < 0) throw new RangeError(fn + ": retryCount wajib integer >= 0");
@@ -6065,50 +6705,50 @@ function planGoalCreation(goal, readView4, options2 = {}) {
   return { ok: true, plan, steps, expansions };
 }
 function applyPlanCreatedToDraft(draft, payload) {
-  if (!isPlainObject18(payload) || !isPlainObject18(payload.plan) || !Array.isArray(payload.steps)) {
-    throw codedError10("PLAN_INVALID", "payload PLAN_CREATED wajib {plan, steps}");
+  if (!isPlainObject19(payload) || !isPlainObject19(payload.plan) || !Array.isArray(payload.steps)) {
+    throw codedError11("PLAN_INVALID", "payload PLAN_CREATED wajib {plan, steps}");
   }
   const planCheck = validatePlan(payload.plan);
-  if (!planCheck.valid) throw codedError10("PLAN_INVALID", planCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!planCheck.valid) throw codedError11("PLAN_INVALID", planCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   for (const [i, step] of payload.steps.entries()) {
     const stepCheck = validatePlanStep(step, "planStep[" + i + "]");
-    if (!stepCheck.valid) throw codedError10("PLAN_INVALID", stepCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (!stepCheck.valid) throw codedError11("PLAN_INVALID", stepCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   const stepIds = payload.steps.map((s) => s.id);
   if (!Array.isArray(payload.plan.stepIds) || stepIds.length !== payload.plan.stepIds.length || stepIds.some((id, i) => id !== payload.plan.stepIds[i])) {
-    throw codedError10("PLAN_INVALID", "steps wajib persis mengikuti plan.stepIds");
+    throw codedError11("PLAN_INVALID", "steps wajib persis mengikuti plan.stepIds");
   }
   if (!Array.isArray(draft.plans)) draft.plans = [];
   if (!Array.isArray(draft.planSteps)) draft.planSteps = [];
-  if (draft.plans.some((p) => p && p.id === payload.plan.id)) throw codedError10("PLAN_DUPLICATE", "plan sudah ada: " + payload.plan.id);
+  if (draft.plans.some((p) => p && p.id === payload.plan.id)) throw codedError11("PLAN_DUPLICATE", "plan sudah ada: " + payload.plan.id);
   for (const step of payload.steps) {
-    if (draft.planSteps.some((s) => s && s.id === step.id)) throw codedError10("PLAN_DUPLICATE", "plan step sudah ada: " + step.id);
+    if (draft.planSteps.some((s) => s && s.id === step.id)) throw codedError11("PLAN_DUPLICATE", "plan step sudah ada: " + step.id);
   }
   draft.plans.push(canonicalClone(payload.plan));
   for (const step of payload.steps) draft.planSteps.push(canonicalClone(step));
   return canonicalClone(payload.plan);
 }
 function applyPlanUpdatedToDraft(draft, payload) {
-  if (!isPlainObject18(payload) || !isPlainObject18(payload.plan)) {
-    throw codedError10("PLAN_INVALID", "payload wajib {plan} after-state penuh");
+  if (!isPlainObject19(payload) || !isPlainObject19(payload.plan)) {
+    throw codedError11("PLAN_INVALID", "payload wajib {plan} after-state penuh");
   }
   const check = validatePlan(payload.plan);
-  if (!check.valid) throw codedError10("PLAN_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError11("PLAN_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.plans)) draft.plans = [];
   const index = draft.plans.findIndex((p) => p && p.id === payload.plan.id);
-  if (index < 0) throw codedError10("PLAN_NOT_FOUND", "plan tidak ditemukan: " + payload.plan.id);
+  if (index < 0) throw codedError11("PLAN_NOT_FOUND", "plan tidak ditemukan: " + payload.plan.id);
   draft.plans[index] = canonicalClone(payload.plan);
   return canonicalClone(payload.plan);
 }
 function applyPlanStepUpdatedToDraft(draft, payload) {
-  if (!isPlainObject18(payload) || !isPlainObject18(payload.step)) {
-    throw codedError10("PLAN_INVALID", "payload wajib {step} after-state penuh");
+  if (!isPlainObject19(payload) || !isPlainObject19(payload.step)) {
+    throw codedError11("PLAN_INVALID", "payload wajib {step} after-state penuh");
   }
   const check = validatePlanStep(payload.step);
-  if (!check.valid) throw codedError10("PLAN_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError11("PLAN_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.planSteps)) draft.planSteps = [];
   const index = draft.planSteps.findIndex((s) => s && s.id === payload.step.id);
-  if (index < 0) throw codedError10("PLAN_NOT_FOUND", "plan step tidak ditemukan: " + payload.step.id);
+  if (index < 0) throw codedError11("PLAN_NOT_FOUND", "plan step tidak ditemukan: " + payload.step.id);
   draft.planSteps[index] = canonicalClone(payload.step);
   return canonicalClone(payload.step);
 }
@@ -6117,21 +6757,21 @@ function applyPlanStepWithPlanToDraft(draft, payload) {
   applyPlanUpdatedToDraft(draft, payload);
 }
 function applyPlanReplannedToDraft(draft, payload) {
-  if (!isPlainObject18(payload) || !isPlainObject18(payload.plan) || !Array.isArray(payload.steps)) {
-    throw codedError10("PLAN_INVALID", "payload PLAN_REPLANNED wajib {plan, steps}");
+  if (!isPlainObject19(payload) || !isPlainObject19(payload.plan) || !Array.isArray(payload.steps)) {
+    throw codedError11("PLAN_INVALID", "payload PLAN_REPLANNED wajib {plan, steps}");
   }
   const planCheck = validatePlan(payload.plan);
-  if (!planCheck.valid) throw codedError10("PLAN_INVALID", planCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!planCheck.valid) throw codedError11("PLAN_INVALID", planCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   for (const [i, step] of payload.steps.entries()) {
     const stepCheck = validatePlanStep(step, "planStep[" + i + "]");
-    if (!stepCheck.valid) throw codedError10("PLAN_INVALID", stepCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (!stepCheck.valid) throw codedError11("PLAN_INVALID", stepCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.plans)) draft.plans = [];
   if (!Array.isArray(draft.planSteps)) draft.planSteps = [];
   const index = draft.plans.findIndex((p) => p && p.id === payload.plan.id);
-  if (index < 0) throw codedError10("PLAN_NOT_FOUND", "plan tidak ditemukan: " + payload.plan.id);
+  if (index < 0) throw codedError11("PLAN_NOT_FOUND", "plan tidak ditemukan: " + payload.plan.id);
   for (const step of payload.steps) {
-    if (draft.planSteps.some((s) => s && s.id === step.id)) throw codedError10("PLAN_DUPLICATE", "plan step sudah ada: " + step.id);
+    if (draft.planSteps.some((s) => s && s.id === step.id)) throw codedError11("PLAN_DUPLICATE", "plan step sudah ada: " + step.id);
   }
   draft.plans[index] = canonicalClone(payload.plan);
   for (const step of payload.steps) draft.planSteps.push(canonicalClone(step));
@@ -6164,27 +6804,35 @@ function nowTick(state, options2) {
 function planAfter(plan, changes) {
   return { ...canonicalClone(plan), ...changes };
 }
-function dispatchPlanEvent(manager14, type, payload, description, apply) {
-  return manager14.dispatchNew({
-    type,
-    targetIds: [payload.plan.ownerId],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "character-engine", description }]
-  }, apply);
+function dispatchPlanEvent(manager15, type, payload, description, apply) {
+  const reads = ["cognition.goals", "cognition.plans", "world.time"];
+  const { revision } = plannerView(manager15, reads);
+  return dispatchSystemCommand(manager15, {
+    systemId: "cognition-engine",
+    reads,
+    expectedRevision: revision,
+    event: {
+      type,
+      targetIds: [payload.plan.ownerId],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "character-engine", description }]
+    },
+    mutator: apply
+  });
 }
-function createPlan(manager14, goalId, options2 = {}) {
+function createPlan(manager15, goalId, options2 = {}) {
   const fn = "createPlan";
-  assertManager5(manager14, fn);
-  const state = manager14.getState();
+  assertManager5(manager15, fn);
+  const { state } = plannerView(manager15);
   const goal = findGoal(state, goalId);
-  if (!goal) throw codedError10("GOAL_NOT_FOUND", "goal tidak ditemukan: " + goalId);
-  if (goal.status !== "active") throw codedError10("GOAL_INVALID", "plan hanya untuk goal active: " + goalId);
+  if (!goal) throw codedError11("GOAL_NOT_FOUND", "goal tidak ditemukan: " + goalId);
+  if (goal.status !== "active") throw codedError11("GOAL_INVALID", "plan hanya untuk goal active: " + goalId);
   const tick = nowTick(state, options2);
   const generated = planGoalCreation(goal, state, { ...options2, tick });
   if (!generated.ok) return { ok: false, error: generated.error, expansions: generated.expansions, events: [] };
   const result = dispatchPlanEvent(
-    manager14,
+    manager15,
     "PLAN_CREATED",
     { plan: generated.plan, steps: generated.steps },
     "Rencana " + generated.plan.id + " dibuat untuk goal " + goalId,
@@ -6201,17 +6849,17 @@ function createPlan(manager14, goalId, options2 = {}) {
     events: [result.event]
   };
 }
-function activatePlan(manager14, planId, options2 = {}) {
+function activatePlan(manager15, planId, options2 = {}) {
   const fn = "activatePlan";
-  assertManager5(manager14, fn);
-  const state = manager14.getState();
+  assertManager5(manager15, fn);
+  const { state } = plannerView(manager15);
   const plan = findPlan(state, planId);
-  if (!plan) throw codedError10("PLAN_NOT_FOUND", "plan tidak ditemukan: " + planId);
-  if (plan.status !== "proposed") throw codedError10("PLAN_INVALID", "activatePlan hanya dari proposed: " + planId);
+  if (!plan) throw codedError11("PLAN_NOT_FOUND", "plan tidak ditemukan: " + planId);
+  if (plan.status !== "proposed") throw codedError11("PLAN_INVALID", "activatePlan hanya dari proposed: " + planId);
   const tick = nowTick(state, options2);
   const after = planAfter(plan, { status: "active", updatedTick: tick });
   const result = dispatchPlanEvent(
-    manager14,
+    manager15,
     "PLAN_ACTIVATED",
     { plan: after },
     "Rencana " + planId + " diaktifkan",
@@ -6230,14 +6878,14 @@ function preconditionsMet(step, facts) {
   if (!Array.isArray(facts)) return true;
   return step.preconditionIds.every((p) => facts.includes(p));
 }
-function blockPlan(manager14, plan, tick, reason) {
+function blockPlan(manager15, plan, tick, reason) {
   const after = planAfter(plan, {
     status: "blocked",
     updatedTick: tick,
     nextEvaluationTick: tick + PLAN_REPLAN_COOLDOWN_TICKS
   });
   const result = dispatchPlanEvent(
-    manager14,
+    manager15,
     "PLAN_BLOCKED",
     { plan: after, reason },
     "Rencana " + plan.id + " terblokir (" + reason + ")",
@@ -6248,24 +6896,24 @@ function blockPlan(manager14, plan, tick, reason) {
   if (!result.ok) return { ok: false, reason, result, events: [] };
   return { ok: false, reason, plan: after, events: [result.event] };
 }
-function startPlanStep(manager14, planId, options2 = {}) {
+function startPlanStep(manager15, planId, options2 = {}) {
   const fn = "startPlanStep";
-  assertManager5(manager14, fn);
-  const state = manager14.getState();
+  assertManager5(manager15, fn);
+  const { state } = plannerView(manager15);
   const plan = findPlan(state, planId);
-  if (!plan) throw codedError10("PLAN_NOT_FOUND", "plan tidak ditemukan: " + planId);
-  if (plan.status !== "active") throw codedError10("PLAN_INVALID", "startPlanStep hanya untuk plan active: " + planId);
+  if (!plan) throw codedError11("PLAN_NOT_FOUND", "plan tidak ditemukan: " + planId);
+  if (plan.status !== "active") throw codedError11("PLAN_INVALID", "startPlanStep hanya untuk plan active: " + planId);
   const step = currentStepOf(state, plan);
-  if (!step) throw codedError10("PLAN_INVALID", "plan tidak punya langkah kini: " + planId);
-  if (step.status !== "pending") throw codedError10("PLAN_INVALID", "langkah kini bukan pending: " + step.id);
+  if (!step) throw codedError11("PLAN_INVALID", "plan tidak punya langkah kini: " + planId);
+  if (step.status !== "pending") throw codedError11("PLAN_INVALID", "langkah kini bukan pending: " + step.id);
   const tick = nowTick(state, options2);
   if (!preconditionsMet(step, options2.facts)) {
-    return blockPlan(manager14, plan, tick, "PRECONDITION_UNMET");
+    return blockPlan(manager15, plan, tick, "PRECONDITION_UNMET");
   }
   const stepAfter = { ...canonicalClone(step), status: "running", startedTick: tick };
   const planAfterState = planAfter(plan, { updatedTick: tick });
   const result = dispatchPlanEvent(
-    manager14,
+    manager15,
     "PLAN_STEP_STARTED",
     { plan: planAfterState, step: stepAfter },
     "Langkah " + step.id + " dimulai",
@@ -6276,27 +6924,27 @@ function startPlanStep(manager14, planId, options2 = {}) {
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, plan: planAfterState, step: stepAfter, events: [result.event] };
 }
-function advancePlan(manager14, planId, outcome, options2 = {}) {
+function advancePlan(manager15, planId, outcome, options2 = {}) {
   const fn = "advancePlan";
-  assertManager5(manager14, fn);
-  const resultName = typeof outcome === "string" ? outcome : isPlainObject18(outcome) ? outcome.result : void 0;
+  assertManager5(manager15, fn);
+  const resultName = typeof outcome === "string" ? outcome : isPlainObject19(outcome) ? outcome.result : void 0;
   if (!["completed", "failed", "skipped"].includes(resultName)) {
     throw new TypeError(fn + ": outcome wajib 'completed'|'failed'|'skipped' (atau {result})");
   }
-  const state = manager14.getState();
+  const { state } = plannerView(manager15);
   const plan = findPlan(state, planId);
-  if (!plan) throw codedError10("PLAN_NOT_FOUND", "plan tidak ditemukan: " + planId);
+  if (!plan) throw codedError11("PLAN_NOT_FOUND", "plan tidak ditemukan: " + planId);
   if (plan.status !== "active" && plan.status !== "proposed") {
-    throw codedError10("PLAN_INVALID", "advancePlan hanya untuk plan proposed/active: " + planId);
+    throw codedError11("PLAN_INVALID", "advancePlan hanya untuk plan proposed/active: " + planId);
   }
   const step = currentStepOf(state, plan);
-  if (!step) throw codedError10("PLAN_INVALID", "plan tidak punya langkah kini: " + planId);
+  if (!step) throw codedError11("PLAN_INVALID", "plan tidak punya langkah kini: " + planId);
   if (step.status !== "running" && step.status !== "pending") {
-    throw codedError10("PLAN_INVALID", "langkah kini sudah final: " + step.id);
+    throw codedError11("PLAN_INVALID", "langkah kini sudah final: " + step.id);
   }
   const tick = nowTick(state, options2);
   if (!preconditionsMet(step, options2.facts)) {
-    return blockPlan(manager14, plan, tick, "PRECONDITION_UNMET");
+    return blockPlan(manager15, plan, tick, "PRECONDITION_UNMET");
   }
   const stepAfter = {
     ...canonicalClone(step),
@@ -6311,7 +6959,7 @@ function advancePlan(manager14, planId, outcome, options2 = {}) {
       nextEvaluationTick: tick + PLAN_REPLAN_COOLDOWN_TICKS
     });
     const result2 = dispatchPlanEvent(
-      manager14,
+      manager15,
       "PLAN_STEP_FAILED",
       { plan: planAfterState2, step: stepAfter },
       "Langkah " + step.id + " gagal; rencana terblokir",
@@ -6330,7 +6978,7 @@ function advancePlan(manager14, planId, outcome, options2 = {}) {
     updatedTick: tick
   });
   const result = dispatchPlanEvent(
-    manager14,
+    manager15,
     "PLAN_STEP_COMPLETED",
     { plan: planAfterState, step: stepAfter, outcome: resultName },
     "Langkah " + step.id + " " + resultName,
@@ -6341,20 +6989,20 @@ function advancePlan(manager14, planId, outcome, options2 = {}) {
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, plan: planAfterState, step: stepAfter, events: [result.event] };
 }
-function replanPlan(manager14, planId, options2 = {}) {
+function replanPlan(manager15, planId, options2 = {}) {
   const fn = "replanPlan";
-  assertManager5(manager14, fn);
-  const state = manager14.getState();
+  assertManager5(manager15, fn);
+  const { state } = plannerView(manager15);
   const plan = findPlan(state, planId);
-  if (!plan) throw codedError10("PLAN_NOT_FOUND", "plan tidak ditemukan: " + planId);
-  if (plan.status !== "blocked") throw codedError10("PLAN_INVALID", "replanPlan hanya untuk plan blocked: " + planId);
+  if (!plan) throw codedError11("PLAN_NOT_FOUND", "plan tidak ditemukan: " + planId);
+  if (plan.status !== "blocked") throw codedError11("PLAN_INVALID", "replanPlan hanya untuk plan blocked: " + planId);
   const tick = nowTick(state, options2);
   if (tick < plan.nextEvaluationTick) {
     return { ok: false, reason: "REPLAN_COOLDOWN", nextEvaluationTick: plan.nextEvaluationTick, events: [] };
   }
   if (plan.updatedTick === tick && plan.retryCount >= PLAN_MAX_REPLAN_PER_TICK) {
     const result2 = dispatchPlanEvent(
-      manager14,
+      manager15,
       "PLAN_BLOCKED",
       { plan: planAfter(plan, { updatedTick: tick }), reason: "REPLAN_LIMIT_PER_TICK" },
       "Rencana " + planId + " mencapai batas replan per tick",
@@ -6365,7 +7013,7 @@ function replanPlan(manager14, planId, options2 = {}) {
     return { ok: false, reason: "REPLAN_LIMIT_PER_TICK", events: result2.ok ? [result2.event] : [], result: result2 };
   }
   const goal = findGoal(state, plan.goalId);
-  if (!goal) throw codedError10("GOAL_NOT_FOUND", "goal rencana tidak ditemukan: " + plan.goalId);
+  if (!goal) throw codedError11("GOAL_NOT_FOUND", "goal rencana tidak ditemukan: " + plan.goalId);
   const generated = planGoalCreation(goal, state, {
     ...options2,
     initialFacts: options2.initialFacts ?? options2.facts,
@@ -6373,7 +7021,7 @@ function replanPlan(manager14, planId, options2 = {}) {
     retryCount: plan.retryCount + 1
   });
   if (!generated.ok) {
-    const blocked = blockPlan(manager14, plan, tick, generated.error);
+    const blocked = blockPlan(manager15, plan, tick, generated.error);
     return { ...blocked, reason: generated.error, plannerError: generated.error };
   }
   const after = {
@@ -6391,7 +7039,7 @@ function replanPlan(manager14, planId, options2 = {}) {
   after.stepIds = steps.map((s) => s.id);
   after.currentStepIndex = 0;
   const result = dispatchPlanEvent(
-    manager14,
+    manager15,
     "PLAN_REPLANNED",
     { plan: after, steps },
     "Rencana " + planId + " dibuat ulang (upaya " + (plan.retryCount + 1) + ")",
@@ -6439,13 +7087,13 @@ var PORTAL_FIELDS = Object.freeze([
 var OCCUPANCY_MODES = Object.freeze(["exclusive", "shared"]);
 var MAP_MAX_DIMENSION = 4096;
 var MAP_MAX_TILES = 1e6;
-function isPlainObject19(v) {
+function isPlainObject20(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString15(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError11(code, message) {
+function codedError12(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -6453,14 +7101,14 @@ function codedError11(code, message) {
 function err10(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager6(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager6(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
 function validateTileRecord(tile, path = "tile") {
   const errors = [];
-  if (!isPlainObject19(tile)) {
+  if (!isPlainObject20(tile)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: tile === null ? "null" : typeof tile }] };
   }
   for (const key of Object.keys(tile)) {
@@ -6491,7 +7139,7 @@ function validateTileRecord(tile, path = "tile") {
 }
 function validatePortal(portal, path = "portal") {
   const errors = [];
-  if (!isPlainObject19(portal)) {
+  if (!isPlainObject20(portal)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: portal === null ? "null" : typeof portal }] };
   }
   for (const key of Object.keys(portal)) {
@@ -6519,7 +7167,7 @@ function finishPortalValidation(portal, path, errors) {
 }
 function validateWorldMap(map, path = "map") {
   const errors = [];
-  if (!isPlainObject19(map)) {
+  if (!isPlainObject20(map)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: map === null ? "null" : typeof map }] };
   }
   for (const key of Object.keys(map)) {
@@ -6554,7 +7202,7 @@ function validateWorldMap(map, path = "map") {
         const expectedY = Math.floor(i / map.width);
         const check = validateTileRecord(tile, path + ".tiles[" + i + "]");
         for (const e of check.errors) errors.push(e);
-        if (isPlainObject19(tile) && (tile.x !== expectedX || tile.y !== expectedY)) {
+        if (isPlainObject20(tile) && (tile.x !== expectedX || tile.y !== expectedY)) {
           err10(errors, path + ".tiles[" + i + "]", "row-major (x=" + expectedX + ",y=" + expectedY + ")", [tile.x, tile.y]);
         }
       });
@@ -6568,7 +7216,7 @@ function validateWorldMap(map, path = "map") {
       const p = path + ".portals[" + i + "]";
       const check = validatePortal(portal, p);
       for (const e of check.errors) errors.push(e);
-      if (isPlainObject19(portal)) {
+      if (isPlainObject20(portal)) {
         if (portalIds.has(portal.id)) err10(errors, p + ".id", "unik per peta", portal.id);
         portalIds.add(portal.id);
         if (dimsOk && portal.fromMapId === map.id) {
@@ -6610,7 +7258,7 @@ function buildUniformTiles(width, height, fill) {
   return tiles;
 }
 function createWorldMap(input2) {
-  if (!isPlainObject19(input2)) throw new TypeError("createWorldMap: input wajib objek");
+  if (!isPlainObject20(input2)) throw new TypeError("createWorldMap: input wajib objek");
   const dimsValid = Number.isSafeInteger(input2.width) && Number.isSafeInteger(input2.height) && input2.width >= 1 && input2.height >= 1;
   const map = {
     id: input2.id,
@@ -6625,7 +7273,7 @@ function createWorldMap(input2) {
   };
   const check = validateWorldMap(map);
   if (!check.valid) {
-    throw codedError11("MAP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError12("MAP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   return canonicalClone(map);
 }
@@ -6643,27 +7291,27 @@ function isInBounds(map, x, y) {
   return !!map && Number.isSafeInteger(x) && Number.isSafeInteger(y) && x >= 0 && y >= 0 && x < map.width && y < map.height;
 }
 function applyMapCreatedToDraft(draft, payload) {
-  if (!isPlainObject19(payload) || !isPlainObject19(payload.map)) {
-    throw codedError11("MAP_INVALID", "payload MAP_CREATED wajib {map}");
+  if (!isPlainObject20(payload) || !isPlainObject20(payload.map)) {
+    throw codedError12("MAP_INVALID", "payload MAP_CREATED wajib {map}");
   }
   const check = validateWorldMap(payload.map);
-  if (!check.valid) throw codedError11("MAP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError12("MAP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.maps)) draft.maps = [];
   if (draft.maps.some((m) => m && m.id === payload.map.id)) {
-    throw codedError11("MAP_DUPLICATE", "peta sudah ada: " + payload.map.id);
+    throw codedError12("MAP_DUPLICATE", "peta sudah ada: " + payload.map.id);
   }
   draft.maps.push(canonicalClone(payload.map));
   return canonicalClone(payload.map);
 }
 function applyMapUpdatedToDraft(draft, payload) {
-  if (!isPlainObject19(payload) || !isPlainObject19(payload.map)) {
-    throw codedError11("MAP_INVALID", "payload wajib {map} after-state penuh");
+  if (!isPlainObject20(payload) || !isPlainObject20(payload.map)) {
+    throw codedError12("MAP_INVALID", "payload wajib {map} after-state penuh");
   }
   const check = validateWorldMap(payload.map);
-  if (!check.valid) throw codedError11("MAP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError12("MAP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.maps)) draft.maps = [];
   const index = draft.maps.findIndex((m) => m && m.id === payload.map.id);
-  if (index < 0) throw codedError11("MAP_NOT_FOUND", "peta tidak ditemukan: " + payload.map.id);
+  if (index < 0) throw codedError12("MAP_NOT_FOUND", "peta tidak ditemukan: " + payload.map.id);
   draft.maps[index] = canonicalClone(payload.map);
   return canonicalClone(payload.map);
 }
@@ -6673,49 +7321,60 @@ function mapCreatedReducer(draft, event) {
 function tileUpdatedReducer(draft, event) {
   applyMapUpdatedToDraft(draft, event.payload);
 }
-function createMap(manager14, input2) {
+function createMap(manager15, input2) {
   const fn = "createMap";
-  assertManager6(manager14, fn);
+  assertManager6(manager15, fn);
   const map = createWorldMap(input2);
-  const state = manager14.getState();
+  const { view, revision } = createManagerReadView(manager15, "spatial-engine");
+  const state = { maps: view.read("spatial.maps") };
   if (findMap(state, map.id)) {
-    throw codedError11("MAP_DUPLICATE", "peta sudah ada: " + map.id);
+    throw codedError12("MAP_DUPLICATE", "peta sudah ada: " + map.id);
   }
   for (const portal of map.portals) {
     if (portal.toMapId !== map.id) {
       const destination = findMap(state, portal.toMapId);
       if (destination && (portal.toX >= destination.width || portal.toY >= destination.height)) {
-        throw codedError11("MAP_INVALID", "tujuan portal di luar batas peta " + portal.toMapId);
+        throw codedError12("MAP_INVALID", "tujuan portal di luar batas peta " + portal.toMapId);
       }
     }
   }
-  const result = manager14.dispatchNew({
-    type: "MAP_CREATED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { map },
-    effects: [{ system: "spatial-engine", description: "Peta " + map.id + " dibuat (" + map.width + "x" + map.height + ")" }]
-  }, (draft) => {
-    applyMapCreatedToDraft(draft, { map });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "spatial-engine",
+    reads: ["spatial.maps"],
+    expectedRevision: revision,
+    event: {
+      type: "MAP_CREATED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { map },
+      effects: [{ system: "spatial-engine", description: "Peta " + map.id + " dibuat (" + map.width + "x" + map.height + ")" }]
+    },
+    mutator: (draft) => {
+      applyMapCreatedToDraft(draft, { map });
+    }
   });
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, map: canonicalClone(map), events: [result.event] };
 }
-function updateTile(manager14, mapId, tile) {
+function updateTile(manager15, mapId, tile) {
   const fn = "updateTile";
-  assertManager6(manager14, fn);
-  const state = manager14.getState();
+  assertManager6(manager15, fn);
+  const { view, revision } = createManagerReadView(manager15, "spatial-engine");
+  const state = {
+    maps: view.read("spatial.maps"),
+    occupancies: view.read("spatial.occupancy")
+  };
   const current = findMap(state, mapId);
-  if (!current) throw codedError11("MAP_NOT_FOUND", "peta tidak ditemukan: " + mapId);
+  if (!current) throw codedError12("MAP_NOT_FOUND", "peta tidak ditemukan: " + mapId);
   const check = validateTileRecord(tile);
-  if (!check.valid) throw codedError11("MAP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError12("MAP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!isInBounds(current, tile.x, tile.y)) {
-    throw codedError11("MAP_INVALID", "tile di luar batas peta " + mapId + ": (" + tile.x + "," + tile.y + ")");
+    throw codedError12("MAP_INVALID", "tile di luar batas peta " + mapId + ": (" + tile.x + "," + tile.y + ")");
   }
   if (!tile.passable) {
     const occupants = (Array.isArray(state.occupancies) ? state.occupancies : []).filter((o) => o && o.mapId === mapId && o.x === tile.x && o.y === tile.y && Array.isArray(o.entityIds) && o.entityIds.length > 0);
     if (occupants.length > 0) {
-      throw codedError11("TILE_OCCUPIED", "tile berokupan tidak boleh menjadi impassable: (" + tile.x + "," + tile.y + ")");
+      throw codedError12("TILE_OCCUPIED", "tile berokupan tidak boleh menjadi impassable: (" + tile.x + "," + tile.y + ")");
     }
   }
   const after = canonicalClone(current);
@@ -6723,16 +7382,22 @@ function updateTile(manager14, mapId, tile) {
   after.version = current.version + 1;
   const afterCheck = validateWorldMap(after);
   if (!afterCheck.valid) {
-    throw codedError11("MAP_INVALID", afterCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError12("MAP_INVALID", afterCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
-  const result = manager14.dispatchNew({
-    type: "TILE_UPDATED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { map: after },
-    effects: [{ system: "spatial-engine", description: "Tile (" + tile.x + "," + tile.y + ") peta " + mapId + " diperbarui ke versi " + after.version }]
-  }, (draft) => {
-    applyMapUpdatedToDraft(draft, { map: after });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "spatial-engine",
+    reads: ["spatial.maps", "spatial.occupancy"],
+    expectedRevision: revision,
+    event: {
+      type: "TILE_UPDATED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { map: after },
+      effects: [{ system: "spatial-engine", description: "Tile (" + tile.x + "," + tile.y + ") peta " + mapId + " diperbarui ke versi " + after.version }]
+    },
+    mutator: (draft) => {
+      applyMapUpdatedToDraft(draft, { map: after });
+    }
   });
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, map: after, events: [result.event] };
@@ -6754,13 +7419,13 @@ var TILE_RESERVATION_FIELDS = Object.freeze([
 ]);
 var TILE_RESERVATION_STATUSES = Object.freeze(["active", "fulfilled", "released", "expired"]);
 var DEFAULT_RESERVATION_TTL_TICKS = 30;
-function isPlainObject20(v) {
+function isPlainObject21(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString16(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError12(code, message) {
+function codedError13(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -6768,14 +7433,27 @@ function codedError12(code, message) {
 function err11(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager7(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager7(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
+function occupancyView(manager15, domains = ["spatial.maps", "spatial.occupancy", "spatial.routes", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "spatial-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("spatial.maps")) state.maps = view.read("spatial.maps");
+  if (domains.includes("spatial.occupancy")) state.occupancies = view.read("spatial.occupancy");
+  if (domains.includes("spatial.routes")) {
+    const routes = view.read("spatial.routes");
+    state.tileReservations = routes.tileReservations;
+    state.movements = routes.movements;
+  }
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
+}
 function validateOccupancy(entry, path = "occupancy") {
   const errors = [];
-  if (!isPlainObject20(entry)) {
+  if (!isPlainObject21(entry)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: entry === null ? "null" : typeof entry }] };
   }
   for (const key of Object.keys(entry)) {
@@ -6794,7 +7472,7 @@ function validateOccupancy(entry, path = "occupancy") {
 }
 function validateTileReservation(reservation, path = "tileReservation") {
   const errors = [];
-  if (!isPlainObject20(reservation)) {
+  if (!isPlainObject21(reservation)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: reservation === null ? "null" : typeof reservation }] };
   }
   for (const key of Object.keys(reservation)) {
@@ -6853,7 +7531,7 @@ function sortReservations(reservations) {
   return [...reservations].sort(compareReservations);
 }
 function canOccupy(readView4, entityId, mapId, x, y, options2 = {}) {
-  if (!isPlainObject20(readView4)) throw new TypeError("canOccupy: readView wajib objek state");
+  if (!isPlainObject21(readView4)) throw new TypeError("canOccupy: readView wajib objek state");
   if (!isNonEmptyString16(entityId)) throw new TypeError("canOccupy: entityId wajib string tidak kosong");
   const map = findMap(readView4, mapId);
   if (!map) return { ok: false, reason: "MAP_NOT_FOUND" };
@@ -6877,7 +7555,7 @@ function getOccupants(state, mapId, x, y) {
 }
 function upsertOccupancy(draft, record) {
   const check = validateOccupancy(record);
-  if (!check.valid) throw codedError12("OCCUPANCY_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError13("OCCUPANCY_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.occupancies)) draft.occupancies = [];
   const index = draft.occupancies.findIndex((o) => o && o.mapId === record.mapId && o.x === record.x && o.y === record.y);
   if (index >= 0) draft.occupancies[index] = canonicalClone(record);
@@ -6888,12 +7566,12 @@ function removeOccupancy(draft, mapId, x, y) {
   draft.occupancies = draft.occupancies.filter((o) => !(o && o.mapId === mapId && o.x === x && o.y === y));
 }
 function applyEntityMovedToDraft(draft, payload) {
-  if (!isPlainObject20(payload) || !isNonEmptyString16(payload.entityId) || !Array.isArray(payload.occupanciesAfter)) {
-    throw codedError12("OCCUPANCY_INVALID", "payload ENTITY_MOVED wajib {entityId, occupanciesAfter[]}");
+  if (!isPlainObject21(payload) || !isNonEmptyString16(payload.entityId) || !Array.isArray(payload.occupanciesAfter)) {
+    throw codedError13("OCCUPANCY_INVALID", "payload ENTITY_MOVED wajib {entityId, occupanciesAfter[]}");
   }
   if (!Array.isArray(draft.occupancies)) draft.occupancies = [];
   for (const record of payload.occupanciesAfter) {
-    if (!isPlainObject20(record)) throw codedError12("OCCUPANCY_INVALID", "occupanciesAfter berisi non-objek");
+    if (!isPlainObject21(record)) throw codedError13("OCCUPANCY_INVALID", "occupanciesAfter berisi non-objek");
     if (Array.isArray(record.entityIds) && record.entityIds.length === 0) {
       removeOccupancy(draft, record.mapId, record.x, record.y);
     } else {
@@ -6911,27 +7589,27 @@ function applyEntityMovedToDraft(draft, payload) {
   }
 }
 function applyReservationCreatedToDraft(draft, payload) {
-  if (!isPlainObject20(payload) || !isPlainObject20(payload.reservation)) {
-    throw codedError12("RESERVATION_INVALID", "payload MOVE_RESERVED wajib {reservation}");
+  if (!isPlainObject21(payload) || !isPlainObject21(payload.reservation)) {
+    throw codedError13("RESERVATION_INVALID", "payload MOVE_RESERVED wajib {reservation}");
   }
   const check = validateTileReservation(payload.reservation);
-  if (!check.valid) throw codedError12("RESERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError13("RESERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.tileReservations)) draft.tileReservations = [];
   if (draft.tileReservations.some((r) => r && r.id === payload.reservation.id)) {
-    throw codedError12("RESERVATION_DUPLICATE", "reservasi sudah ada: " + payload.reservation.id);
+    throw codedError13("RESERVATION_DUPLICATE", "reservasi sudah ada: " + payload.reservation.id);
   }
   draft.tileReservations.push(canonicalClone(payload.reservation));
   return canonicalClone(payload.reservation);
 }
 function applyReservationUpdatedToDraft(draft, payload) {
-  if (!isPlainObject20(payload) || !isPlainObject20(payload.reservation)) {
-    throw codedError12("RESERVATION_INVALID", "payload wajib {reservation} after-state penuh");
+  if (!isPlainObject21(payload) || !isPlainObject21(payload.reservation)) {
+    throw codedError13("RESERVATION_INVALID", "payload wajib {reservation} after-state penuh");
   }
   const check = validateTileReservation(payload.reservation);
-  if (!check.valid) throw codedError12("RESERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError13("RESERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.tileReservations)) draft.tileReservations = [];
   const index = draft.tileReservations.findIndex((r) => r && r.id === payload.reservation.id);
-  if (index < 0) throw codedError12("RESERVATION_NOT_FOUND", "reservasi tidak ditemukan: " + payload.reservation.id);
+  if (index < 0) throw codedError13("RESERVATION_NOT_FOUND", "reservasi tidak ditemukan: " + payload.reservation.id);
   draft.tileReservations[index] = canonicalClone(payload.reservation);
   return canonicalClone(payload.reservation);
 }
@@ -6944,10 +7622,10 @@ function tileReservationReleasedReducer(draft, event) {
 function tileReservationExpiredReducer(draft, event) {
   applyReservationUpdatedToDraft(draft, event.payload);
 }
-function placeEntity(manager14, entityId, mapId, x, y, options2 = {}) {
+function placeEntity(manager15, entityId, mapId, x, y, options2 = {}) {
   const fn = "placeEntity";
-  assertManager7(manager14, fn);
-  const state = manager14.getState();
+  assertManager7(manager15, fn);
+  const { state, revision } = occupancyView(manager15, ["spatial.maps", "spatial.occupancy"]);
   const check = canOccupy(state, entityId, mapId, x, y);
   if (!check.ok) return { ok: false, reason: check.reason, events: [] };
   const from = findEntityPosition(state, entityId);
@@ -6972,14 +7650,20 @@ function placeEntity(manager14, entityId, mapId, x, y, options2 = {}) {
     entityIds: [.../* @__PURE__ */ new Set([...targetBefore ? targetBefore.entityIds : [], entityId])].sort()
   });
   const payload = { entityId, from, to: { mapId, x, y }, occupanciesAfter, movement: null, reservation: null };
-  const result = manager14.dispatchNew({
-    type: "ENTITY_MOVED",
-    targetIds: [entityId],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "spatial-engine", description: entityId + " ditempatkan di peta " + mapId + " (" + x + "," + y + ")" }]
-  }, (draft) => {
-    applyEntityMovedToDraft(draft, payload);
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "spatial-engine",
+    reads: ["spatial.maps", "spatial.occupancy"],
+    expectedRevision: revision,
+    event: {
+      type: "ENTITY_MOVED",
+      targetIds: [entityId],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "spatial-engine", description: entityId + " ditempatkan di peta " + mapId + " (" + x + "," + y + ")" }]
+    },
+    mutator: (draft) => {
+      applyEntityMovedToDraft(draft, payload);
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, changed: true, position: { mapId, x, y }, events: [result.event] };
@@ -6995,11 +7679,11 @@ function reservationConflicts(state, candidate2) {
   const occupantCount = occupancy ? occupancy.entityIds.filter((id) => id !== candidate2.entityId).length : 0;
   return occupantCount + active.length >= tile.capacity ? "TILE_FULL" : null;
 }
-function reserveTile(manager14, input2) {
+function reserveTile(manager15, input2) {
   const fn = "reserveTile";
-  assertManager7(manager14, fn);
-  if (!isPlainObject20(input2)) throw new TypeError(fn + ": input wajib objek");
-  const state = manager14.getState();
+  assertManager7(manager15, fn);
+  if (!isPlainObject21(input2)) throw new TypeError(fn + ": input wajib objek");
+  const { state, revision } = occupancyView(manager15);
   const tick = input2.startTick ?? state.currentTime.tick;
   if (!Number.isSafeInteger(tick) || tick < 0) throw new RangeError(fn + ": startTick wajib integer >= 0");
   const routeIndex = input2.routeIndex ?? 0;
@@ -7026,14 +7710,20 @@ function reserveTile(manager14, input2) {
   }
   const conflict = reservationConflicts(state, reservation);
   if (conflict) return { ok: false, reason: conflict, events: [] };
-  const result = manager14.dispatchNew({
-    type: "MOVE_RESERVED",
-    targetIds: [input2.entityId],
-    causeType: "SYSTEM",
-    payload: { reservation },
-    effects: [{ system: "spatial-engine", description: "Tile (" + input2.x + "," + input2.y + ") peta " + input2.mapId + " direservasi untuk " + input2.entityId }]
-  }, (draft) => {
-    applyReservationCreatedToDraft(draft, { reservation });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "spatial-engine",
+    reads: ["spatial.maps", "spatial.occupancy", "spatial.routes", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "MOVE_RESERVED",
+      targetIds: [input2.entityId],
+      causeType: "SYSTEM",
+      payload: { reservation },
+      effects: [{ system: "spatial-engine", description: "Tile (" + input2.x + "," + input2.y + ") peta " + input2.mapId + " direservasi untuk " + input2.entityId }]
+    },
+    mutator: (draft) => {
+      applyReservationCreatedToDraft(draft, { reservation });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, reservation, changed: true, events: [result.event] };
@@ -7046,46 +7736,59 @@ function canOccupyAt(state, entityId, mapId, x, y) {
   if (!tile || !tile.passable) return { ok: false, reason: "TILE_IMPASSABLE" };
   return { ok: true, reason: null };
 }
-function releaseReservation(manager14, reservationId, options2 = {}) {
+function releaseReservation(manager15, reservationId, options2 = {}) {
   const fn = "releaseReservation";
-  assertManager7(manager14, fn);
-  const state = manager14.getState();
+  assertManager7(manager15, fn);
+  const { state, revision } = occupancyView(manager15, ["spatial.routes"]);
   const current = findReservation(state, reservationId);
-  if (!current) throw codedError12("RESERVATION_NOT_FOUND", "reservasi tidak ditemukan: " + reservationId);
+  if (!current) throw codedError13("RESERVATION_NOT_FOUND", "reservasi tidak ditemukan: " + reservationId);
   if (current.status !== "active") {
     return { ok: true, changed: false, reservation: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: "released" };
-  const result = manager14.dispatchNew({
-    type: "TILE_RESERVATION_RELEASED",
-    targetIds: [current.entityId],
-    causeType: "SYSTEM",
-    payload: { reservation: after, reason: options2.reason ?? "released" },
-    effects: [{ system: "spatial-engine", description: "Reservasi " + reservationId + " dilepas" }]
-  }, (draft) => {
-    applyReservationUpdatedToDraft(draft, { reservation: after });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "spatial-engine",
+    reads: ["spatial.routes"],
+    expectedRevision: revision,
+    event: {
+      type: "TILE_RESERVATION_RELEASED",
+      targetIds: [current.entityId],
+      causeType: "SYSTEM",
+      payload: { reservation: after, reason: options2.reason ?? "released" },
+      effects: [{ system: "spatial-engine", description: "Reservasi " + reservationId + " dilepas" }]
+    },
+    mutator: (draft) => {
+      applyReservationUpdatedToDraft(draft, { reservation: after });
+    }
   });
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, changed: true, reservation: after, events: [result.event] };
 }
-function sweepReservations(manager14) {
+function sweepReservations(manager15) {
   const fn = "sweepReservations";
-  assertManager7(manager14, fn);
-  const state = manager14.getState();
+  assertManager7(manager15, fn);
+  const { state } = occupancyView(manager15, ["spatial.routes", "world.time"]);
   const tick = state.currentTime.tick;
   const due = (Array.isArray(state.tileReservations) ? state.tileReservations : []).filter((r) => r && r.status === "active" && r.expiresTick <= tick).sort(compareReservations);
   const expiredIds = [];
   const events = [];
   for (const reservation of due) {
     const after = { ...canonicalClone(reservation), status: "expired" };
-    const result = manager14.dispatchNew({
-      type: "TILE_RESERVATION_EXPIRED",
-      targetIds: [reservation.entityId],
-      causeType: "SYSTEM",
-      payload: { reservation: after, reason: "expired" },
-      effects: [{ system: "spatial-engine", description: "Reservasi " + reservation.id + " kedaluwarsa" }]
-    }, (draft) => {
-      applyReservationUpdatedToDraft(draft, { reservation: after });
+    const { revision } = occupancyView(manager15, ["spatial.routes", "world.time"]);
+    const result = dispatchSystemCommand(manager15, {
+      systemId: "spatial-engine",
+      reads: ["spatial.routes", "world.time"],
+      expectedRevision: revision,
+      event: {
+        type: "TILE_RESERVATION_EXPIRED",
+        targetIds: [reservation.entityId],
+        causeType: "SYSTEM",
+        payload: { reservation: after, reason: "expired" },
+        effects: [{ system: "spatial-engine", description: "Reservasi " + reservation.id + " kedaluwarsa" }]
+      },
+      mutator: (draft) => {
+        applyReservationUpdatedToDraft(draft, { reservation: after });
+      }
     });
     if (!result.ok) return { ok: false, expiredIds, events, result };
     expiredIds.push(reservation.id);
@@ -7121,13 +7824,13 @@ var MOVE_BLOCKED_REASONS = Object.freeze([
   "OUT_OF_BOUNDS"
 ]);
 var DEFAULT_MOVEMENT_POLICY_VERSION = "spatial-movement-v1";
-function isPlainObject21(v) {
+function isPlainObject22(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString17(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError13(code, message) {
+function codedError14(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -7135,17 +7838,30 @@ function codedError13(code, message) {
 function err12(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager8(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager8(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
+function spatialView(manager15, domains = ["spatial.maps", "spatial.occupancy", "spatial.routes", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "spatial-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("spatial.maps")) state.maps = view.read("spatial.maps");
+  if (domains.includes("spatial.occupancy")) state.occupancies = view.read("spatial.occupancy");
+  if (domains.includes("spatial.routes")) {
+    const routes = view.read("spatial.routes");
+    state.tileReservations = routes.tileReservations;
+    state.movements = routes.movements;
+  }
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
+}
 function coordValid(c) {
-  return isPlainObject21(c) && Number.isSafeInteger(c.x) && Number.isSafeInteger(c.y);
+  return isPlainObject22(c) && Number.isSafeInteger(c.x) && Number.isSafeInteger(c.y);
 }
 function validateMovement(movement, path = "movement") {
   const errors = [];
-  if (!isPlainObject21(movement)) {
+  if (!isPlainObject22(movement)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: movement === null ? "null" : typeof movement }] };
   }
   for (const key of Object.keys(movement)) {
@@ -7207,24 +7923,24 @@ function findMovementByEntity(state, entityId) {
   return (Array.isArray(state.movements) ? state.movements : []).find((m) => m && m.entityId === entityId && (m.status === "active" || m.status === "blocked")) ?? null;
 }
 function applyMovementStartedToDraft(draft, payload) {
-  if (!isPlainObject21(payload) || !isPlainObject21(payload.movement)) {
-    throw codedError13("MOVEMENT_INVALID", "payload MOVEMENT_STARTED wajib {movement}");
+  if (!isPlainObject22(payload) || !isPlainObject22(payload.movement)) {
+    throw codedError14("MOVEMENT_INVALID", "payload MOVEMENT_STARTED wajib {movement}");
   }
   return upsertMovement(draft, payload.movement, true);
 }
 function applyMovementUpdatedToDraft(draft, payload) {
-  if (!isPlainObject21(payload) || !isPlainObject21(payload.movement)) {
-    throw codedError13("MOVEMENT_INVALID", "payload wajib {movement} after-state penuh");
+  if (!isPlainObject22(payload) || !isPlainObject22(payload.movement)) {
+    throw codedError14("MOVEMENT_INVALID", "payload wajib {movement} after-state penuh");
   }
   return upsertMovement(draft, payload.movement, false);
 }
 function upsertMovement(draft, movement, mustBeNew) {
   const check = validateMovement(movement);
-  if (!check.valid) throw codedError13("MOVEMENT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError14("MOVEMENT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.movements)) draft.movements = [];
   const index = draft.movements.findIndex((m) => m && m.id === movement.id);
-  if (mustBeNew && index >= 0) throw codedError13("MOVEMENT_DUPLICATE", "movement sudah ada: " + movement.id);
-  if (!mustBeNew && index < 0) throw codedError13("MOVEMENT_NOT_FOUND", "movement tidak ditemukan: " + movement.id);
+  if (mustBeNew && index >= 0) throw codedError14("MOVEMENT_DUPLICATE", "movement sudah ada: " + movement.id);
+  if (!mustBeNew && index < 0) throw codedError14("MOVEMENT_NOT_FOUND", "movement tidak ditemukan: " + movement.id);
   if (index >= 0) draft.movements[index] = canonicalClone(movement);
   else draft.movements.push(canonicalClone(movement));
   return canonicalClone(movement);
@@ -7244,11 +7960,11 @@ function portalTraversedReducer(draft, event) {
 function movementUpdatedReducer(draft, event) {
   applyMovementUpdatedToDraft(draft, event.payload);
 }
-function startMovement(manager14, entityId, route, options2 = {}) {
+function startMovement(manager15, entityId, route, options2 = {}) {
   const fn = "startMovement";
-  assertManager8(manager14, fn);
+  assertManager8(manager15, fn);
   if (!isNonEmptyString17(entityId)) throw new TypeError(fn + ": entityId wajib string tidak kosong");
-  const state = manager14.getState();
+  const { state, revision } = spatialView(manager15);
   const position = findEntityPosition(state, entityId);
   if (!position) return { ok: false, reason: "ENTITY_NOT_PLACED", events: [] };
   const map = findMap(state, position.mapId);
@@ -7292,14 +8008,20 @@ function startMovement(manager14, entityId, route, options2 = {}) {
     updatedTick: tick,
     policyVersion: options2.policyVersion ?? DEFAULT_MOVEMENT_POLICY_VERSION
   };
-  const result = manager14.dispatchNew({
-    type: "MOVEMENT_STARTED",
-    targetIds: [entityId],
-    causeType: "SYSTEM",
-    payload: { movement },
-    effects: [{ system: "spatial-engine", description: "Gerakan " + entityId + " dimulai (" + route.length + " tile)" }]
-  }, (draft) => {
-    applyMovementStartedToDraft(draft, { movement });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "spatial-engine",
+    reads: ["spatial.maps", "spatial.occupancy", "spatial.routes", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "MOVEMENT_STARTED",
+      targetIds: [entityId],
+      causeType: "SYSTEM",
+      payload: { movement },
+      effects: [{ system: "spatial-engine", description: "Gerakan " + entityId + " dimulai (" + route.length + " tile)" }]
+    },
+    mutator: (draft) => {
+      applyMovementStartedToDraft(draft, { movement });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, movement, events: [result.event] };
@@ -7340,8 +8062,8 @@ function blockReason(state, movement, next) {
   }
   return null;
 }
-function attemptStep(manager14, movement, tick) {
-  const state = manager14.getState();
+function attemptStep(manager15, movement, tick) {
+  const { state, revision } = spatialView(manager15, ["spatial.maps", "spatial.occupancy", "spatial.routes"]);
   const next = movement.route[movement.routeIndex + 1];
   const reason = blockReason(state, movement, next);
   if (reason) {
@@ -7351,14 +8073,20 @@ function attemptStep(manager14, movement, tick) {
       ticksIntoStep: 0,
       updatedTick: tick
     };
-    const result2 = manager14.dispatchNew({
-      type: "MOVE_BLOCKED",
-      targetIds: [movement.entityId],
-      causeType: "SYSTEM",
-      payload: { movement: after, reason },
-      effects: [{ system: "spatial-engine", description: movement.entityId + " terblokir di (" + next.x + "," + next.y + "): " + reason }]
-    }, (draft) => {
-      applyMovementUpdatedToDraft(draft, { movement: after });
+    const result2 = dispatchSystemCommand(manager15, {
+      systemId: "spatial-engine",
+      reads: ["spatial.maps", "spatial.occupancy", "spatial.routes"],
+      expectedRevision: revision,
+      event: {
+        type: "MOVE_BLOCKED",
+        targetIds: [movement.entityId],
+        causeType: "SYSTEM",
+        payload: { movement: after, reason },
+        effects: [{ system: "spatial-engine", description: movement.entityId + " terblokir di (" + next.x + "," + next.y + "): " + reason }]
+      },
+      mutator: (draft) => {
+        applyMovementUpdatedToDraft(draft, { movement: after });
+      }
     });
     if (!result2.ok) return { ok: false, reason: "DISPATCH_FAILED", result: result2, events: [] };
     return { ok: false, reason, movement: after, events: [result2.event] };
@@ -7385,27 +8113,33 @@ function attemptStep(manager14, movement, tick) {
     movement: movementAfter,
     reservation: reservationAfter
   };
-  const result = manager14.dispatchNew({
-    type: "ENTITY_MOVED",
-    targetIds: [movement.entityId],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "spatial-engine", description: movement.entityId + " berpindah ke (" + next.x + "," + next.y + ")" }]
-  }, (draft) => {
-    applyEntityMovedToDraft(draft, payload);
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "spatial-engine",
+    reads: ["spatial.maps", "spatial.occupancy", "spatial.routes"],
+    expectedRevision: revision,
+    event: {
+      type: "ENTITY_MOVED",
+      targetIds: [movement.entityId],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "spatial-engine", description: movement.entityId + " berpindah ke (" + next.x + "," + next.y + ")" }]
+    },
+    mutator: (draft) => {
+      applyEntityMovedToDraft(draft, payload);
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, movement: movementAfter, events: [result.event] };
 }
-function advanceMovement(manager14, entityId, ticks, options2 = {}) {
+function advanceMovement(manager15, entityId, ticks, options2 = {}) {
   const fn = "advanceMovement";
-  assertManager8(manager14, fn);
+  assertManager8(manager15, fn);
   if (!Number.isSafeInteger(ticks) || ticks < 0) throw new RangeError(fn + ": ticks wajib integer >= 0");
   const events = [];
-  const swept = sweepReservations(manager14);
+  const swept = sweepReservations(manager15);
   if (!swept.ok) return { ok: false, reason: "DISPATCH_FAILED", events };
   events.push(...swept.events);
-  const state = manager14.getState();
+  const { state } = spatialView(manager15, ["spatial.routes", "world.time"]);
   let movement = findMovementByEntity(state, entityId);
   if (!movement) return { ok: false, reason: "MOVEMENT_NOT_FOUND", events };
   const tick = options2.tick ?? state.currentTime.tick;
@@ -7417,7 +8151,7 @@ function advanceMovement(manager14, entityId, ticks, options2 = {}) {
   let steps = 0;
   while (accumulated >= duration && movement.routeIndex < movement.route.length - 1) {
     accumulated -= duration;
-    const stepped = attemptStep(manager14, movement, tick);
+    const stepped = attemptStep(manager15, movement, tick);
     events.push(...stepped.events ?? []);
     if (!stepped.ok) {
       return {
@@ -7437,14 +8171,21 @@ function advanceMovement(manager14, entityId, ticks, options2 = {}) {
       ticksIntoStep: accumulated,
       updatedTick: tick
     };
-    const result = manager14.dispatchNew({
-      type: "MOVEMENT_UPDATED",
-      targetIds: [entityId],
-      causeType: "SYSTEM",
-      payload: { movement: after },
-      effects: [{ system: "spatial-engine", description: "Progres gerakan " + entityId + " " + accumulated + "/" + duration + " tick" }]
-    }, (draft) => {
-      applyMovementUpdatedToDraft(draft, { movement: after });
+    const { revision } = spatialView(manager15, ["spatial.routes", "world.time"]);
+    const result = dispatchSystemCommand(manager15, {
+      systemId: "spatial-engine",
+      reads: ["spatial.routes", "world.time"],
+      expectedRevision: revision,
+      event: {
+        type: "MOVEMENT_UPDATED",
+        targetIds: [entityId],
+        causeType: "SYSTEM",
+        payload: { movement: after },
+        effects: [{ system: "spatial-engine", description: "Progres gerakan " + entityId + " " + accumulated + "/" + duration + " tick" }]
+      },
+      mutator: (draft) => {
+        applyMovementUpdatedToDraft(draft, { movement: after });
+      }
     });
     if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", movement, events };
     events.push(result.event);
@@ -7452,16 +8193,16 @@ function advanceMovement(manager14, entityId, ticks, options2 = {}) {
   }
   return { ok: true, movement: canonicalClone(movement), steps, events };
 }
-function reserveNextTile(manager14, entityId, options2 = {}) {
+function reserveNextTile(manager15, entityId, options2 = {}) {
   const fn = "reserveNextTile";
-  assertManager8(manager14, fn);
-  const state = manager14.getState();
+  assertManager8(manager15, fn);
+  const { state } = spatialView(manager15, ["spatial.routes"]);
   const movement = findMovementByEntity(state, entityId);
   if (!movement) return { ok: false, reason: "MOVEMENT_NOT_FOUND", events: [] };
   if (movement.status !== "active") return { ok: false, reason: "MOVEMENT_NOT_ACTIVE", events: [] };
   const next = movement.route[movement.routeIndex + 1];
   if (!next) return { ok: false, reason: "ROUTE_FINISHED", events: [] };
-  return reserveTile(manager14, {
+  return reserveTile(manager15, {
     entityId,
     mapId: movement.mapId,
     x: next.x,
@@ -7472,14 +8213,14 @@ function reserveNextTile(manager14, entityId, options2 = {}) {
     ttlTicks: options2.ttlTicks
   });
 }
-function cancelMovement(manager14, entityId) {
+function cancelMovement(manager15, entityId) {
   const fn = "cancelMovement";
-  assertManager8(manager14, fn);
-  const state = manager14.getState();
+  assertManager8(manager15, fn);
+  const { state, revision } = spatialView(manager15, ["spatial.routes", "world.time"]);
   const movement = findMovementByEntity(state, entityId);
   if (!movement) {
     const any = (Array.isArray(state.movements) ? state.movements : []).filter((m) => m && m.entityId === entityId).pop() ?? null;
-    if (!any) throw codedError13("MOVEMENT_NOT_FOUND", "movement tidak ditemukan untuk: " + entityId);
+    if (!any) throw codedError14("MOVEMENT_NOT_FOUND", "movement tidak ditemukan untuk: " + entityId);
     return { ok: true, changed: false, movement: canonicalClone(any), events: [] };
   }
   const tick = state.currentTime.tick;
@@ -7488,22 +8229,28 @@ function cancelMovement(manager14, entityId) {
     status: "cancelled",
     updatedTick: tick
   };
-  const result = manager14.dispatchNew({
-    type: "MOVEMENT_UPDATED",
-    targetIds: [entityId],
-    causeType: "SYSTEM",
-    payload: { movement: after, outcome: "cancelled" },
-    effects: [{ system: "spatial-engine", description: "Gerakan " + entityId + " dibatalkan" }]
-  }, (draft) => {
-    applyMovementUpdatedToDraft(draft, { movement: after });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "spatial-engine",
+    reads: ["spatial.routes", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "MOVEMENT_UPDATED",
+      targetIds: [entityId],
+      causeType: "SYSTEM",
+      payload: { movement: after, outcome: "cancelled" },
+      effects: [{ system: "spatial-engine", description: "Gerakan " + entityId + " dibatalkan" }]
+    },
+    mutator: (draft) => {
+      applyMovementUpdatedToDraft(draft, { movement: after });
+    }
   });
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, changed: true, movement: after, events: [result.event] };
 }
-function traversePortal(manager14, entityId, portalId, options2 = {}) {
+function traversePortal(manager15, entityId, portalId, options2 = {}) {
   const fn = "traversePortal";
-  assertManager8(manager14, fn);
-  const state = manager14.getState();
+  assertManager8(manager15, fn);
+  const { state, revision } = spatialView(manager15, ["spatial.maps", "spatial.occupancy", "spatial.routes"]);
   const from = findEntityPosition(state, entityId);
   if (!from) return { ok: false, reason: "ENTITY_NOT_PLACED", events: [] };
   if (findMovementByEntity(state, entityId)) {
@@ -7541,21 +8288,27 @@ function traversePortal(manager14, entityId, portalId, options2 = {}) {
     movement: null,
     reservation: null
   };
-  const result = manager14.dispatchNew({
-    type: "PORTAL_TRAVERSED",
-    targetIds: [entityId],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "spatial-engine", description: entityId + " melewati portal " + portalId + " ke peta " + portal.toMapId }]
-  }, (draft) => {
-    applyEntityMovedToDraft(draft, payload);
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "spatial-engine",
+    reads: ["spatial.maps", "spatial.occupancy", "spatial.routes"],
+    expectedRevision: revision,
+    event: {
+      type: "PORTAL_TRAVERSED",
+      targetIds: [entityId],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "spatial-engine", description: entityId + " melewati portal " + portalId + " ke peta " + portal.toMapId }]
+    },
+    mutator: (draft) => {
+      applyEntityMovedToDraft(draft, payload);
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, position: to, events: [result.event] };
 }
 function interpolateRoutePosition(movement, progressMilli = null) {
   const check = validateMovement(movement);
-  if (!check.valid) throw codedError13("MOVEMENT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError14("MOVEMENT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   const current = movement.route[movement.routeIndex];
   const next = movement.route[movement.routeIndex + 1] ?? current;
   const duration = stepDurationTicks(movement.tileSizeMm, movement.speedMmPerTick);
@@ -7597,13 +8350,13 @@ var ACTION_INSTANCE_STATUSES = Object.freeze([
   "cancelled"
 ]);
 var ACTION_INSTANCE_TERMINAL_STATUSES = Object.freeze(["completed", "failed", "cancelled"]);
-function isPlainObject22(v) {
+function isPlainObject23(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString18(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError14(code, message) {
+function codedError15(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -7613,7 +8366,7 @@ function err13(errors, path, expected, actual) {
 }
 function validateActionInstance(instance, path = "actionInstance") {
   const errors = [];
-  if (!isPlainObject22(instance)) {
+  if (!isPlainObject23(instance)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: instance === null ? "null" : typeof instance }] };
   }
   for (const key of Object.keys(instance)) {
@@ -7628,7 +8381,7 @@ function validateActionInstance(instance, path = "actionInstance") {
   if (instance.targetRef !== null && !isNonEmptyString18(instance.targetRef)) {
     err13(errors, path + ".targetRef", "string tidak kosong | null", instance.targetRef);
   }
-  if (!isPlainObject22(instance.parameters) || !isJsonSafeValue(instance.parameters)) {
+  if (!isPlainObject23(instance.parameters) || !isJsonSafeValue(instance.parameters)) {
     err13(errors, path + ".parameters", "plain object JSON-safe", typeof instance.parameters);
   }
   if (!ACTION_INSTANCE_STATUSES.includes(instance.status)) {
@@ -7673,7 +8426,7 @@ function createActionInstanceId(actorId, actionId, targetRef, requestedTick, com
   return "actinst_" + hashString53(stableStringify([actorId, actionId, targetRef, requestedTick]));
 }
 function createActionInstance(input2) {
-  if (!isPlainObject22(input2)) throw new TypeError("createActionInstance: input wajib objek");
+  if (!isPlainObject23(input2)) throw new TypeError("createActionInstance: input wajib objek");
   const instance = {
     id: input2.id ?? createActionInstanceId(
       input2.actorId,
@@ -7696,7 +8449,7 @@ function createActionInstance(input2) {
   };
   const check = validateActionInstance(instance);
   if (!check.valid) {
-    throw codedError14("ACTION_INSTANCE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError15("ACTION_INSTANCE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   return canonicalClone(instance);
 }
@@ -7704,31 +8457,31 @@ function findActionInstance(state, instanceId) {
   return (Array.isArray(state.actionInstances) ? state.actionInstances : []).find((i) => i && i.id === instanceId) ?? null;
 }
 function applyActionInstanceCreatedToDraft(draft, payload) {
-  if (!isPlainObject22(payload) || !isPlainObject22(payload.instance)) {
-    throw codedError14("ACTION_INSTANCE_INVALID", "payload ACTION_PROPOSED wajib {instance}");
+  if (!isPlainObject23(payload) || !isPlainObject23(payload.instance)) {
+    throw codedError15("ACTION_INSTANCE_INVALID", "payload ACTION_PROPOSED wajib {instance}");
   }
   const check = validateActionInstance(payload.instance);
   if (!check.valid) {
-    throw codedError14("ACTION_INSTANCE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError15("ACTION_INSTANCE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.actionInstances)) draft.actionInstances = [];
   if (draft.actionInstances.some((i) => i && i.id === payload.instance.id)) {
-    throw codedError14("ACTION_INSTANCE_DUPLICATE", "action instance sudah ada: " + payload.instance.id);
+    throw codedError15("ACTION_INSTANCE_DUPLICATE", "action instance sudah ada: " + payload.instance.id);
   }
   draft.actionInstances.push(canonicalClone(payload.instance));
   return canonicalClone(payload.instance);
 }
 function applyActionInstanceUpdatedToDraft(draft, payload) {
-  if (!isPlainObject22(payload) || !isPlainObject22(payload.instance)) {
-    throw codedError14("ACTION_INSTANCE_INVALID", "payload wajib {instance} after-state penuh");
+  if (!isPlainObject23(payload) || !isPlainObject23(payload.instance)) {
+    throw codedError15("ACTION_INSTANCE_INVALID", "payload wajib {instance} after-state penuh");
   }
   const check = validateActionInstance(payload.instance);
   if (!check.valid) {
-    throw codedError14("ACTION_INSTANCE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError15("ACTION_INSTANCE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (!Array.isArray(draft.actionInstances)) draft.actionInstances = [];
   const index = draft.actionInstances.findIndex((i) => i && i.id === payload.instance.id);
-  if (index < 0) throw codedError14("ACTION_INSTANCE_NOT_FOUND", "action instance tidak ditemukan: " + payload.instance.id);
+  if (index < 0) throw codedError15("ACTION_INSTANCE_NOT_FOUND", "action instance tidak ditemukan: " + payload.instance.id);
   draft.actionInstances[index] = canonicalClone(payload.instance);
   return canonicalClone(payload.instance);
 }
@@ -7757,13 +8510,13 @@ var ACTION_DEFINITION_FIELDS = Object.freeze([
 var DURATION_KINDS = Object.freeze(["instant", "fixed", "condition"]);
 var INTERRUPTION_POLICIES = Object.freeze(["never", "safe-boundary", "any-boundary"]);
 var RESOURCE_COST_FIELDS = Object.freeze(["resourceId", "quantityMilli"]);
-function isPlainObject23(v) {
+function isPlainObject24(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString19(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError15(code, message) {
+function codedError16(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -7776,7 +8529,7 @@ function stringArrayValid5(v, allowEmpty = true) {
 }
 function validateActionDefinition(definition, path = "actionDefinition") {
   const errors = [];
-  if (!isPlainObject23(definition)) {
+  if (!isPlainObject24(definition)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: definition === null ? "null" : typeof definition }] };
   }
   for (const key of Object.keys(definition)) {
@@ -7793,7 +8546,7 @@ function validateActionDefinition(definition, path = "actionDefinition") {
     }
   }
   const duration = definition.durationPolicy;
-  if (!isPlainObject23(duration) || !DURATION_KINDS.includes(duration.kind)) {
+  if (!isPlainObject24(duration) || !DURATION_KINDS.includes(duration.kind)) {
     err14(errors, path + ".durationPolicy.kind", DURATION_KINDS.join("|"), duration && duration.kind);
   } else {
     for (const key of Object.keys(duration)) {
@@ -7811,7 +8564,7 @@ function validateActionDefinition(definition, path = "actionDefinition") {
     const seen = /* @__PURE__ */ new Set();
     definition.resourceCosts.forEach((cost, i) => {
       const p = path + ".resourceCosts[" + i + "]";
-      if (!isPlainObject23(cost)) {
+      if (!isPlainObject24(cost)) {
         err14(errors, p, "plain object", typeof cost);
         return;
       }
@@ -7844,10 +8597,10 @@ function createActionRegistry(definitions) {
   for (const definition of definitions) {
     const check = validateActionDefinition(definition);
     if (!check.valid) {
-      throw codedError15("ACTION_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+      throw codedError16("ACTION_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     }
     if (byId.has(definition.actionId)) {
-      throw codedError15("ACTION_DEFINITION_DUPLICATE", "actionId duplikat: " + definition.actionId);
+      throw codedError16("ACTION_DEFINITION_DUPLICATE", "actionId duplikat: " + definition.actionId);
     }
     byId.set(definition.actionId, Object.freeze({
       ...definition,
@@ -7885,7 +8638,7 @@ function kindMatches(allowedKinds, actualKind) {
 function plannedDurationTicks(definition) {
   const check = validateActionDefinition(definition);
   if (!check.valid) {
-    throw codedError15("ACTION_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError16("ACTION_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   return definition.durationPolicy.kind === "condition" ? null : definition.durationPolicy.ticks;
 }
@@ -7922,25 +8675,46 @@ var ACTION_FAILURE_CODES = Object.freeze([
   "EFFECT_HANDLER_MISSING",
   "CONDITION_UNMET"
 ]);
-function isPlainObject24(v) {
+function isPlainObject25(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString20(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError16(code, message) {
+function codedError17(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
 }
-function assertManager9(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager9(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
+function actionView(manager15, domains = ["character.identity", "character.needs", "action.instances", "action.reservations", "spatial.maps", "spatial.occupancy", "spatial.routes", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "action-system");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("character.needs")) {
+    const needs = view.read("character.needs");
+    state.lifeStates = needs.lifeStates;
+    state.lifeStatesV2 = needs.lifeStatesV2;
+  }
+  if (domains.includes("action.instances")) state.actionInstances = view.read("action.instances");
+  if (domains.includes("action.reservations")) state.actionReservations = view.read("action.reservations");
+  if (domains.includes("spatial.maps")) state.maps = view.read("spatial.maps");
+  if (domains.includes("spatial.occupancy")) state.occupancies = view.read("spatial.occupancy");
+  if (domains.includes("spatial.routes")) {
+    const routes = view.read("spatial.routes");
+    state.tileReservations = routes.tileReservations;
+    state.movements = routes.movements;
+  }
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
+}
 function validateActionReservation(reservation, path = "actionReservation") {
   const errors = [];
-  if (!isPlainObject24(reservation)) {
+  if (!isPlainObject25(reservation)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: reservation === null ? "null" : typeof reservation }] };
   }
   for (const key of Object.keys(reservation)) {
@@ -7973,11 +8747,11 @@ function heldMilliForResource(state, resourceId) {
   return (Array.isArray(state.actionReservations) ? state.actionReservations : []).filter((r) => r && r.resourceId === resourceId && r.status === "held").reduce((sum, r) => sum + r.quantityMilli, 0);
 }
 function applyActionReservationsToDraft(draft, reservations) {
-  if (!Array.isArray(reservations)) throw codedError16("ACTION_RESERVATION_INVALID", "reservations wajib array");
+  if (!Array.isArray(reservations)) throw codedError17("ACTION_RESERVATION_INVALID", "reservations wajib array");
   if (!Array.isArray(draft.actionReservations)) draft.actionReservations = [];
   for (const reservation of reservations) {
     const check = validateActionReservation(reservation);
-    if (!check.valid) throw codedError16("ACTION_RESERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (!check.valid) throw codedError17("ACTION_RESERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     const index = draft.actionReservations.findIndex((r) => r && r.id === reservation.id);
     if (index >= 0) draft.actionReservations[index] = canonicalClone(reservation);
     else draft.actionReservations.push(canonicalClone(reservation));
@@ -8001,8 +8775,8 @@ function actionInterruptedReducer(draft, event) {
 }
 function actionRejectedReducer(draft, event) {
   const payload = event.payload;
-  if (!isPlainObject24(payload) || !isNonEmptyString20(payload.actorId) || !isNonEmptyString20(payload.actionId) || !Array.isArray(payload.reasons) || payload.reasons.length === 0 || payload.reasons.some((r) => !isNonEmptyString20(r)) || !Number.isSafeInteger(payload.tick) || payload.tick < 0) {
-    throw codedError16("ACTION_REJECTED_INVALID", "payload ACTION_REJECTED wajib {actorId, actionId, reasons tidak kosong, tick}");
+  if (!isPlainObject25(payload) || !isNonEmptyString20(payload.actorId) || !isNonEmptyString20(payload.actionId) || !Array.isArray(payload.reasons) || payload.reasons.length === 0 || payload.reasons.some((r) => !isNonEmptyString20(r)) || !Number.isSafeInteger(payload.tick) || payload.tick < 0) {
+    throw codedError17("ACTION_REJECTED_INVALID", "payload ACTION_REJECTED wajib {actorId, actionId, reasons tidak kosong, tick}");
   }
 }
 function actorActive2(readView4, actorId) {
@@ -8035,25 +8809,25 @@ function resolveAvailableMilli(readView4, resourceId, actorId, options2) {
     const value = options2.resourceProvider(canonicalClone(readView4), resourceId, actorId);
     return Number.isSafeInteger(value) && value >= 0 ? value : null;
   }
-  if (isPlainObject24(options2.availableMilli)) {
+  if (isPlainObject25(options2.availableMilli)) {
     const value = options2.availableMilli[resourceId];
     return Number.isSafeInteger(value) && value >= 0 ? value : null;
   }
   return null;
 }
-function validateAction(manager14, input2, options2 = {}) {
+function validateAction(manager15, input2, options2 = {}) {
   const fn = "validateAction";
-  assertManager9(manager14, fn);
-  if (!isPlainObject24(input2) || !isNonEmptyString20(input2.actorId) || !isNonEmptyString20(input2.actionId)) {
+  assertManager9(manager15, fn);
+  if (!isPlainObject25(input2) || !isNonEmptyString20(input2.actorId) || !isNonEmptyString20(input2.actionId)) {
     throw new TypeError(fn + ": input wajib {actorId, actionId string tidak kosong}");
   }
-  const readView4 = manager14.getState();
+  const { state: readView4 } = actionView(manager15, ["character.identity", "character.needs", "action.reservations"]);
   const reasons = [];
   const character = characterOf2(readView4, input2.actorId);
   if (!character) reasons.push("ACTOR_NOT_FOUND");
   else if (!actorActive2(readView4, input2.actorId)) reasons.push("ACTOR_NOT_ACTIVE");
-  const registry2 = resolveActionRegistry(options2.registry ?? null);
-  const definition = registry2.get(input2.actionId);
+  const registry3 = resolveActionRegistry(options2.registry ?? null);
+  const definition = registry3.get(input2.actionId);
   if (!definition) {
     reasons.push("ACTION_NOT_FOUND");
     return { ok: false, reasons, definition: null };
@@ -8074,7 +8848,7 @@ function validateAction(manager14, input2, options2 = {}) {
     if (options2.targetExists(canonicalClone(readView4), targetRef) !== true) reasons.push("TARGET_INVALID");
   }
   const parameters = input2.parameters ?? {};
-  if (!isPlainObject24(parameters) || !isJsonSafeValue(parameters)) reasons.push("PARAMETERS_INVALID");
+  if (!isPlainObject25(parameters) || !isJsonSafeValue(parameters)) reasons.push("PARAMETERS_INVALID");
   const facts = resolveFacts(readView4, definition, input2, options2);
   if (!definition.preconditionIds.every((id) => facts.has(id))) reasons.push("PRECONDITION_UNMET");
   if (typeof options2.permissions === "function") {
@@ -8090,13 +8864,13 @@ function validateAction(manager14, input2, options2 = {}) {
   }
   return { ok: reasons.length === 0, reasons, definition: canonicalClone(definition) };
 }
-function proposeAction(manager14, input2, options2 = {}) {
+function proposeAction(manager15, input2, options2 = {}) {
   const fn = "proposeAction";
-  assertManager9(manager14, fn);
-  if (!isPlainObject24(input2) || !isNonEmptyString20(input2.actorId) || !isNonEmptyString20(input2.actionId)) {
+  assertManager9(manager15, fn);
+  if (!isPlainObject25(input2) || !isNonEmptyString20(input2.actorId) || !isNonEmptyString20(input2.actionId)) {
     throw new TypeError(fn + ": input wajib {actorId, actionId string tidak kosong}");
   }
-  const state = manager14.getState();
+  const { state, revision } = actionView(manager15, ["character.identity", "action.instances", "world.time"]);
   const tick = options2.tick ?? input2.requestedTick ?? state.currentTime.tick;
   if (!Number.isSafeInteger(tick) || tick < 0) throw new RangeError(fn + ": tick wajib integer >= 0");
   const commandId = input2.commandId ?? options2.commandId ?? null;
@@ -8107,7 +8881,7 @@ function proposeAction(manager14, input2, options2 = {}) {
       return { ok: true, duplicate: true, instance: canonicalClone(existing), events: [] };
     }
   }
-  const validation = validateAction(manager14, input2, { ...options2, tick });
+  const validation = validateAction(manager15, input2, { ...options2, tick });
   if (!validation.ok) {
     const payload = {
       actorId: input2.actorId,
@@ -8117,14 +8891,20 @@ function proposeAction(manager14, input2, options2 = {}) {
       reasons: validation.reasons,
       tick
     };
-    const result2 = manager14.dispatchNew({
-      type: "ACTION_REJECTED",
-      targetIds: characterOf2(state, input2.actorId) ? [input2.actorId] : [],
-      causeType: "SYSTEM",
-      payload,
-      effects: [{ system: "action-engine", description: "Proposal " + input2.actionId + " untuk " + input2.actorId + " ditolak: " + validation.reasons.join(",") }]
-    }, (draft) => {
-      actionRejectedReducer(draft, { payload });
+    const result2 = dispatchSystemCommand(manager15, {
+      systemId: "action-system",
+      reads: ["character.identity", "action.instances", "world.time"],
+      expectedRevision: revision,
+      event: {
+        type: "ACTION_REJECTED",
+        targetIds: characterOf2(state, input2.actorId) ? [input2.actorId] : [],
+        causeType: "SYSTEM",
+        payload,
+        effects: [{ system: "action-engine", description: "Proposal " + input2.actionId + " untuk " + input2.actorId + " ditolak: " + validation.reasons.join(",") }]
+      },
+      mutator: (draft) => {
+        actionRejectedReducer(draft, { payload });
+      }
     });
     return {
       ok: false,
@@ -8141,14 +8921,20 @@ function proposeAction(manager14, input2, options2 = {}) {
     requestedTick: tick,
     commandId
   });
-  const result = manager14.dispatchNew({
-    type: "ACTION_PROPOSED",
-    targetIds: [input2.actorId],
-    causeType: "SYSTEM",
-    payload: { instance },
-    effects: [{ system: "action-engine", description: "Aksi " + instance.actionId + " diusulkan oleh " + input2.actorId }]
-  }, (draft) => {
-    applyActionInstanceCreatedToDraft(draft, { instance });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "action-system",
+    reads: ["character.identity", "action.instances", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "ACTION_PROPOSED",
+      targetIds: [input2.actorId],
+      causeType: "SYSTEM",
+      payload: { instance },
+      effects: [{ system: "action-engine", description: "Aksi " + instance.actionId + " diusulkan oleh " + input2.actorId }]
+    },
+    mutator: (draft) => {
+      applyActionInstanceCreatedToDraft(draft, { instance });
+    }
   });
   if (!result.ok) return { ok: false, reasons: ["DISPATCH_FAILED"], result, events: [] };
   return { ok: true, duplicate: false, instance, events: [result.event] };
@@ -8156,32 +8942,38 @@ function proposeAction(manager14, input2, options2 = {}) {
 function reservationsAfterTransition(state, instance, status) {
   return (Array.isArray(state.actionReservations) ? state.actionReservations : []).filter((r) => r && r.actionInstanceId === instance.id && r.status === "held").map((r) => ({ ...canonicalClone(r), status }));
 }
-function dispatchTransition(manager14, type, payload, description) {
-  return manager14.dispatchNew({
-    type,
-    targetIds: [payload.instance.actorId],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "action-engine", description }]
-  }, (draft) => {
-    withReservations(draft, payload);
+function dispatchTransition(manager15, type, payload, description, revision, reads) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "action-system",
+    reads,
+    expectedRevision: revision,
+    event: {
+      type,
+      targetIds: [payload.instance.actorId],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "action-engine", description }]
+    },
+    mutator: (draft) => {
+      withReservations(draft, payload);
+    }
   });
 }
-function releaseSpatialReservations(manager14, instance) {
+function releaseSpatialReservations(manager15, instance) {
   const events = [];
-  const state = manager14.getState();
+  const { state } = actionView(manager15, ["spatial.routes"]);
   for (const reservationId of instance.reservationIds) {
     if (!reservationId.startsWith("resv_")) continue;
     const reservation = findReservation(state, reservationId);
     if (reservation && reservation.status === "active") {
-      const released = releaseReservation(manager14, reservationId, { reason: "action-finished" });
+      const released = releaseReservation(manager15, reservationId, { reason: "action-finished" });
       if (released.ok) events.push(...released.events);
     }
   }
   return events;
 }
-function failRunningAction(manager14, instance, definition, failureCode, tick, description) {
-  const state = manager14.getState();
+function failRunningAction(manager15, instance, definition, failureCode, tick, description) {
+  const { state, revision } = actionView(manager15, ["action.reservations"]);
   const reservations = reservationsAfterTransition(state, instance, "released");
   const after = {
     ...canonicalClone(instance),
@@ -8190,29 +8982,31 @@ function failRunningAction(manager14, instance, definition, failureCode, tick, d
     failureCode
   };
   const result = dispatchTransition(
-    manager14,
+    manager15,
     "ACTION_FAILED",
     { instance: after, reservations, definition: canonicalClone(definition) },
-    description
+    description,
+    revision,
+    ["action.reservations"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
-  const events = [result.event, ...releaseSpatialReservations(manager14, after)];
+  const events = [result.event, ...releaseSpatialReservations(manager15, after)];
   return { ok: false, reason: failureCode, instance: after, events };
 }
-function startAction(manager14, instanceId, options2 = {}) {
+function startAction(manager15, instanceId, options2 = {}) {
   const fn = "startAction";
-  assertManager9(manager14, fn);
-  const state = manager14.getState();
+  assertManager9(manager15, fn);
+  const { state } = actionView(manager15, ["action.instances", "spatial.maps", "spatial.occupancy", "spatial.routes", "world.time"]);
   const instance = findActionInstance(state, instanceId);
-  if (!instance) throw codedError16("ACTION_INSTANCE_NOT_FOUND", "action instance tidak ditemukan: " + instanceId);
+  if (!instance) throw codedError17("ACTION_INSTANCE_NOT_FOUND", "action instance tidak ditemukan: " + instanceId);
   if (instance.status !== "proposed") {
     return { ok: false, reason: "INSTANCE_NOT_PROPOSED", instance: canonicalClone(instance), events: [] };
   }
-  const registry2 = resolveActionRegistry(options2.registry ?? null);
-  const definition = registry2.get(instance.actionId);
+  const registry3 = resolveActionRegistry(options2.registry ?? null);
+  const definition = registry3.get(instance.actionId);
   if (!definition) return { ok: false, reason: "ACTION_NOT_FOUND", events: [] };
   const tick = options2.tick ?? state.currentTime.tick;
-  const validation = validateAction(manager14, {
+  const validation = validateAction(manager15, {
     actorId: instance.actorId,
     actionId: instance.actionId,
     targetRef: instance.targetRef,
@@ -8220,11 +9014,11 @@ function startAction(manager14, instanceId, options2 = {}) {
   }, { ...options2, tick });
   if (!validation.ok) return { ok: false, reasons: validation.reasons, events: [] };
   if (definition.concurrencyGroup !== null) {
-    const conflict = (Array.isArray(state.actionInstances) ? state.actionInstances : []).some((other) => other && other.id !== instance.id && other.actorId === instance.actorId && other.status === "running" && (registry2.get(other.actionId)?.concurrencyGroup ?? null) === definition.concurrencyGroup);
+    const conflict = (Array.isArray(state.actionInstances) ? state.actionInstances : []).some((other) => other && other.id !== instance.id && other.actorId === instance.actorId && other.status === "running" && (registry3.get(other.actionId)?.concurrencyGroup ?? null) === definition.concurrencyGroup);
     if (conflict) return { ok: false, reason: "CONCURRENCY_CONFLICT", events: [] };
   }
   let spatialReservation = null;
-  if (isPlainObject24(options2.spatial)) {
+  if (isPlainObject25(options2.spatial)) {
     const { mapId, x, y } = options2.spatial;
     const map = findMap(state, mapId);
     const tile = map && isInBounds(map, x, y) ? getTile(map, x, y) : null;
@@ -8236,7 +9030,7 @@ function startAction(manager14, instanceId, options2 = {}) {
     if (full) return { ok: false, reason: "SPATIAL_UNAVAILABLE", events: [] };
     const plannedNow = plannedDurationTicks(definition);
     const ttl = options2.spatialTtlTicks ?? (plannedNow === null ? 30 : plannedNow + 10);
-    const reserved = reserveTile(manager14, {
+    const reserved = reserveTile(manager15, {
       entityId: instance.actorId,
       mapId,
       x,
@@ -8268,19 +9062,22 @@ function startAction(manager14, instanceId, options2 = {}) {
     ],
     failureCode: null
   };
+  const { revision } = actionView(manager15, ["action.instances"]);
   const result = dispatchTransition(
-    manager14,
+    manager15,
     "ACTION_STARTED",
     { instance: after, reservations, definition: canonicalClone(definition) },
-    "Aksi " + instance.actionId + " dimulai oleh " + instance.actorId
+    "Aksi " + instance.actionId + " dimulai oleh " + instance.actorId,
+    revision,
+    ["action.instances", "spatial.maps", "spatial.occupancy", "spatial.routes", "world.time"]
   );
   if (!result.ok) {
-    if (spatialReservation) releaseReservation(manager14, spatialReservation.id, { reason: "start-failed" });
+    if (spatialReservation) releaseReservation(manager15, spatialReservation.id, { reason: "start-failed" });
     return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   }
   const events = [result.event];
   if (planned === 0) {
-    const completed = completeAction(manager14, instance.id, { ...options2, tick });
+    const completed = completeAction(manager15, instance.id, { ...options2, tick });
     events.push(...completed.events ?? []);
     return {
       ok: completed.ok,
@@ -8298,17 +9095,17 @@ function startAction(manager14, instanceId, options2 = {}) {
     events
   };
 }
-function completeAction(manager14, instanceId, options2 = {}) {
+function completeAction(manager15, instanceId, options2 = {}) {
   const fn = "completeAction";
-  assertManager9(manager14, fn);
-  const state = manager14.getState();
+  assertManager9(manager15, fn);
+  const { state, revision } = actionView(manager15, ["action.instances", "action.reservations", "world.time"]);
   const instance = findActionInstance(state, instanceId);
-  if (!instance) throw codedError16("ACTION_INSTANCE_NOT_FOUND", "action instance tidak ditemukan: " + instanceId);
+  if (!instance) throw codedError17("ACTION_INSTANCE_NOT_FOUND", "action instance tidak ditemukan: " + instanceId);
   if (instance.status !== "running") {
     return { ok: false, reason: "INSTANCE_NOT_RUNNING", instance: canonicalClone(instance), events: [] };
   }
-  const registry2 = resolveActionRegistry(options2.registry ?? null);
-  const definition = registry2.get(instance.actionId);
+  const registry3 = resolveActionRegistry(options2.registry ?? null);
+  const definition = registry3.get(instance.actionId);
   if (!definition) return { ok: false, reason: "ACTION_NOT_FOUND", events: [] };
   const tick = options2.tick ?? state.currentTime.tick;
   if (definition.durationPolicy.kind === "condition" && options2.conditionMet !== true) {
@@ -8323,7 +9120,7 @@ function completeAction(manager14, instanceId, options2 = {}) {
   const missingMustHold = mustHold.filter((id) => !facts.has(id));
   if (missingMustHold.length > 0) {
     const failed = failRunningAction(
-      manager14,
+      manager15,
       instance,
       definition,
       "MUST_HOLD_UNMET",
@@ -8336,7 +9133,7 @@ function completeAction(manager14, instanceId, options2 = {}) {
   const missingHandlers = definition.effectIds.filter((id) => typeof handlers[id] !== "function");
   if (missingHandlers.length > 0) {
     const failed = failRunningAction(
-      manager14,
+      manager15,
       instance,
       definition,
       "EFFECT_HANDLER_MISSING",
@@ -8354,37 +9151,43 @@ function completeAction(manager14, instanceId, options2 = {}) {
     failureCode: null
   };
   const payload = { instance: after, reservations, definition: canonicalClone(definition) };
-  const result = manager14.dispatchNew({
-    type: "ACTION_COMPLETED",
-    targetIds: [instance.actorId],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "action-engine", description: "Aksi " + instance.actionId + " selesai untuk " + instance.actorId }]
-  }, (draft) => {
-    withReservations(draft, payload);
-    for (const effectId of definition.effectIds) {
-      handlers[effectId](draft, {
-        instance: canonicalClone(after),
-        definition: canonicalClone(definition),
-        effectId
-      });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "action-system",
+    reads: ["action.instances", "action.reservations", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "ACTION_COMPLETED",
+      targetIds: [instance.actorId],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "action-engine", description: "Aksi " + instance.actionId + " selesai untuk " + instance.actorId }]
+    },
+    mutator: (draft) => {
+      withReservations(draft, payload);
+      for (const effectId of definition.effectIds) {
+        handlers[effectId](draft, {
+          instance: canonicalClone(after),
+          definition: canonicalClone(definition),
+          effectId
+        });
+      }
     }
   });
   if (!result.ok) return { ok: false, reason: "EFFECT_HANDLER_FAILED", result, events: [] };
-  const events = [result.event, ...releaseSpatialReservations(manager14, after)];
+  const events = [result.event, ...releaseSpatialReservations(manager15, after)];
   return { ok: true, instance: after, reservations, events };
 }
-function interruptAction(manager14, instanceId, options2 = {}) {
+function interruptAction(manager15, instanceId, options2 = {}) {
   const fn = "interruptAction";
-  assertManager9(manager14, fn);
-  const state = manager14.getState();
+  assertManager9(manager15, fn);
+  const { state, revision } = actionView(manager15, ["action.instances", "action.reservations", "world.time"]);
   const instance = findActionInstance(state, instanceId);
-  if (!instance) throw codedError16("ACTION_INSTANCE_NOT_FOUND", "action instance tidak ditemukan: " + instanceId);
+  if (!instance) throw codedError17("ACTION_INSTANCE_NOT_FOUND", "action instance tidak ditemukan: " + instanceId);
   if (ACTION_INSTANCE_TERMINAL_STATUSES.includes(instance.status)) {
     return { ok: false, reason: "INSTANCE_TERMINAL", instance: canonicalClone(instance), events: [] };
   }
-  const registry2 = resolveActionRegistry(options2.registry ?? null);
-  const definition = registry2.get(instance.actionId);
+  const registry3 = resolveActionRegistry(options2.registry ?? null);
+  const definition = registry3.get(instance.actionId);
   if (!definition) return { ok: false, reason: "ACTION_NOT_FOUND", events: [] };
   if (definition.interruptionPolicy === "never") {
     return { ok: false, reason: "INTERRUPTION_NOT_ALLOWED", events: [] };
@@ -8401,24 +9204,26 @@ function interruptAction(manager14, instanceId, options2 = {}) {
     failureCode: "INTERRUPTED"
   };
   const result = dispatchTransition(
-    manager14,
+    manager15,
     "ACTION_INTERRUPTED",
     { instance: after, reservations, definition: canonicalClone(definition) },
-    "Aksi " + instance.actionId + " oleh " + instance.actorId + " diganggu"
+    "Aksi " + instance.actionId + " oleh " + instance.actorId + " diganggu",
+    revision,
+    ["action.instances", "action.reservations", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
-  const events = [result.event, ...releaseSpatialReservations(manager14, after)];
+  const events = [result.event, ...releaseSpatialReservations(manager15, after)];
   return { ok: true, instance: after, reservations, events };
 }
-function reportActionProgress(manager14, instanceId, progressMilli, options2 = {}) {
+function reportActionProgress(manager15, instanceId, progressMilli, options2 = {}) {
   const fn = "reportActionProgress";
-  assertManager9(manager14, fn);
+  assertManager9(manager15, fn);
   if (!Number.isSafeInteger(progressMilli) || progressMilli < 0 || progressMilli > 1e5) {
     throw new RangeError(fn + ": progressMilli wajib integer 0..100000");
   }
-  const state = manager14.getState();
+  const { state, revision } = actionView(manager15, ["action.instances"]);
   const instance = findActionInstance(state, instanceId);
-  if (!instance) throw codedError16("ACTION_INSTANCE_NOT_FOUND", "action instance tidak ditemukan: " + instanceId);
+  if (!instance) throw codedError17("ACTION_INSTANCE_NOT_FOUND", "action instance tidak ditemukan: " + instanceId);
   if (instance.status !== "running") {
     return { ok: false, reason: "INSTANCE_NOT_RUNNING", instance: canonicalClone(instance), events: [] };
   }
@@ -8429,14 +9234,20 @@ function reportActionProgress(manager14, instanceId, progressMilli, options2 = {
     return { ok: true, changed: false, instance: canonicalClone(instance), events: [] };
   }
   const after = { ...canonicalClone(instance), progressMilli };
-  const result = manager14.dispatchNew({
-    type: "ACTION_PROGRESS",
-    targetIds: [instance.actorId],
-    causeType: "SYSTEM",
-    payload: { instance: after },
-    effects: [{ system: "action-engine", description: "Progres aksi " + instance.actionId + " " + progressMilli + "/100000" }]
-  }, (draft) => {
-    applyActionInstanceUpdatedToDraft(draft, { instance: after });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "action-system",
+    reads: ["action.instances"],
+    expectedRevision: revision,
+    event: {
+      type: "ACTION_PROGRESS",
+      targetIds: [instance.actorId],
+      causeType: "SYSTEM",
+      payload: { instance: after },
+      effects: [{ system: "action-engine", description: "Progres aksi " + instance.actionId + " " + progressMilli + "/100000" }]
+    },
+    mutator: (draft) => {
+      applyActionInstanceUpdatedToDraft(draft, { instance: after });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, changed: true, instance: after, events: [result.event] };
@@ -8447,15 +9258,15 @@ function compareProposals(a, b) {
 function sortProposals(proposals) {
   return [...proposals].sort(compareProposals);
 }
-function resolveProposals(manager14, inputs, options2 = {}) {
+function resolveProposals(manager15, inputs, options2 = {}) {
   const fn = "resolveProposals";
-  assertManager9(manager14, fn);
+  assertManager9(manager15, fn);
   if (!Array.isArray(inputs)) throw new TypeError(fn + ": inputs wajib array");
-  const state = manager14.getState();
+  const { state } = actionView(manager15, ["world.time"]);
   const tick = options2.tick ?? state.currentTime.tick;
-  const registry2 = resolveActionRegistry(options2.registry ?? null);
+  const registry3 = resolveActionRegistry(options2.registry ?? null);
   const decorated = inputs.map((input2) => {
-    const definition = registry2.get(input2.actionId);
+    const definition = registry3.get(input2.actionId);
     return {
       input: input2,
       priority: definition ? definition.priority : Number.MIN_SAFE_INTEGER,
@@ -8474,12 +9285,12 @@ function resolveProposals(manager14, inputs, options2 = {}) {
   const results = [];
   const events = [];
   for (const entry of ordered) {
-    const proposed = proposeAction(manager14, entry.input, { ...options2, tick });
+    const proposed = proposeAction(manager15, entry.input, { ...options2, tick });
     events.push(...proposed.events ?? []);
     let started = null;
     if (proposed.ok && !proposed.duplicate) {
       const spatial = typeof options2.spatialFor === "function" ? options2.spatialFor(canonicalClone(entry.input)) : options2.spatial;
-      started = startAction(manager14, proposed.instance.id, { ...options2, tick, spatial });
+      started = startAction(manager15, proposed.instance.id, { ...options2, tick, spatial });
       events.push(...started.events ?? []);
     }
     results.push({
@@ -8523,13 +9334,13 @@ var INTERACTION_RULE_FIELDS = Object.freeze([
   "cooldownTicks",
   "policyVersion"
 ]);
-function isPlainObject25(v) {
+function isPlainObject26(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString21(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError17(code, message) {
+function codedError18(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -8537,17 +9348,29 @@ function codedError17(code, message) {
 function err15(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager10(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager10(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function societyView(manager15, domains = ["society.relationships", "character.identity", "world.events", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "society-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("society.relationships")) state.relationships = view.read("society.relationships");
+  if (domains.includes("society.groups")) Object.assign(state, view.read("society.groups"));
+  if (domains.includes("society.norms")) state.norms = view.read("society.norms");
+  if (domains.includes("society.politics")) Object.assign(state, view.read("society.politics"));
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("world.events")) state.eventLog = view.read("world.events");
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function scoreValid(v) {
   return Number.isSafeInteger(v) && v >= 0 && v <= 1e5;
 }
 function validateRelationship(relationship, path = "relationship") {
   const errors = [];
-  if (!isPlainObject25(relationship)) {
+  if (!isPlainObject26(relationship)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: relationship === null ? "null" : typeof relationship }] };
   }
   for (const key of Object.keys(relationship)) {
@@ -8579,7 +9402,7 @@ function validateRelationship(relationship, path = "relationship") {
 }
 function validateInteractionRule(rule4, path = "interactionRule") {
   const errors = [];
-  if (!isPlainObject25(rule4)) {
+  if (!isPlainObject26(rule4)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: rule4 === null ? "null" : typeof rule4 }] };
   }
   for (const key of Object.keys(rule4)) {
@@ -8589,7 +9412,7 @@ function validateInteractionRule(rule4, path = "interactionRule") {
     if (!Object.prototype.hasOwnProperty.call(rule4, field)) err15(errors, path + "." + field, "wajib tersedia", "hilang");
   }
   if (!isNonEmptyString21(rule4.ruleId)) err15(errors, path + ".ruleId", "string tidak kosong", rule4.ruleId);
-  if (!isPlainObject25(rule4.deltas)) {
+  if (!isPlainObject26(rule4.deltas)) {
     err15(errors, path + ".deltas", "plain object per-axis", typeof rule4.deltas);
   } else {
     for (const [axis, delta] of Object.entries(rule4.deltas)) {
@@ -8619,11 +9442,11 @@ function findRelationshipById(state, relationshipId) {
   return (Array.isArray(state.relationships) ? state.relationships : []).find((r) => r && r.id === relationshipId) ?? null;
 }
 function applyRelationshipUpdatedToDraft(draft, payload) {
-  if (!isPlainObject25(payload) || !isPlainObject25(payload.relationship)) {
-    throw codedError17("RELATIONSHIP_INVALID", "payload RELATIONSHIP_UPDATED wajib {relationship}");
+  if (!isPlainObject26(payload) || !isPlainObject26(payload.relationship)) {
+    throw codedError18("RELATIONSHIP_INVALID", "payload RELATIONSHIP_UPDATED wajib {relationship}");
   }
   const check = validateRelationship(payload.relationship);
-  if (!check.valid) throw codedError17("RELATIONSHIP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError18("RELATIONSHIP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.relationships)) draft.relationships = [];
   const index = draft.relationships.findIndex((r) => r && r.id === payload.relationship.id);
   if (index >= 0) draft.relationships[index] = canonicalClone(payload.relationship);
@@ -8638,41 +9461,47 @@ function clampScore(v) {
 }
 function assertEvidence(state, evidenceEventIds, fn) {
   if (!Array.isArray(evidenceEventIds) || evidenceEventIds.length === 0 || evidenceEventIds.some((id) => !isNonEmptyString21(id))) {
-    throw codedError17("RELATIONSHIP_EVIDENCE_REQUIRED", fn + ": evidenceEventIds wajib array tidak kosong (provenance event)");
+    throw codedError18("RELATIONSHIP_EVIDENCE_REQUIRED", fn + ": evidenceEventIds wajib array tidak kosong (provenance event)");
   }
   const logged = new Set((Array.isArray(state.eventLog) ? state.eventLog : []).map((e) => e && e.id));
   for (const id of evidenceEventIds) {
-    if (!logged.has(id)) throw codedError17("RELATIONSHIP_EVIDENCE_NOT_FOUND", "evidence tidak ada di eventLog: " + id);
+    if (!logged.has(id)) throw codedError18("RELATIONSHIP_EVIDENCE_NOT_FOUND", "evidence tidak ada di eventLog: " + id);
   }
 }
 function assertCharacters(state, fromId, toId, fn) {
   const ids = new Set((Array.isArray(state.characters) ? state.characters : []).map((c) => c && c.identity && c.identity.id));
-  if (!ids.has(fromId)) throw codedError17("RELATIONSHIP_CHARACTER_NOT_FOUND", fn + ": from tidak terdaftar: " + fromId);
-  if (!ids.has(toId)) throw codedError17("RELATIONSHIP_CHARACTER_NOT_FOUND", fn + ": to tidak terdaftar: " + toId);
+  if (!ids.has(fromId)) throw codedError18("RELATIONSHIP_CHARACTER_NOT_FOUND", fn + ": from tidak terdaftar: " + fromId);
+  if (!ids.has(toId)) throw codedError18("RELATIONSHIP_CHARACTER_NOT_FOUND", fn + ": to tidak terdaftar: " + toId);
   if (fromId === toId) throw new TypeError(fn + ": fromCharacterId dan toCharacterId harus berbeda");
 }
-function dispatchRelationship(manager14, after, description) {
-  return manager14.dispatchNew({
-    type: "RELATIONSHIP_UPDATED",
-    targetIds: [after.fromCharacterId, after.toCharacterId],
-    causeType: "SYSTEM",
-    payload: { relationship: after },
-    effects: [{ system: "society-engine", description }]
-  }, (draft) => {
-    applyRelationshipUpdatedToDraft(draft, { relationship: after });
+function dispatchRelationship(manager15, after, description, revision, reads) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "society-engine",
+    reads,
+    expectedRevision: revision,
+    event: {
+      type: "RELATIONSHIP_UPDATED",
+      targetIds: [after.fromCharacterId, after.toCharacterId],
+      causeType: "SYSTEM",
+      payload: { relationship: after },
+      effects: [{ system: "society-engine", description }]
+    },
+    mutator: (draft) => {
+      applyRelationshipUpdatedToDraft(draft, { relationship: after });
+    }
   });
 }
-function recordInteractionOutcome(manager14, input2, options2 = {}) {
+function recordInteractionOutcome(manager15, input2, options2 = {}) {
   const fn = "recordInteractionOutcome";
-  assertManager10(manager14, fn);
-  if (!isPlainObject25(input2)) throw new TypeError(fn + ": input wajib objek");
+  assertManager10(manager15, fn);
+  if (!isPlainObject26(input2)) throw new TypeError(fn + ": input wajib objek");
   const ruleCheck = validateInteractionRule(input2.rule);
   if (!ruleCheck.valid) {
-    throw codedError17("INTERACTION_RULE_INVALID", ruleCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError18("INTERACTION_RULE_INVALID", ruleCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
-  assertEvidence(manager14.getState(), input2.evidenceEventIds, fn);
-  assertCharacters(manager14.getState(), input2.fromCharacterId, input2.toCharacterId, fn);
-  const state = manager14.getState();
+  const { state, revision } = societyView(manager15);
+  assertEvidence(state, input2.evidenceEventIds, fn);
+  assertCharacters(state, input2.fromCharacterId, input2.toCharacterId, fn);
   const tick = options2.tick ?? state.currentTime.tick;
   const existing = getRelationship(state, input2.fromCharacterId, input2.toCharacterId);
   if (existing && input2.rule.cooldownTicks > 0 && tick - existing.lastInteractionTick < input2.rule.cooldownTicks) {
@@ -8701,26 +9530,28 @@ function recordInteractionOutcome(manager14, input2, options2 = {}) {
   after.status = "active";
   after.evidenceEventIds = [.../* @__PURE__ */ new Set([...existing?.evidenceEventIds ?? [], ...input2.evidenceEventIds])].sort();
   const result = dispatchRelationship(
-    manager14,
+    manager15,
     after,
-    "Interaksi " + input2.rule.ruleId + ": " + input2.fromCharacterId + " -> " + input2.toCharacterId
+    "Interaksi " + input2.rule.ruleId + ": " + input2.fromCharacterId + " -> " + input2.toCharacterId,
+    revision,
+    ["society.relationships", "character.identity", "world.events", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, relationship: after, created: !existing, events: [result.event] };
 }
-function updateRelationship(manager14, fromCharacterId, toCharacterId, changes, options2 = {}) {
+function updateRelationship(manager15, fromCharacterId, toCharacterId, changes, options2 = {}) {
   const fn = "updateRelationship";
-  assertManager10(manager14, fn);
-  if (!isPlainObject25(changes)) throw new TypeError(fn + ": changes wajib objek {deltas?, status?}");
-  assertEvidence(manager14.getState(), options2.evidenceEventIds, fn);
-  const state = manager14.getState();
+  assertManager10(manager15, fn);
+  if (!isPlainObject26(changes)) throw new TypeError(fn + ": changes wajib objek {deltas?, status?}");
+  const { state, revision } = societyView(manager15, ["society.relationships", "world.events", "world.time"]);
+  assertEvidence(state, options2.evidenceEventIds, fn);
   const existing = getRelationship(state, fromCharacterId, toCharacterId);
-  if (!existing) throw codedError17("RELATIONSHIP_NOT_FOUND", "relasi tidak ditemukan: " + fromCharacterId + " -> " + toCharacterId);
+  if (!existing) throw codedError18("RELATIONSHIP_NOT_FOUND", "relasi tidak ditemukan: " + fromCharacterId + " -> " + toCharacterId);
   if (changes.status !== void 0 && !RELATIONSHIP_STATUSES.includes(changes.status)) {
     throw new RangeError(fn + ": status harus " + RELATIONSHIP_STATUSES.join("|"));
   }
   const after = { ...canonicalClone(existing) };
-  if (isPlainObject25(changes.deltas)) {
+  if (isPlainObject26(changes.deltas)) {
     for (const [axis, delta] of Object.entries(changes.deltas)) {
       if (!RELATIONSHIP_AXES.includes(axis)) throw new RangeError(fn + ": axis tidak dikenal: " + axis);
       if (!Number.isSafeInteger(delta)) throw new RangeError(fn + ": delta wajib integer");
@@ -8731,9 +9562,11 @@ function updateRelationship(manager14, fromCharacterId, toCharacterId, changes, 
   after.lastInteractionTick = options2.tick ?? state.currentTime.tick;
   after.evidenceEventIds = [.../* @__PURE__ */ new Set([...existing.evidenceEventIds, ...options2.evidenceEventIds])].sort();
   const result = dispatchRelationship(
-    manager14,
+    manager15,
     after,
-    "Relasi diperbarui berbasis bukti: " + fromCharacterId + " -> " + toCharacterId
+    "Relasi diperbarui berbasis bukti: " + fromCharacterId + " -> " + toCharacterId,
+    revision,
+    ["society.relationships", "world.events", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, relationship: after, events: [result.event] };
@@ -8762,13 +9595,13 @@ var GROUP_ROLE_FIELDS = Object.freeze([
 ]);
 var GROUP_STATUSES = Object.freeze(["active", "dissolved"]);
 var MEMBERSHIP_COMMANDS = Object.freeze(["invite", "accept", "leave", "remove"]);
-function isPlainObject26(v) {
+function isPlainObject27(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString22(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError18(code, message) {
+function codedError19(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -8776,17 +9609,25 @@ function codedError18(code, message) {
 function err16(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager11(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager11(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function societyView2(manager15, domains = ["society.groups", "character.identity", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "society-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("society.groups")) Object.assign(state, view.read("society.groups"));
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function sortedUniqueStrings(v) {
   return Array.isArray(v) && v.every(isNonEmptyString22) && new Set(v).size === v.length && v.every((id, i, arr) => i === 0 || arr[i - 1] < id);
 }
 function validateGroup(group, path = "group") {
   const errors = [];
-  if (!isPlainObject26(group)) {
+  if (!isPlainObject27(group)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: group === null ? "null" : typeof group }] };
   }
   for (const key of Object.keys(group)) {
@@ -8821,7 +9662,7 @@ function validateGroup(group, path = "group") {
 }
 function validateGroupRole(role, path = "groupRole") {
   const errors = [];
-  if (!isPlainObject26(role)) {
+  if (!isPlainObject27(role)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: role === null ? "null" : typeof role }] };
   }
   for (const key of Object.keys(role)) {
@@ -8862,11 +9703,11 @@ function findGroupRole(state, roleId) {
   return (Array.isArray(state.groupRoles) ? state.groupRoles : []).find((r) => r && r.id === roleId) ?? null;
 }
 function applyGroupUpdatedToDraft(draft, payload) {
-  if (!isPlainObject26(payload) || !isPlainObject26(payload.group)) {
-    throw codedError18("GROUP_INVALID", "payload wajib {group} after-state penuh");
+  if (!isPlainObject27(payload) || !isPlainObject27(payload.group)) {
+    throw codedError19("GROUP_INVALID", "payload wajib {group} after-state penuh");
   }
   const check = validateGroup(payload.group);
-  if (!check.valid) throw codedError18("GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError19("GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.groups)) draft.groups = [];
   const index = draft.groups.findIndex((g) => g && g.id === payload.group.id);
   if (index >= 0) draft.groups[index] = canonicalClone(payload.group);
@@ -8874,11 +9715,11 @@ function applyGroupUpdatedToDraft(draft, payload) {
   return canonicalClone(payload.group);
 }
 function applyGroupRoleUpdatedToDraft(draft, payload) {
-  if (!isPlainObject26(payload) || !isPlainObject26(payload.role)) {
-    throw codedError18("GROUP_INVALID", "payload wajib {role} after-state penuh");
+  if (!isPlainObject27(payload) || !isPlainObject27(payload.role)) {
+    throw codedError19("GROUP_INVALID", "payload wajib {role} after-state penuh");
   }
   const check = validateGroupRole(payload.role);
-  if (!check.valid) throw codedError18("GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError19("GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.groupRoles)) draft.groupRoles = [];
   const index = draft.groupRoles.findIndex((r) => r && r.id === payload.role.id);
   if (index >= 0) draft.groupRoles[index] = canonicalClone(payload.role);
@@ -8906,32 +9747,38 @@ function roleAssignedReducer(draft, event) {
 function characterExists(state, characterId) {
   return (Array.isArray(state.characters) ? state.characters : []).some((c) => c && c.identity && c.identity.id === characterId);
 }
-function dispatchGroup(manager14, type, group, description) {
-  return manager14.dispatchNew({
-    type,
-    targetIds: [group.id],
-    causeType: "SYSTEM",
-    payload: { group },
-    effects: [{ system: "society-engine", description }]
-  }, (draft) => {
-    applyGroupUpdatedToDraft(draft, { group });
+function dispatchGroup(manager15, type, group, description, revision, reads) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "society-engine",
+    reads,
+    expectedRevision: revision,
+    event: {
+      type,
+      targetIds: [group.id],
+      causeType: "SYSTEM",
+      payload: { group },
+      effects: [{ system: "society-engine", description }]
+    },
+    mutator: (draft) => {
+      applyGroupUpdatedToDraft(draft, { group });
+    }
   });
 }
-function createGroup(manager14, input2, options2 = {}) {
+function createGroup(manager15, input2, options2 = {}) {
   const fn = "createGroup";
-  assertManager11(manager14, fn);
-  if (!isPlainObject26(input2)) throw new TypeError(fn + ": input wajib objek");
-  const state = manager14.getState();
+  assertManager11(manager15, fn);
+  if (!isPlainObject27(input2)) throw new TypeError(fn + ": input wajib objek");
+  const { state, revision } = societyView2(manager15);
   const tick = options2.tick ?? state.currentTime.tick;
   const memberIds = [...new Set(input2.memberIds ?? [])].sort();
   for (const memberId of memberIds) {
     if (!characterExists(state, memberId)) {
-      throw codedError18("GROUP_CHARACTER_NOT_FOUND", "anggota tidak terdaftar: " + memberId);
+      throw codedError19("GROUP_CHARACTER_NOT_FOUND", "anggota tidak terdaftar: " + memberId);
     }
   }
   const leaderId = input2.leaderId ?? null;
   if (leaderId !== null && !memberIds.includes(leaderId)) {
-    throw codedError18("GROUP_INVALID", "leaderId wajib anggota memberIds");
+    throw codedError19("GROUP_INVALID", "leaderId wajib anggota memberIds");
   }
   const group = {
     id: input2.id ?? createGroupId(input2.name, input2.groupType, tick),
@@ -8946,9 +9793,16 @@ function createGroup(manager14, input2, options2 = {}) {
     policyVersion: input2.policyVersion
   };
   const check = validateGroup(group);
-  if (!check.valid) throw codedError18("GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-  if (findGroup(state, group.id)) throw codedError18("GROUP_DUPLICATE", "group sudah ada: " + group.id);
-  const result = dispatchGroup(manager14, "GROUP_CREATED", group, "Grup " + group.name + " dibentuk");
+  if (!check.valid) throw codedError19("GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (findGroup(state, group.id)) throw codedError19("GROUP_DUPLICATE", "group sudah ada: " + group.id);
+  const result = dispatchGroup(
+    manager15,
+    "GROUP_CREATED",
+    group,
+    "Grup " + group.name + " dibentuk",
+    revision,
+    ["society.groups", "character.identity", "world.time"]
+  );
   if (!result.ok) return { ok: false, result, events: [] };
   return { ok: true, group, events: [result.event] };
 }
@@ -8963,19 +9817,19 @@ function authorized(state, group, actorId, command, characterId, options2) {
   if (command === "leave" || command === "accept") return actorId === characterId;
   return actorId !== null && actorId !== void 0 && actorId === group.leaderId;
 }
-function changeMembership(manager14, groupId, commandInput, options2 = {}) {
+function changeMembership(manager15, groupId, commandInput, options2 = {}) {
   const fn = "changeMembership";
-  assertManager11(manager14, fn);
-  if (!isPlainObject26(commandInput) || !MEMBERSHIP_COMMANDS.includes(commandInput.command) || !isNonEmptyString22(commandInput.characterId)) {
+  assertManager11(manager15, fn);
+  if (!isPlainObject27(commandInput) || !MEMBERSHIP_COMMANDS.includes(commandInput.command) || !isNonEmptyString22(commandInput.characterId)) {
     throw new TypeError(fn + ": commandInput wajib {command: " + MEMBERSHIP_COMMANDS.join("|") + ", characterId}");
   }
-  const state = manager14.getState();
+  const { state, revision } = societyView2(manager15, ["society.groups", "character.identity"]);
   const group = findGroup(state, groupId);
-  if (!group) throw codedError18("GROUP_NOT_FOUND", "grup tidak ditemukan: " + groupId);
+  if (!group) throw codedError19("GROUP_NOT_FOUND", "grup tidak ditemukan: " + groupId);
   if (group.status !== "active") return { ok: false, reason: "GROUP_DISSOLVED", events: [] };
   const { command, characterId } = commandInput;
   if (!characterExists(state, characterId)) {
-    throw codedError18("GROUP_CHARACTER_NOT_FOUND", "karakter tidak terdaftar: " + characterId);
+    throw codedError19("GROUP_CHARACTER_NOT_FOUND", "karakter tidak terdaftar: " + characterId);
   }
   const actorId = options2.actorId ?? null;
   if (!authorized(state, group, actorId, command, characterId, options2)) {
@@ -8996,41 +9850,50 @@ function changeMembership(manager14, groupId, commandInput, options2 = {}) {
     if (after.leaderId === characterId) after.leaderId = null;
   }
   const check = validateGroup(after);
-  if (!check.valid) throw codedError18("GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError19("GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   const type = command === "leave" ? "MEMBER_LEFT" : command === "remove" ? "MEMBER_REMOVED" : "MEMBER_JOINED";
   const result = dispatchGroup(
-    manager14,
+    manager15,
     type,
     after,
-    "Keanggotaan " + characterId + " (" + command + ") pada " + group.name
+    "Keanggotaan " + characterId + " (" + command + ") pada " + group.name,
+    revision,
+    ["society.groups", "character.identity"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, group: after, events: [result.event] };
 }
-function dissolveGroup(manager14, groupId, options2 = {}) {
+function dissolveGroup(manager15, groupId, options2 = {}) {
   const fn = "dissolveGroup";
-  assertManager11(manager14, fn);
-  const state = manager14.getState();
+  assertManager11(manager15, fn);
+  const { state, revision } = societyView2(manager15, ["society.groups"]);
   const group = findGroup(state, groupId);
-  if (!group) throw codedError18("GROUP_NOT_FOUND", "grup tidak ditemukan: " + groupId);
+  if (!group) throw codedError19("GROUP_NOT_FOUND", "grup tidak ditemukan: " + groupId);
   if (group.status === "dissolved") return { ok: true, changed: false, group: canonicalClone(group), events: [] };
   const actorId = options2.actorId ?? null;
   const allowed = typeof options2.authorize === "function" ? options2.authorize(canonicalClone(state), canonicalClone(group), { actorId, command: "dissolve" }) === true : actorId !== null && actorId === group.leaderId;
   if (!allowed) return { ok: false, reason: "UNAUTHORIZED", events: [] };
   const after = { ...canonicalClone(group), status: "dissolved" };
-  const result = dispatchGroup(manager14, "GROUP_DISSOLVED", after, "Grup " + group.name + " dibubarkan");
+  const result = dispatchGroup(
+    manager15,
+    "GROUP_DISSOLVED",
+    after,
+    "Grup " + group.name + " dibubarkan",
+    revision,
+    ["society.groups"]
+  );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, changed: true, group: after, events: [result.event] };
 }
-function assignRole(manager14, input2, options2 = {}) {
+function assignRole(manager15, input2, options2 = {}) {
   const fn = "assignRole";
-  assertManager11(manager14, fn);
-  if (!isPlainObject26(input2) || !isNonEmptyString22(input2.groupId) || !isNonEmptyString22(input2.characterId) || !isNonEmptyString22(input2.roleId)) {
+  assertManager11(manager15, fn);
+  if (!isPlainObject27(input2) || !isNonEmptyString22(input2.groupId) || !isNonEmptyString22(input2.characterId) || !isNonEmptyString22(input2.roleId)) {
     throw new TypeError(fn + ": input wajib {groupId, characterId, roleId}");
   }
-  const state = manager14.getState();
+  const { state, revision } = societyView2(manager15, ["society.groups", "world.time"]);
   const group = findGroup(state, input2.groupId);
-  if (!group) throw codedError18("GROUP_NOT_FOUND", "grup tidak ditemukan: " + input2.groupId);
+  if (!group) throw codedError19("GROUP_NOT_FOUND", "grup tidak ditemukan: " + input2.groupId);
   if (group.status !== "active") return { ok: false, reason: "GROUP_DISSOLVED", events: [] };
   if (!group.memberIds.includes(input2.characterId)) {
     return { ok: false, reason: "NOT_MEMBER", events: [] };
@@ -9048,15 +9911,21 @@ function assignRole(manager14, input2, options2 = {}) {
     permissions: [...new Set(input2.permissions ?? [])].sort()
   };
   const check = validateGroupRole(role);
-  if (!check.valid) throw codedError18("GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-  const result = manager14.dispatchNew({
-    type: "ROLE_ASSIGNED",
-    targetIds: [input2.characterId],
-    causeType: "SYSTEM",
-    payload: { role },
-    effects: [{ system: "society-engine", description: "Peran " + input2.roleId + " diberikan kepada " + input2.characterId }]
-  }, (draft) => {
-    applyGroupRoleUpdatedToDraft(draft, { role });
+  if (!check.valid) throw codedError19("GROUP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "society-engine",
+    reads: ["society.groups", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "ROLE_ASSIGNED",
+      targetIds: [input2.characterId],
+      causeType: "SYSTEM",
+      payload: { role },
+      effects: [{ system: "society-engine", description: "Peran " + input2.roleId + " diberikan kepada " + input2.characterId }]
+    },
+    mutator: (draft) => {
+      applyGroupRoleUpdatedToDraft(draft, { role });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, role, events: [result.event] };
@@ -9115,13 +9984,13 @@ var POLITICAL_CRISIS_FIELDS = Object.freeze([
   "openedTick",
   "evidenceEventIds"
 ]);
-function isPlainObject27(v) {
+function isPlainObject28(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString23(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError19(code, message) {
+function codedError20(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -9129,10 +9998,20 @@ function codedError19(code, message) {
 function err17(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager12(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager12(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function societyView3(manager15, domains = ["society.groups", "society.norms", "society.politics", "world.events", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "society-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("society.groups")) Object.assign(state, view.read("society.groups"));
+  if (domains.includes("society.norms")) state.norms = view.read("society.norms");
+  if (domains.includes("society.politics")) Object.assign(state, view.read("society.politics"));
+  if (domains.includes("world.events")) state.eventLog = view.read("world.events");
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function milliValid(v) {
   return Number.isSafeInteger(v) && v >= 0 && v <= 1e5;
@@ -9142,7 +10021,7 @@ function evidenceValid(v) {
 }
 function validateGroupDecision(decision, path = "groupDecision") {
   const errors = [];
-  if (!isPlainObject27(decision)) {
+  if (!isPlainObject28(decision)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: decision === null ? "null" : typeof decision }] };
   }
   for (const key of Object.keys(decision)) {
@@ -9178,7 +10057,7 @@ function validateGroupDecision(decision, path = "groupDecision") {
 }
 function validateGroupVote(vote, path = "groupVote") {
   const errors = [];
-  if (!isPlainObject27(vote)) {
+  if (!isPlainObject28(vote)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: vote === null ? "null" : typeof vote }] };
   }
   for (const key of Object.keys(vote)) {
@@ -9195,7 +10074,7 @@ function validateGroupVote(vote, path = "groupVote") {
 }
 function validateNorm(norm, path = "norm") {
   const errors = [];
-  if (!isPlainObject27(norm)) {
+  if (!isPlainObject28(norm)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: norm === null ? "null" : typeof norm }] };
   }
   for (const key of Object.keys(norm)) {
@@ -9214,7 +10093,7 @@ function validateNorm(norm, path = "norm") {
 }
 function validateNormViolation(violation, path = "normViolation") {
   const errors = [];
-  if (!isPlainObject27(violation)) {
+  if (!isPlainObject28(violation)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: violation === null ? "null" : typeof violation }] };
   }
   for (const key of Object.keys(violation)) {
@@ -9235,7 +10114,7 @@ function validateNormViolation(violation, path = "normViolation") {
 }
 function validatePoliticalClaim(claim, path = "politicalClaim") {
   const errors = [];
-  if (!isPlainObject27(claim)) {
+  if (!isPlainObject28(claim)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: claim === null ? "null" : typeof claim }] };
   }
   for (const key of Object.keys(claim)) {
@@ -9259,7 +10138,7 @@ function validatePoliticalClaim(claim, path = "politicalClaim") {
 }
 function validatePoliticalCrisis(crisis, path = "politicalCrisis") {
   const errors = [];
-  if (!isPlainObject27(crisis)) {
+  if (!isPlainObject28(crisis)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: crisis === null ? "null" : typeof crisis }] };
   }
   for (const key of Object.keys(crisis)) {
@@ -9301,7 +10180,7 @@ function findPoliticalClaim(state, claimId) {
 }
 function upsertInto(draft, collection, record, validate, label) {
   const check = validate(record);
-  if (!check.valid) throw codedError19(label + "_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError20(label + "_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft[collection])) draft[collection] = [];
   const index = draft[collection].findIndex((r) => r && r.id === record.id);
   if (index >= 0) draft[collection][index] = canonicalClone(record);
@@ -9310,57 +10189,57 @@ function upsertInto(draft, collection, record, validate, label) {
 }
 function appendInto(draft, collection, record, validate, label) {
   const check = validate(record);
-  if (!check.valid) throw codedError19(label + "_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError20(label + "_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft[collection])) draft[collection] = [];
   if (draft[collection].some((r) => r && r.id === record.id)) {
-    throw codedError19(label + "_DUPLICATE", "record sudah ada: " + record.id);
+    throw codedError20(label + "_DUPLICATE", "record sudah ada: " + record.id);
   }
   draft[collection].push(canonicalClone(record));
   return canonicalClone(record);
 }
 function applyGroupDecisionUpdatedToDraft(draft, payload) {
-  if (!isPlainObject27(payload) || !isPlainObject27(payload.decision)) {
-    throw codedError19("GOVERNANCE_INVALID", "payload wajib {decision}");
+  if (!isPlainObject28(payload) || !isPlainObject28(payload.decision)) {
+    throw codedError20("GOVERNANCE_INVALID", "payload wajib {decision}");
   }
   return upsertInto(draft, "groupDecisions", payload.decision, validateGroupDecision, "GROUP_DECISION");
 }
 function applyVoteCastToDraft(draft, payload) {
-  if (!isPlainObject27(payload) || !isPlainObject27(payload.vote)) {
-    throw codedError19("GOVERNANCE_INVALID", "payload VOTE_CAST wajib {vote}");
+  if (!isPlainObject28(payload) || !isPlainObject28(payload.vote)) {
+    throw codedError20("GOVERNANCE_INVALID", "payload VOTE_CAST wajib {vote}");
   }
   if (!findGroupDecision(draft, payload.vote.decisionId)) {
-    throw codedError19("GROUP_DECISION_NOT_FOUND", "keputusan tidak ditemukan: " + payload.vote.decisionId);
+    throw codedError20("GROUP_DECISION_NOT_FOUND", "keputusan tidak ditemukan: " + payload.vote.decisionId);
   }
   const check = validateGroupVote(payload.vote);
-  if (!check.valid) throw codedError19("GROUP_VOTE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError20("GROUP_VOTE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.groupVotes)) draft.groupVotes = [];
   if (draft.groupVotes.some((v) => v && v.decisionId === payload.vote.decisionId && v.characterId === payload.vote.characterId)) {
-    throw codedError19("GROUP_VOTE_DUPLICATE", "satu suara per anggota: " + payload.vote.characterId);
+    throw codedError20("GROUP_VOTE_DUPLICATE", "satu suara per anggota: " + payload.vote.characterId);
   }
   draft.groupVotes.push(canonicalClone(payload.vote));
   return canonicalClone(payload.vote);
 }
 function applyNormCreatedToDraft(draft, payload) {
-  if (!isPlainObject27(payload) || !isPlainObject27(payload.norm)) {
-    throw codedError19("GOVERNANCE_INVALID", "payload NORM_CREATED wajib {norm}");
+  if (!isPlainObject28(payload) || !isPlainObject28(payload.norm)) {
+    throw codedError20("GOVERNANCE_INVALID", "payload NORM_CREATED wajib {norm}");
   }
   return upsertInto(draft, "norms", payload.norm, validateNorm, "NORM");
 }
 function applyNormViolationRecordedToDraft(draft, payload) {
-  if (!isPlainObject27(payload) || !isPlainObject27(payload.violation)) {
-    throw codedError19("GOVERNANCE_INVALID", "payload NORM_VIOLATION_RECORDED wajib {violation}");
+  if (!isPlainObject28(payload) || !isPlainObject28(payload.violation)) {
+    throw codedError20("GOVERNANCE_INVALID", "payload NORM_VIOLATION_RECORDED wajib {violation}");
   }
   return appendInto(draft, "normViolations", payload.violation, validateNormViolation, "NORM_VIOLATION");
 }
 function applyPoliticalClaimUpdatedToDraft(draft, payload) {
-  if (!isPlainObject27(payload) || !isPlainObject27(payload.claim)) {
-    throw codedError19("GOVERNANCE_INVALID", "payload wajib {claim}");
+  if (!isPlainObject28(payload) || !isPlainObject28(payload.claim)) {
+    throw codedError20("GOVERNANCE_INVALID", "payload wajib {claim}");
   }
   return upsertInto(draft, "politicalClaims", payload.claim, validatePoliticalClaim, "POLITICAL_CLAIM");
 }
 function applyPoliticalCrisisOpenedToDraft(draft, payload) {
-  if (!isPlainObject27(payload) || !isPlainObject27(payload.crisis)) {
-    throw codedError19("GOVERNANCE_INVALID", "payload POLITICAL_CRISIS_OPENED wajib {crisis}");
+  if (!isPlainObject28(payload) || !isPlainObject28(payload.crisis)) {
+    throw codedError20("GOVERNANCE_INVALID", "payload POLITICAL_CRISIS_OPENED wajib {crisis}");
   }
   return appendInto(draft, "politicalCrises", payload.crisis, validatePoliticalCrisis, "POLITICAL_CRISIS");
 }
@@ -9388,28 +10267,34 @@ function politicalClaimUpdatedReducer(draft, event) {
 function politicalCrisisOpenedReducer(draft, event) {
   applyPoliticalCrisisOpenedToDraft(draft, event.payload);
 }
-function dispatchGovernance(manager14, type, payload, targetIds, description, apply) {
-  return manager14.dispatchNew({
-    type,
-    targetIds,
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "society-engine", description }]
-  }, apply);
+function dispatchGovernance(manager15, type, payload, targetIds, description, apply, revision, reads) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "society-engine",
+    reads,
+    expectedRevision: revision,
+    event: {
+      type,
+      targetIds,
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "society-engine", description }]
+    },
+    mutator: apply
+  });
 }
 function activeGroupOrThrow(state, groupId, fn) {
   const group = findGroup(state, groupId);
-  if (!group) throw codedError19("GROUP_NOT_FOUND", fn + ": grup tidak ditemukan: " + groupId);
-  if (group.status !== "active") throw codedError19("GROUP_DISSOLVED", fn + ": grup sudah dibubarkan: " + groupId);
+  if (!group) throw codedError20("GROUP_NOT_FOUND", fn + ": grup tidak ditemukan: " + groupId);
+  if (group.status !== "active") throw codedError20("GROUP_DISSOLVED", fn + ": grup sudah dibubarkan: " + groupId);
   return group;
 }
-function proposeGroupDecision(manager14, input2, options2 = {}) {
+function proposeGroupDecision(manager15, input2, options2 = {}) {
   const fn = "proposeGroupDecision";
-  assertManager12(manager14, fn);
-  if (!isPlainObject27(input2) || !isNonEmptyString23(input2.groupId)) {
+  assertManager12(manager15, fn);
+  if (!isPlainObject28(input2) || !isNonEmptyString23(input2.groupId)) {
     throw new TypeError(fn + ": input wajib {groupId, questionRef?, quorum}");
   }
-  const state = manager14.getState();
+  const { state, revision } = societyView3(manager15, ["society.groups", "world.time"]);
   const group = activeGroupOrThrow(state, input2.groupId, fn);
   const tick = options2.tick ?? state.currentTime.tick;
   const decision = {
@@ -9426,32 +10311,34 @@ function proposeGroupDecision(manager14, input2, options2 = {}) {
     policyVersion: input2.policyVersion ?? group.policyVersion
   };
   if (findGroupDecision(state, decision.id)) {
-    throw codedError19("GROUP_DECISION_DUPLICATE", "keputusan sudah ada: " + decision.id);
+    throw codedError20("GROUP_DECISION_DUPLICATE", "keputusan sudah ada: " + decision.id);
   }
   const check = validateGroupDecision(decision);
-  if (!check.valid) throw codedError19("GROUP_DECISION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError20("GROUP_DECISION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   const result = dispatchGovernance(
-    manager14,
+    manager15,
     "GROUP_DECISION_PROPOSED",
     { decision },
     [group.id],
     "Keputusan grup " + group.name + " dibuka",
     (draft) => {
       applyGroupDecisionUpdatedToDraft(draft, { decision });
-    }
+    },
+    revision,
+    ["society.groups", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, decision, events: [result.event] };
 }
-function castVote(manager14, decisionId, input2, options2 = {}) {
+function castVote(manager15, decisionId, input2, options2 = {}) {
   const fn = "castVote";
-  assertManager12(manager14, fn);
-  if (!isPlainObject27(input2) || !isNonEmptyString23(input2.characterId) || !VOTE_VALUES.includes(input2.vote)) {
+  assertManager12(manager15, fn);
+  if (!isPlainObject28(input2) || !isNonEmptyString23(input2.characterId) || !VOTE_VALUES.includes(input2.vote)) {
     throw new TypeError(fn + ": input wajib {characterId, vote: support|oppose}");
   }
-  const state = manager14.getState();
+  const { state, revision } = societyView3(manager15, ["society.groups", "world.time"]);
   const decision = findGroupDecision(state, decisionId);
-  if (!decision) throw codedError19("GROUP_DECISION_NOT_FOUND", "keputusan tidak ditemukan: " + decisionId);
+  if (!decision) throw codedError20("GROUP_DECISION_NOT_FOUND", "keputusan tidak ditemukan: " + decisionId);
   if (decision.status !== "open") return { ok: false, reason: "DECISION_NOT_OPEN", events: [] };
   const group = findGroup(state, decision.groupId);
   if (!group || !group.memberIds.includes(input2.characterId)) {
@@ -9467,29 +10354,31 @@ function castVote(manager14, decisionId, input2, options2 = {}) {
     tick: options2.tick ?? state.currentTime.tick
   };
   const result = dispatchGovernance(
-    manager14,
+    manager15,
     "VOTE_CAST",
     { vote },
     [input2.characterId],
     "Suara " + input2.vote + " oleh " + input2.characterId,
     (draft) => {
       applyVoteCastToDraft(draft, { vote });
-    }
+    },
+    revision,
+    ["society.groups", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, vote, events: [result.event] };
 }
-function resolveGroupDecision(manager14, decisionId, options2 = {}) {
+function resolveGroupDecision(manager15, decisionId, options2 = {}) {
   const fn = "resolveGroupDecision";
-  assertManager12(manager14, fn);
-  const state = manager14.getState();
+  assertManager12(manager15, fn);
+  const { state, revision } = societyView3(manager15, ["society.groups", "world.time"]);
   const decision = findGroupDecision(state, decisionId);
-  if (!decision) throw codedError19("GROUP_DECISION_NOT_FOUND", "keputusan tidak ditemukan: " + decisionId);
+  if (!decision) throw codedError20("GROUP_DECISION_NOT_FOUND", "keputusan tidak ditemukan: " + decisionId);
   if (decision.status === "passed" || decision.status === "rejected") {
     return { ok: false, reason: "DECISION_TERMINAL", decision: canonicalClone(decision), events: [] };
   }
   const group = findGroup(state, decision.groupId);
-  if (!group) throw codedError19("GROUP_NOT_FOUND", "grup tidak ditemukan: " + decision.groupId);
+  if (!group) throw codedError20("GROUP_NOT_FOUND", "grup tidak ditemukan: " + decision.groupId);
   const counted = getGroupVotes(state, decisionId).filter((v) => group.memberIds.includes(v.characterId));
   const support = counted.filter((v) => v.vote === "support").length;
   const oppose = counted.filter((v) => v.vote === "oppose").length;
@@ -9522,14 +10411,16 @@ function resolveGroupDecision(manager14, decisionId, options2 = {}) {
     resolvedTick: status === "tied" ? null : tick
   };
   const result = dispatchGovernance(
-    manager14,
+    manager15,
     "GROUP_DECISION_RESOLVED",
     { decision: after },
     [group.id],
     "Keputusan grup " + group.name + " selesai: " + status,
     (draft) => {
       applyGroupDecisionUpdatedToDraft(draft, { decision: after });
-    }
+    },
+    revision,
+    ["society.groups", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return {
@@ -9541,13 +10432,13 @@ function resolveGroupDecision(manager14, decisionId, options2 = {}) {
     events: [result.event]
   };
 }
-function createNorm(manager14, input2, options2 = {}) {
+function createNorm(manager15, input2, options2 = {}) {
   const fn = "createNorm";
-  assertManager12(manager14, fn);
-  if (!isPlainObject27(input2) || !isNonEmptyString23(input2.groupId) || !isNonEmptyString23(input2.ruleId)) {
+  assertManager12(manager15, fn);
+  if (!isPlainObject28(input2) || !isNonEmptyString23(input2.groupId) || !isNonEmptyString23(input2.ruleId)) {
     throw new TypeError(fn + ": input wajib {groupId, ruleId, severityMilli, enforcementPolicyId}");
   }
-  const state = manager14.getState();
+  const { state, revision } = societyView3(manager15, ["society.groups", "society.norms"]);
   activeGroupOrThrow(state, input2.groupId, fn);
   const norm = {
     id: input2.id ?? createNormId(input2.groupId, input2.ruleId),
@@ -9558,28 +10449,30 @@ function createNorm(manager14, input2, options2 = {}) {
     status: "active"
   };
   const check = validateNorm(norm);
-  if (!check.valid) throw codedError19("NORM_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-  if (findNorm(state, norm.id)) throw codedError19("NORM_DUPLICATE", "norm sudah ada: " + norm.id);
+  if (!check.valid) throw codedError20("NORM_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (findNorm(state, norm.id)) throw codedError20("NORM_DUPLICATE", "norm sudah ada: " + norm.id);
   const result = dispatchGovernance(
-    manager14,
+    manager15,
     "NORM_CREATED",
     { norm },
     [input2.groupId],
     "Norma " + norm.ruleId + " ditetapkan",
     (draft) => {
       applyNormCreatedToDraft(draft, { norm });
-    }
+    },
+    revision,
+    ["society.groups", "society.norms"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, norm, events: [result.event] };
 }
-function evaluateNormViolation(manager14, input2, options2 = {}) {
+function evaluateNormViolation(manager15, input2, options2 = {}) {
   const fn = "evaluateNormViolation";
-  assertManager12(manager14, fn);
-  if (!isPlainObject27(input2) || !isNonEmptyString23(input2.groupId) || !isNonEmptyString23(input2.ruleId) || !isNonEmptyString23(input2.actorId)) {
+  assertManager12(manager15, fn);
+  if (!isPlainObject28(input2) || !isNonEmptyString23(input2.groupId) || !isNonEmptyString23(input2.ruleId) || !isNonEmptyString23(input2.actorId)) {
     throw new TypeError(fn + ": input wajib {groupId, ruleId, actorId, evidenceEventIds}");
   }
-  const state = manager14.getState();
+  const { state, revision } = societyView3(manager15, ["society.norms", "world.time"]);
   const norm = (Array.isArray(state.norms) ? state.norms : []).find((n) => n && n.groupId === input2.groupId && n.ruleId === input2.ruleId && n.status === "active");
   if (!norm) return { ok: false, reason: "NORM_NOT_FOUND_OR_REPEALED", events: [] };
   const tick = options2.tick ?? state.currentTime.tick;
@@ -9594,25 +10487,27 @@ function evaluateNormViolation(manager14, input2, options2 = {}) {
     status: "recorded"
   };
   const result = dispatchGovernance(
-    manager14,
+    manager15,
     "NORM_VIOLATION_RECORDED",
     { violation },
     [input2.actorId],
     "Pelanggaran norma " + input2.ruleId + " oleh " + input2.actorId + " tercatat",
     (draft) => {
       applyNormViolationRecordedToDraft(draft, { violation });
-    }
+    },
+    revision,
+    ["society.norms", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, violation, events: [result.event] };
 }
-function openPoliticalClaim(manager14, input2, options2 = {}) {
+function openPoliticalClaim(manager15, input2, options2 = {}) {
   const fn = "openPoliticalClaim";
-  assertManager12(manager14, fn);
-  if (!isPlainObject27(input2) || !isNonEmptyString23(input2.groupId) || !isNonEmptyString23(input2.claimType) || !isNonEmptyString23(input2.targetRef)) {
+  assertManager12(manager15, fn);
+  if (!isPlainObject28(input2) || !isNonEmptyString23(input2.groupId) || !isNonEmptyString23(input2.claimType) || !isNonEmptyString23(input2.targetRef)) {
     throw new TypeError(fn + ": input wajib {groupId, claimType, targetRef, supportMilli}");
   }
-  const state = manager14.getState();
+  const { state, revision } = societyView3(manager15, ["society.groups", "society.politics", "world.time"]);
   activeGroupOrThrow(state, input2.groupId, fn);
   const tick = options2.tick ?? state.currentTime.tick;
   const claim = {
@@ -9625,36 +10520,38 @@ function openPoliticalClaim(manager14, input2, options2 = {}) {
     status: input2.status ?? "open"
   };
   const check = validatePoliticalClaim(claim);
-  if (!check.valid) throw codedError19("POLITICAL_CLAIM_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-  if (findPoliticalClaim(state, claim.id)) throw codedError19("POLITICAL_CLAIM_DUPLICATE", "klaim sudah ada: " + claim.id);
+  if (!check.valid) throw codedError20("POLITICAL_CLAIM_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (findPoliticalClaim(state, claim.id)) throw codedError20("POLITICAL_CLAIM_DUPLICATE", "klaim sudah ada: " + claim.id);
   const result = dispatchGovernance(
-    manager14,
+    manager15,
     "POLITICAL_CLAIM_OPENED",
     { claim },
     [input2.groupId],
     "Klaim politik " + claim.claimType + " dibuka",
     (draft) => {
       applyPoliticalClaimUpdatedToDraft(draft, { claim });
-    }
+    },
+    revision,
+    ["society.groups", "society.politics", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, claim, events: [result.event] };
 }
-function updatePoliticalClaimSupport(manager14, claimId, input2, options2 = {}) {
+function updatePoliticalClaimSupport(manager15, claimId, input2, options2 = {}) {
   const fn = "updatePoliticalClaimSupport";
-  assertManager12(manager14, fn);
-  if (!isPlainObject27(input2) || !milliValid(input2.supportMilli)) {
+  assertManager12(manager15, fn);
+  if (!isPlainObject28(input2) || !milliValid(input2.supportMilli)) {
     throw new RangeError(fn + ": supportMilli wajib integer 0..100000");
   }
   if (!Array.isArray(input2.evidenceEventIds) || input2.evidenceEventIds.length === 0) {
-    throw codedError19("POLITICAL_CLAIM_EVIDENCE_REQUIRED", fn + ": evidenceEventIds wajib tidak kosong");
+    throw codedError20("POLITICAL_CLAIM_EVIDENCE_REQUIRED", fn + ": evidenceEventIds wajib tidak kosong");
   }
-  const state = manager14.getState();
+  const { state, revision } = societyView3(manager15, ["society.politics", "world.events"]);
   const claim = findPoliticalClaim(state, claimId);
-  if (!claim) throw codedError19("POLITICAL_CLAIM_NOT_FOUND", "klaim tidak ditemukan: " + claimId);
+  if (!claim) throw codedError20("POLITICAL_CLAIM_NOT_FOUND", "klaim tidak ditemukan: " + claimId);
   const logged = new Set((Array.isArray(state.eventLog) ? state.eventLog : []).map((e) => e && e.id));
   for (const id of input2.evidenceEventIds) {
-    if (!logged.has(id)) throw codedError19("POLITICAL_CLAIM_EVIDENCE_NOT_FOUND", "evidence tidak ada di eventLog: " + id);
+    if (!logged.has(id)) throw codedError20("POLITICAL_CLAIM_EVIDENCE_NOT_FOUND", "evidence tidak ada di eventLog: " + id);
   }
   const after = {
     ...canonicalClone(claim),
@@ -9662,22 +10559,24 @@ function updatePoliticalClaimSupport(manager14, claimId, input2, options2 = {}) 
     status: input2.status ?? claim.status
   };
   const result = dispatchGovernance(
-    manager14,
+    manager15,
     "POLITICAL_CLAIM_UPDATED",
     { claim: after, evidenceEventIds: input2.evidenceEventIds },
     [claim.groupId],
     "Dukungan klaim " + claim.claimType + " diperbarui",
     (draft) => {
       applyPoliticalClaimUpdatedToDraft(draft, { claim: after });
-    }
+    },
+    revision,
+    ["society.politics", "world.events"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, claim: after, events: [result.event] };
 }
-function evaluatePoliticalCrisis(manager14, groupId, options2 = {}) {
+function evaluatePoliticalCrisis(manager15, groupId, options2 = {}) {
   const fn = "evaluatePoliticalCrisis";
-  assertManager12(manager14, fn);
-  const state = manager14.getState();
+  assertManager12(manager15, fn);
+  const { state } = societyView3(manager15, ["society.groups", "society.politics", "world.time"]);
   const group = activeGroupOrThrow(state, groupId, fn);
   const tick = options2.tick ?? state.currentTime.tick;
   const triggers = [];
@@ -9698,15 +10597,18 @@ function evaluatePoliticalCrisis(manager14, groupId, options2 = {}) {
       evidenceEventIds: [...new Set(options2.evidenceEventIds ?? [])]
     };
     if ((Array.isArray(state.politicalCrises) ? state.politicalCrises : []).some((c) => c.id === crisis.id)) continue;
+    const { revision } = societyView3(manager15, ["society.groups", "society.politics", "world.time"]);
     const result = dispatchGovernance(
-      manager14,
+      manager15,
       "POLITICAL_CRISIS_OPENED",
       { crisis },
       [groupId],
       "Krisis politik " + ruleId + " pada " + group.name,
       (draft) => {
         applyPoliticalCrisisOpenedToDraft(draft, { crisis });
-      }
+      },
+      revision,
+      ["society.groups", "society.politics", "world.time"]
     );
     if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", crises, events, result };
     crises.push(crisis);
@@ -9735,13 +10637,13 @@ var LEDGER_TRANSACTION_FIELDS = Object.freeze([
   "sourceCommandId",
   "reasonCode"
 ]);
-function isPlainObject28(v) {
+function isPlainObject29(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString24(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError20(code, message) {
+function codedError21(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -9749,14 +10651,14 @@ function codedError20(code, message) {
 function err18(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager13(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager13(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
 function validateCurrencyDefinition(definition, path = "currency") {
   const errors = [];
-  if (!isPlainObject28(definition)) {
+  if (!isPlainObject29(definition)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: definition === null ? "null" : typeof definition }] };
   }
   for (const key of Object.keys(definition)) {
@@ -9779,8 +10681,8 @@ function createCurrencyRegistry(definitions) {
   const byId = /* @__PURE__ */ new Map();
   for (const definition of definitions) {
     const check = validateCurrencyDefinition(definition);
-    if (!check.valid) throw codedError20("CURRENCY_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-    if (byId.has(definition.currencyId)) throw codedError20("CURRENCY_DUPLICATE", "currencyId duplikat: " + definition.currencyId);
+    if (!check.valid) throw codedError21("CURRENCY_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (byId.has(definition.currencyId)) throw codedError21("CURRENCY_DUPLICATE", "currencyId duplikat: " + definition.currencyId);
     byId.set(definition.currencyId, Object.freeze({ ...definition }));
   }
   return Object.freeze({
@@ -9803,7 +10705,7 @@ function resolveCurrencyRegistry(input2) {
 }
 function validateAccount(account, path = "account") {
   const errors = [];
-  if (!isPlainObject28(account)) {
+  if (!isPlainObject29(account)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: account === null ? "null" : typeof account }] };
   }
   for (const key of Object.keys(account)) {
@@ -9825,7 +10727,7 @@ function validateAccount(account, path = "account") {
 }
 function validateLedgerTransaction(transaction, path = "ledgerTransaction") {
   const errors = [];
-  if (!isPlainObject28(transaction)) {
+  if (!isPlainObject29(transaction)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: transaction === null ? "null" : typeof transaction }] };
   }
   for (const key of Object.keys(transaction)) {
@@ -9843,7 +10745,7 @@ function validateLedgerTransaction(transaction, path = "ledgerTransaction") {
     let sum = 0;
     transaction.postings.forEach((posting, i) => {
       const p = path + ".postings[" + i + "]";
-      if (!isPlainObject28(posting)) {
+      if (!isPlainObject29(posting)) {
         err18(errors, p, "plain object", typeof posting);
         return;
       }
@@ -9882,34 +10784,34 @@ function findLedgerTransaction(state, transactionId) {
   return (Array.isArray(state.ledgerTransactions) ? state.ledgerTransactions : []).find((t) => t && t.id === transactionId) ?? null;
 }
 function applyAccountCreatedToDraft(draft, payload) {
-  if (!isPlainObject28(payload) || !isPlainObject28(payload.account)) {
-    throw codedError20("ACCOUNT_INVALID", "payload ACCOUNT_CREATED wajib {account}");
+  if (!isPlainObject29(payload) || !isPlainObject29(payload.account)) {
+    throw codedError21("ACCOUNT_INVALID", "payload ACCOUNT_CREATED wajib {account}");
   }
   const check = validateAccount(payload.account);
-  if (!check.valid) throw codedError20("ACCOUNT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError21("ACCOUNT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.ledgerAccounts)) draft.ledgerAccounts = [];
   if (draft.ledgerAccounts.some((a) => a && a.accountId === payload.account.accountId)) {
-    throw codedError20("ACCOUNT_DUPLICATE", "akun sudah ada: " + payload.account.accountId);
+    throw codedError21("ACCOUNT_DUPLICATE", "akun sudah ada: " + payload.account.accountId);
   }
   draft.ledgerAccounts.push(canonicalClone(payload.account));
   return canonicalClone(payload.account);
 }
 function applyLedgerPostedToDraft(draft, payload) {
-  if (!isPlainObject28(payload) || !isPlainObject28(payload.transaction) || !Array.isArray(payload.accounts)) {
-    throw codedError20("LEDGER_INVALID", "payload LEDGER_POSTED wajib {transaction, accounts[]}");
+  if (!isPlainObject29(payload) || !isPlainObject29(payload.transaction) || !Array.isArray(payload.accounts)) {
+    throw codedError21("LEDGER_INVALID", "payload LEDGER_POSTED wajib {transaction, accounts[]}");
   }
   const check = validateLedgerTransaction(payload.transaction);
-  if (!check.valid) throw codedError20("LEDGER_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError21("LEDGER_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.ledgerAccounts)) draft.ledgerAccounts = [];
   if (!Array.isArray(draft.ledgerTransactions)) draft.ledgerTransactions = [];
   if (draft.ledgerTransactions.some((t) => t && t.id === payload.transaction.id)) {
-    throw codedError20("LEDGER_DUPLICATE", "transaksi sudah ada: " + payload.transaction.id);
+    throw codedError21("LEDGER_DUPLICATE", "transaksi sudah ada: " + payload.transaction.id);
   }
   for (const account of payload.accounts) {
     const accountCheck = validateAccount(account);
-    if (!accountCheck.valid) throw codedError20("ACCOUNT_INVALID", accountCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (!accountCheck.valid) throw codedError21("ACCOUNT_INVALID", accountCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     const index = draft.ledgerAccounts.findIndex((a) => a && a.accountId === account.accountId);
-    if (index < 0) throw codedError20("ACCOUNT_NOT_FOUND", "akun tidak ditemukan: " + account.accountId);
+    if (index < 0) throw codedError21("ACCOUNT_NOT_FOUND", "akun tidak ditemukan: " + account.accountId);
     draft.ledgerAccounts[index] = canonicalClone(account);
   }
   draft.ledgerTransactions.push(canonicalClone(payload.transaction));
@@ -9921,13 +10823,13 @@ function accountCreatedReducer(draft, event) {
 function ledgerPostedReducer(draft, event) {
   applyLedgerPostedToDraft(draft, event.payload);
 }
-function createAccount(manager14, input2, options2 = {}) {
+function createAccount(manager15, input2, options2 = {}) {
   const fn = "createAccount";
-  assertManager13(manager14, fn);
-  if (!isPlainObject28(input2)) throw new TypeError(fn + ": input wajib objek");
-  const registry2 = resolveCurrencyRegistry(options2.currencies ?? null);
-  const currency = registry2.get(input2.currencyId);
-  if (!currency) throw codedError20("CURRENCY_NOT_FOUND", "mata uang tidak terdaftar: " + String(input2.currencyId));
+  assertManager13(manager15, fn);
+  if (!isPlainObject29(input2)) throw new TypeError(fn + ": input wajib objek");
+  const registry3 = resolveCurrencyRegistry(options2.currencies ?? null);
+  const currency = registry3.get(input2.currencyId);
+  if (!currency) throw codedError21("CURRENCY_NOT_FOUND", "mata uang tidak terdaftar: " + String(input2.currencyId));
   const account = {
     accountId: input2.accountId ?? createAccountId(input2.ownerRef, input2.currencyId, input2.accountType),
     ownerRef: input2.ownerRef,
@@ -9937,35 +10839,47 @@ function createAccount(manager14, input2, options2 = {}) {
     status: input2.status ?? "active"
   };
   const check = validateAccount(account);
-  if (!check.valid) throw codedError20("ACCOUNT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError21("ACCOUNT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (account.balanceMinor > currency.maxBalance) {
-    throw codedError20("ACCOUNT_INVALID", "balanceMinor melebihi maxBalance " + currency.maxBalance);
+    throw codedError21("ACCOUNT_INVALID", "balanceMinor melebihi maxBalance " + currency.maxBalance);
   }
-  const state = manager14.getState();
+  const { view, revision } = createManagerReadView(manager15, "economy-engine");
+  const state = { ledgerAccounts: view.read("economy.accounts") };
   if (getAccount(state, account.accountId)) {
-    throw codedError20("ACCOUNT_DUPLICATE", "akun sudah ada: " + account.accountId);
+    throw codedError21("ACCOUNT_DUPLICATE", "akun sudah ada: " + account.accountId);
   }
-  const result = manager14.dispatchNew({
-    type: "ACCOUNT_CREATED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { account },
-    effects: [{ system: "economy-engine", description: "Akun " + account.accountType + " untuk " + account.ownerRef + " dibuat" }]
-  }, (draft) => {
-    applyAccountCreatedToDraft(draft, { account });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "economy-engine",
+    reads: ["economy.accounts"],
+    expectedRevision: revision,
+    event: {
+      type: "ACCOUNT_CREATED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { account },
+      effects: [{ system: "economy-engine", description: "Akun " + account.accountType + " untuk " + account.ownerRef + " dibuat" }]
+    },
+    mutator: (draft) => {
+      applyAccountCreatedToDraft(draft, { account });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, account, events: [result.event] };
 }
-function postLedgerTransaction(manager14, input2, options2 = {}) {
+function postLedgerTransaction(manager15, input2, options2 = {}) {
   const fn = "postLedgerTransaction";
-  assertManager13(manager14, fn);
-  if (!isPlainObject28(input2)) throw new TypeError(fn + ": input wajib objek");
-  const state = manager14.getState();
+  assertManager13(manager15, fn);
+  if (!isPlainObject29(input2)) throw new TypeError(fn + ": input wajib objek");
+  const { view, revision } = createManagerReadView(manager15, "economy-engine");
+  const state = {
+    ledgerAccounts: view.read("economy.accounts"),
+    ledgerTransactions: view.read("economy.ledger"),
+    currentTime: view.read("world.time").currentTime
+  };
   const tick = options2.tick ?? state.currentTime.tick;
-  const registry2 = resolveCurrencyRegistry(options2.currencies ?? null);
-  const currency = registry2.get(input2.currencyId);
-  if (!currency) throw codedError20("CURRENCY_NOT_FOUND", "mata uang tidak terdaftar: " + String(input2.currencyId));
+  const registry3 = resolveCurrencyRegistry(options2.currencies ?? null);
+  const currency = registry3.get(input2.currencyId);
+  if (!currency) throw codedError21("CURRENCY_NOT_FOUND", "mata uang tidak terdaftar: " + String(input2.currencyId));
   const transaction = {
     id: input2.id ?? createLedgerTransactionId(input2.sourceCommandId, tick, input2.currencyId),
     tick,
@@ -10001,14 +10915,20 @@ function postLedgerTransaction(manager14, input2, options2 = {}) {
     accountsAfter.push({ ...account, balanceMinor: balance });
   }
   const payload = { transaction, accounts: accountsAfter };
-  const result = manager14.dispatchNew({
-    type: "LEDGER_POSTED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "economy-engine", description: "Transaksi ledger " + transaction.sourceCommandId + " diposting" }]
-  }, (draft) => {
-    applyLedgerPostedToDraft(draft, payload);
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "economy-engine",
+    reads: ["economy.accounts", "economy.ledger", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "LEDGER_POSTED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "economy-engine", description: "Transaksi ledger " + transaction.sourceCommandId + " diposting" }]
+    },
+    mutator: (draft) => {
+      applyLedgerPostedToDraft(draft, payload);
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, transaction, accounts: accountsAfter, events: [result.event] };
@@ -10048,13 +10968,13 @@ var INVENTORY_RESERVATION_STATUSES = Object.freeze([
   "expired"
 ]);
 var DEFAULT_INVENTORY_RESERVATION_TTL_TICKS = 1440;
-function isPlainObject29(v) {
+function isPlainObject30(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString25(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError21(code, message) {
+function codedError22(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -10062,14 +10982,14 @@ function codedError21(code, message) {
 function err19(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager14(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager14(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
 function validateItemDefinition(definition, path = "itemDefinition") {
   const errors = [];
-  if (!isPlainObject29(definition)) {
+  if (!isPlainObject30(definition)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: definition === null ? "null" : typeof definition }] };
   }
   for (const key of Object.keys(definition)) {
@@ -10096,8 +11016,8 @@ function createItemRegistry(definitions) {
   const byId = /* @__PURE__ */ new Map();
   for (const definition of definitions) {
     const check = validateItemDefinition(definition);
-    if (!check.valid) throw codedError21("ITEM_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-    if (byId.has(definition.itemId)) throw codedError21("ITEM_DEFINITION_DUPLICATE", "itemId duplikat: " + definition.itemId);
+    if (!check.valid) throw codedError22("ITEM_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (byId.has(definition.itemId)) throw codedError22("ITEM_DEFINITION_DUPLICATE", "itemId duplikat: " + definition.itemId);
     byId.set(definition.itemId, Object.freeze({ ...definition, tags: Object.freeze([...definition.tags]) }));
   }
   return Object.freeze({
@@ -10120,7 +11040,7 @@ function resolveItemRegistry(input2) {
 }
 function validateInventoryStack(stack, path = "inventoryStack") {
   const errors = [];
-  if (!isPlainObject29(stack)) {
+  if (!isPlainObject30(stack)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: stack === null ? "null" : typeof stack }] };
   }
   for (const key of Object.keys(stack)) {
@@ -10145,7 +11065,7 @@ function validateInventoryStack(stack, path = "inventoryStack") {
 }
 function validateInventoryReservation(reservation, path = "inventoryReservation") {
   const errors = [];
-  if (!isPlainObject29(reservation)) {
+  if (!isPlainObject30(reservation)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: reservation === null ? "null" : typeof reservation }] };
   }
   for (const key of Object.keys(reservation)) {
@@ -10194,7 +11114,7 @@ function availableMilli(stack) {
 }
 function applyInventoryStackToDraft(draft, stack) {
   const check = validateInventoryStack(stack);
-  if (!check.valid) throw codedError21("INVENTORY_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError22("INVENTORY_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.inventoryStacks)) draft.inventoryStacks = [];
   const index = draft.inventoryStacks.findIndex((s) => s && s.inventoryId === stack.inventoryId);
   if (index >= 0) draft.inventoryStacks[index] = canonicalClone(stack);
@@ -10203,7 +11123,7 @@ function applyInventoryStackToDraft(draft, stack) {
 }
 function applyInventoryReservationToDraft(draft, reservation) {
   const check = validateInventoryReservation(reservation);
-  if (!check.valid) throw codedError21("INVENTORY_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError22("INVENTORY_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.inventoryReservations)) draft.inventoryReservations = [];
   const index = draft.inventoryReservations.findIndex((r) => r && r.reservationId === reservation.reservationId);
   if (index >= 0) draft.inventoryReservations[index] = canonicalClone(reservation);
@@ -10211,15 +11131,15 @@ function applyInventoryReservationToDraft(draft, reservation) {
   return canonicalClone(reservation);
 }
 function applyStackAndReservation(draft, payload) {
-  if (!isPlainObject29(payload) || !isPlainObject29(payload.reservation) || !isPlainObject29(payload.stack)) {
-    throw codedError21("INVENTORY_INVALID", "payload wajib {reservation, stack}");
+  if (!isPlainObject30(payload) || !isPlainObject30(payload.reservation) || !isPlainObject30(payload.stack)) {
+    throw codedError22("INVENTORY_INVALID", "payload wajib {reservation, stack}");
   }
   applyInventoryStackToDraft(draft, payload.stack);
   applyInventoryReservationToDraft(draft, payload.reservation);
 }
 function inventoryStackCreatedReducer(draft, event) {
-  if (!isPlainObject29(event.payload) || !isPlainObject29(event.payload.stack)) {
-    throw codedError21("INVENTORY_INVALID", "payload INVENTORY_STACK_CREATED wajib {stack}");
+  if (!isPlainObject30(event.payload) || !isPlainObject30(event.payload.stack)) {
+    throw codedError22("INVENTORY_INVALID", "payload INVENTORY_STACK_CREATED wajib {stack}");
   }
   applyInventoryStackToDraft(draft, event.payload.stack);
 }
@@ -10232,13 +11152,13 @@ function inventoryReleasedReducer(draft, event) {
 function inventoryConsumedReducer(draft, event) {
   applyStackAndReservation(draft, event.payload);
 }
-function createInventoryStack(manager14, input2, options2 = {}) {
+function createInventoryStack(manager15, input2, options2 = {}) {
   const fn = "createInventoryStack";
-  assertManager14(manager14, fn);
-  if (!isPlainObject29(input2)) throw new TypeError(fn + ": input wajib objek");
-  const registry2 = resolveItemRegistry(options2.itemDefinitions ?? null);
-  if (options2.itemDefinitions !== void 0 && !registry2.get(input2.itemId)) {
-    throw codedError21("ITEM_NOT_FOUND", "definisi item tidak terdaftar: " + String(input2.itemId));
+  assertManager14(manager15, fn);
+  if (!isPlainObject30(input2)) throw new TypeError(fn + ": input wajib objek");
+  const registry3 = resolveItemRegistry(options2.itemDefinitions ?? null);
+  if (options2.itemDefinitions !== void 0 && !registry3.get(input2.itemId)) {
+    throw codedError22("ITEM_NOT_FOUND", "definisi item tidak terdaftar: " + String(input2.itemId));
   }
   const stack = {
     inventoryId: input2.inventoryId ?? createInventoryStackId(input2.ownerRef, input2.itemId, input2.locationRef),
@@ -10250,44 +11170,63 @@ function createInventoryStack(manager14, input2, options2 = {}) {
     ownerRef: input2.ownerRef
   };
   const check = validateInventoryStack(stack);
-  if (!check.valid) throw codedError21("INVENTORY_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-  const state = manager14.getState();
+  if (!check.valid) throw codedError22("INVENTORY_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  const { view, revision } = createManagerReadView(manager15, "economy-engine");
+  const state = { inventoryStacks: view.read("economy.inventory").inventoryStacks };
   if (getInventoryStack(state, stack.inventoryId)) {
-    throw codedError21("INVENTORY_DUPLICATE", "stack sudah ada: " + stack.inventoryId);
+    throw codedError22("INVENTORY_DUPLICATE", "stack sudah ada: " + stack.inventoryId);
   }
-  const result = manager14.dispatchNew({
-    type: "INVENTORY_STACK_CREATED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { stack },
-    effects: [{ system: "economy-engine", description: "Stack " + stack.itemId + " dibuat untuk " + stack.ownerRef }]
-  }, (draft) => {
-    inventoryStackCreatedReducer(draft, { payload: { stack } });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "economy-engine",
+    reads: ["economy.inventory"],
+    expectedRevision: revision,
+    event: {
+      type: "INVENTORY_STACK_CREATED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { stack },
+      effects: [{ system: "economy-engine", description: "Stack " + stack.itemId + " dibuat untuk " + stack.ownerRef }]
+    },
+    mutator: (draft) => {
+      inventoryStackCreatedReducer(draft, { payload: { stack } });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, stack, events: [result.event] };
 }
-function dispatchInventory(manager14, type, payload, description) {
-  return manager14.dispatchNew({
-    type,
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "economy-engine", description }]
-  }, (draft) => {
-    applyStackAndReservation(draft, payload);
+function dispatchInventory(manager15, type, payload, description, revision, reads) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "economy-engine",
+    reads,
+    expectedRevision: revision,
+    event: {
+      type,
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "economy-engine", description }]
+    },
+    mutator: (draft) => {
+      applyStackAndReservation(draft, payload);
+    }
   });
 }
-function reserveInventory(manager14, input2, options2 = {}) {
+function reserveInventory(manager15, input2, options2 = {}) {
   const fn = "reserveInventory";
-  assertManager14(manager14, fn);
-  if (!isPlainObject29(input2) || !isNonEmptyString25(input2.commandId) || !isNonEmptyString25(input2.inventoryId)) {
+  assertManager14(manager15, fn);
+  if (!isPlainObject30(input2) || !isNonEmptyString25(input2.commandId) || !isNonEmptyString25(input2.inventoryId)) {
     throw new TypeError(fn + ": input wajib {commandId, inventoryId, quantityMilli}");
   }
   if (!Number.isSafeInteger(input2.quantityMilli) || input2.quantityMilli < 1) {
     throw new RangeError(fn + ": quantityMilli wajib integer >= 1");
   }
-  const state = manager14.getState();
+  const { view, revision } = createManagerReadView(manager15, "economy-engine");
+  const inv = view.read("economy.inventory");
+  const state = {
+    inventoryStacks: inv.inventoryStacks,
+    inventoryReservations: inv.inventoryReservations,
+    currentTime: view.read("world.time").currentTime
+  };
   const stack = getInventoryStack(state, input2.inventoryId);
   if (!stack) return { ok: false, reason: "STACK_NOT_FOUND", events: [] };
   const reservationId = createInventoryReservationId(input2.commandId, input2.inventoryId);
@@ -10314,10 +11253,12 @@ function reserveInventory(manager14, input2, options2 = {}) {
   const stackAfter = { ...canonicalClone(stack), reservedMilli: stack.reservedMilli + input2.quantityMilli };
   const payload = { reservation, stack: stackAfter };
   const result = dispatchInventory(
-    manager14,
+    manager15,
     "INVENTORY_RESERVED",
     payload,
-    "Reservasi " + input2.quantityMilli + "m " + stack.itemId + " (" + input2.commandId + ")"
+    "Reservasi " + input2.quantityMilli + "m " + stack.itemId + " (" + input2.commandId + ")",
+    revision,
+    ["economy.inventory", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, reservation, stack: stackAfter, events: [result.event] };
@@ -10330,10 +11271,12 @@ function ownedReservationOrFail(state, reservationId, commandId) {
   }
   return { reservation };
 }
-function releaseInventoryReservation(manager14, reservationId, options2 = {}) {
+function releaseInventoryReservation(manager15, reservationId, options2 = {}) {
   const fn = "releaseInventoryReservation";
-  assertManager14(manager14, fn);
-  const state = manager14.getState();
+  assertManager14(manager15, fn);
+  const { view, revision } = createManagerReadView(manager15, "economy-engine");
+  const inv = view.read("economy.inventory");
+  const state = { inventoryStacks: inv.inventoryStacks, inventoryReservations: inv.inventoryReservations };
   const { reservation, failure: failure3 } = ownedReservationOrFail(state, reservationId, options2.commandId);
   if (failure3) return failure3;
   const stack = getInventoryStack(state, reservation.inventoryId);
@@ -10344,18 +11287,22 @@ function releaseInventoryReservation(manager14, reservationId, options2 = {}) {
   const stackAfter = { ...canonicalClone(stack), reservedMilli: stack.reservedMilli - reservation.quantityMilli };
   const payload = { reservation: after, stack: stackAfter };
   const result = dispatchInventory(
-    manager14,
+    manager15,
     "INVENTORY_RELEASED",
     payload,
-    "Reservasi " + reservation.commandId + " dilepas"
+    "Reservasi " + reservation.commandId + " dilepas",
+    revision,
+    ["economy.inventory"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, changed: true, reservation: after, stack: stackAfter, events: [result.event] };
 }
-function consumeReserved(manager14, reservationId, options2 = {}) {
+function consumeReserved(manager15, reservationId, options2 = {}) {
   const fn = "consumeReserved";
-  assertManager14(manager14, fn);
-  const state = manager14.getState();
+  assertManager14(manager15, fn);
+  const { view, revision } = createManagerReadView(manager15, "economy-engine");
+  const inv = view.read("economy.inventory");
+  const state = { inventoryStacks: inv.inventoryStacks, inventoryReservations: inv.inventoryReservations };
   const { reservation, failure: failure3 } = ownedReservationOrFail(state, reservationId, options2.commandId);
   if (failure3) return failure3;
   if (reservation.status === "consumed") {
@@ -10373,22 +11320,28 @@ function consumeReserved(manager14, reservationId, options2 = {}) {
   };
   const payload = { reservation: after, stack: stackAfter };
   const result = dispatchInventory(
-    manager14,
+    manager15,
     "INVENTORY_CONSUMED",
     payload,
-    "Reservasi " + reservation.commandId + " dikonsumsi"
+    "Reservasi " + reservation.commandId + " dikonsumsi",
+    revision,
+    ["economy.inventory"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, reservation: after, stack: stackAfter, events: [result.event] };
 }
-function sweepInventoryReservations(manager14) {
-  const state = manager14.getState();
+function sweepInventoryReservations(manager15) {
+  const { view } = createManagerReadView(manager15, "economy-engine");
+  const state = {
+    inventoryReservations: view.read("economy.inventory").inventoryReservations,
+    currentTime: view.read("world.time").currentTime
+  };
   const tick = state.currentTime.tick;
   const due = (Array.isArray(state.inventoryReservations) ? state.inventoryReservations : []).filter((r) => r && r.status === "active" && r.expiresTick <= tick).sort((a, b) => a.reservationId < b.reservationId ? -1 : 1);
   const expiredIds = [];
   const events = [];
   for (const reservation of due) {
-    const released = releaseInventoryReservation(manager14, reservation.reservationId, {
+    const released = releaseInventoryReservation(manager15, reservation.reservationId, {
       commandId: reservation.commandId,
       expiredTtl: true
     });
@@ -10418,13 +11371,13 @@ var JOB_FIELDS = Object.freeze([
   "workerAccountId"
 ]);
 var JOB_STATUSES = Object.freeze(["active", "ended"]);
-function isPlainObject30(v) {
+function isPlainObject31(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString26(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError22(code, message) {
+function codedError23(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -10432,8 +11385,8 @@ function codedError22(code, message) {
 function err20(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager15(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager15(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
@@ -10443,7 +11396,7 @@ function minutesPerHourOf(state) {
 }
 function validateJob(job, path = "job") {
   const errors = [];
-  if (!isPlainObject30(job)) {
+  if (!isPlainObject31(job)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: job === null ? "null" : typeof job }] };
   }
   for (const key of Object.keys(job)) {
@@ -10493,11 +11446,11 @@ function getJobsByEmployer(state, employerAccountId) {
   return canonicalClone((Array.isArray(state.jobs) ? state.jobs : []).filter((j) => j && j.employerAccountId === employerAccountId));
 }
 function applyJobUpdatedToDraft(draft, payload) {
-  if (!isPlainObject30(payload) || !isPlainObject30(payload.job)) {
-    throw codedError22("JOB_INVALID", "payload wajib {job} after-state penuh");
+  if (!isPlainObject31(payload) || !isPlainObject31(payload.job)) {
+    throw codedError23("JOB_INVALID", "payload wajib {job} after-state penuh");
   }
   const check = validateJob(payload.job);
-  if (!check.valid) throw codedError22("JOB_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError23("JOB_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.jobs)) draft.jobs = [];
   const index = draft.jobs.findIndex((j) => j && j.jobId === payload.job.jobId);
   if (index >= 0) draft.jobs[index] = canonicalClone(payload.job);
@@ -10505,18 +11458,18 @@ function applyJobUpdatedToDraft(draft, payload) {
   return canonicalClone(payload.job);
 }
 function applyPayrollPostedToDraft(draft, payload) {
-  if (!isPlainObject30(payload) || !isPlainObject30(payload.transaction) || !Array.isArray(payload.accounts) || !Array.isArray(payload.jobs)) {
-    throw codedError22("JOB_INVALID", "payload PAYROLL_POSTED wajib {transaction, accounts[], jobs[]}");
+  if (!isPlainObject31(payload) || !isPlainObject31(payload.transaction) || !Array.isArray(payload.accounts) || !Array.isArray(payload.jobs)) {
+    throw codedError23("JOB_INVALID", "payload PAYROLL_POSTED wajib {transaction, accounts[], jobs[]}");
   }
   const ledgerDraft = draft;
   if (!Array.isArray(ledgerDraft.ledgerAccounts)) ledgerDraft.ledgerAccounts = [];
   if (!Array.isArray(ledgerDraft.ledgerTransactions)) ledgerDraft.ledgerTransactions = [];
   if (ledgerDraft.ledgerTransactions.some((t) => t && t.id === payload.transaction.id)) {
-    throw codedError22("LEDGER_DUPLICATE", "transaksi sudah ada: " + payload.transaction.id);
+    throw codedError23("LEDGER_DUPLICATE", "transaksi sudah ada: " + payload.transaction.id);
   }
   for (const account of payload.accounts) {
     const index = ledgerDraft.ledgerAccounts.findIndex((a) => a && a.accountId === account.accountId);
-    if (index < 0) throw codedError22("ACCOUNT_NOT_FOUND", "akun tidak ditemukan: " + account.accountId);
+    if (index < 0) throw codedError23("ACCOUNT_NOT_FOUND", "akun tidak ditemukan: " + account.accountId);
     ledgerDraft.ledgerAccounts[index] = canonicalClone(account);
   }
   ledgerDraft.ledgerTransactions.push(canonicalClone(payload.transaction));
@@ -10534,31 +11487,43 @@ function jobEndedReducer(draft, event) {
 function payrollPostedReducer(draft, event) {
   applyPayrollPostedToDraft(draft, event.payload);
 }
-function dispatchJob(manager14, type, job, description) {
-  return manager14.dispatchNew({
-    type,
-    targetIds: [job.workerId],
-    causeType: "SYSTEM",
-    payload: { job },
-    effects: [{ system: "economy-engine", description }]
-  }, (draft) => {
-    applyJobUpdatedToDraft(draft, { job });
+function dispatchJob(manager15, type, job, description, revision, reads) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "economy-engine",
+    reads,
+    expectedRevision: revision,
+    event: {
+      type,
+      targetIds: [job.workerId],
+      causeType: "SYSTEM",
+      payload: { job },
+      effects: [{ system: "economy-engine", description }]
+    },
+    mutator: (draft) => {
+      applyJobUpdatedToDraft(draft, { job });
+    }
   });
 }
-function createJob(manager14, input2, options2 = {}) {
+function createJob(manager15, input2, options2 = {}) {
   const fn = "createJob";
-  assertManager15(manager14, fn);
-  if (!isPlainObject30(input2)) throw new TypeError(fn + ": input wajib objek");
-  const state = manager14.getState();
+  assertManager15(manager15, fn);
+  if (!isPlainObject31(input2)) throw new TypeError(fn + ": input wajib objek");
+  const { view, revision } = createManagerReadView(manager15, "economy-engine");
+  const state = {
+    ledgerAccounts: view.read("economy.accounts"),
+    jobs: view.read("economy.jobs"),
+    currentTime: view.read("world.time").currentTime,
+    calendar: view.read("world.identity").calendar
+  };
   const employer = getAccount(state, input2.employerAccountId);
-  if (!employer) throw codedError22("ACCOUNT_NOT_FOUND", "akun employer tidak ditemukan: " + String(input2.employerAccountId));
+  if (!employer) throw codedError23("ACCOUNT_NOT_FOUND", "akun employer tidak ditemukan: " + String(input2.employerAccountId));
   const workerAccountId = input2.workerAccountId ?? createAccountId(input2.workerId, employer.currencyId, "personal");
   const workerAccount = getAccount(state, workerAccountId);
   if (!workerAccount) {
-    throw codedError22("ACCOUNT_NOT_FOUND", "akun pekerja tidak ditemukan: " + workerAccountId);
+    throw codedError23("ACCOUNT_NOT_FOUND", "akun pekerja tidak ditemukan: " + workerAccountId);
   }
   if (workerAccount.currencyId !== employer.currencyId) {
-    throw codedError22("JOB_INVALID", "mata uang akun pekerja berbeda dari employer");
+    throw codedError23("JOB_INVALID", "mata uang akun pekerja berbeda dari employer");
   }
   const tick = options2.tick ?? state.currentTime.tick;
   const job = {
@@ -10579,18 +11544,29 @@ function createJob(manager14, input2, options2 = {}) {
     workerAccountId
   };
   const check = validateJob(job);
-  if (!check.valid) throw codedError22("JOB_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-  if (findJob(state, job.jobId)) throw codedError22("JOB_DUPLICATE", "job sudah ada: " + job.jobId);
-  const result = dispatchJob(manager14, "JOB_CREATED", job, "Pekerjaan " + job.roleId + " untuk " + job.workerId + " dibuat");
+  if (!check.valid) throw codedError23("JOB_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (findJob(state, job.jobId)) throw codedError23("JOB_DUPLICATE", "job sudah ada: " + job.jobId);
+  const result = dispatchJob(
+    manager15,
+    "JOB_CREATED",
+    job,
+    "Pekerjaan " + job.roleId + " untuk " + job.workerId + " dibuat",
+    revision,
+    ["economy.accounts", "economy.jobs", "world.time", "world.identity"]
+  );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, job, events: [result.event] };
 }
-function accrueWages(manager14, jobId, options2 = {}) {
+function accrueWages(manager15, jobId, options2 = {}) {
   const fn = "accrueWages";
-  assertManager15(manager14, fn);
-  const state = manager14.getState();
+  assertManager15(manager15, fn);
+  const { view, revision } = createManagerReadView(manager15, "economy-engine");
+  const state = {
+    jobs: view.read("economy.jobs"),
+    currentTime: view.read("world.time").currentTime
+  };
   const job = findJob(state, jobId);
-  if (!job) throw codedError22("JOB_NOT_FOUND", "job tidak ditemukan: " + jobId);
+  if (!job) throw codedError23("JOB_NOT_FOUND", "job tidak ditemukan: " + jobId);
   if (job.status !== "active") return { ok: false, reason: "JOB_NOT_ACTIVE", job: canonicalClone(job), events: [] };
   const toTick = options2.toTick ?? state.currentTime.tick;
   if (!Number.isSafeInteger(toTick) || toTick < job.lastAccruedTick) {
@@ -10613,20 +11589,28 @@ function accrueWages(manager14, jobId, options2 = {}) {
     lastAccruedTick: toTick
   };
   const result = dispatchJob(
-    manager14,
+    manager15,
     "JOB_ACCRUED",
     after,
-    "Upah " + job.workerId + " terakrual " + paidMinor + " minor"
+    "Upah " + job.workerId + " terakrual " + paidMinor + " minor",
+    revision,
+    ["economy.jobs", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, changed: true, paidMinor, job: after, events: [result.event] };
 }
-function runPayroll(manager14, employerAccountId, options2 = {}) {
+function runPayroll(manager15, employerAccountId, options2 = {}) {
   const fn = "runPayroll";
-  assertManager15(manager14, fn);
-  const state = manager14.getState();
+  assertManager15(manager15, fn);
+  const { view, revision } = createManagerReadView(manager15, "economy-engine");
+  const state = {
+    ledgerAccounts: view.read("economy.accounts"),
+    ledgerTransactions: view.read("economy.ledger"),
+    jobs: view.read("economy.jobs"),
+    currentTime: view.read("world.time").currentTime
+  };
   const employer = getAccount(state, employerAccountId);
-  if (!employer) throw codedError22("ACCOUNT_NOT_FOUND", "akun employer tidak ditemukan: " + employerAccountId);
+  if (!employer) throw codedError23("ACCOUNT_NOT_FOUND", "akun employer tidak ditemukan: " + employerAccountId);
   if (employer.status !== "active") return { ok: false, reason: "ACCOUNT_NOT_ACTIVE", events: [] };
   const tick = options2.tick ?? state.currentTime.tick;
   const due = getJobsByEmployer(state, employerAccountId).filter((j) => j.accruedMinor > 0).sort((a, b) => a.jobId < b.jobId ? -1 : 1);
@@ -10664,14 +11648,20 @@ function runPayroll(manager14, employerAccountId, options2 = {}) {
     return { ok: true, duplicate: true, jobs: jobsAfter, events: [] };
   }
   const payload = { transaction, accounts: accountsAfter, jobs: jobsAfter };
-  const result = manager14.dispatchNew({
-    type: "PAYROLL_POSTED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "economy-engine", description: "Payroll " + employerAccountId + " sebesar " + total + " minor" }]
-  }, (draft) => {
-    applyPayrollPostedToDraft(draft, payload);
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "economy-engine",
+    reads: ["economy.accounts", "economy.ledger", "economy.jobs", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "PAYROLL_POSTED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "economy-engine", description: "Payroll " + employerAccountId + " sebesar " + total + " minor" }]
+    },
+    mutator: (draft) => {
+      applyPayrollPostedToDraft(draft, payload);
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return {
@@ -10686,12 +11676,16 @@ function runPayroll(manager14, employerAccountId, options2 = {}) {
 function findJobTransactionDuplicate(state, transactionId) {
   return (Array.isArray(state.ledgerTransactions) ? state.ledgerTransactions : []).some((t) => t && t.id === transactionId);
 }
-function terminateJob(manager14, jobId, options2 = {}) {
+function terminateJob(manager15, jobId, options2 = {}) {
   const fn = "terminateJob";
-  assertManager15(manager14, fn);
-  const state = manager14.getState();
+  assertManager15(manager15, fn);
+  const { view } = createManagerReadView(manager15, "economy-engine");
+  const state = {
+    jobs: view.read("economy.jobs"),
+    currentTime: view.read("world.time").currentTime
+  };
   const job = findJob(state, jobId);
-  if (!job) throw codedError22("JOB_NOT_FOUND", "job tidak ditemukan: " + jobId);
+  if (!job) throw codedError23("JOB_NOT_FOUND", "job tidak ditemukan: " + jobId);
   if (job.status !== "active") return { ok: true, changed: false, job: canonicalClone(job), events: [] };
   const endTick = options2.endTick ?? state.currentTime.tick;
   if (!Number.isSafeInteger(endTick) || endTick < job.lastAccruedTick) {
@@ -10700,13 +11694,21 @@ function terminateJob(manager14, jobId, options2 = {}) {
   const events = [];
   let current = job;
   if (endTick > job.lastAccruedTick) {
-    const accrued = accrueWages(manager14, jobId, { toTick: endTick });
+    const accrued = accrueWages(manager15, jobId, { toTick: endTick });
     if (!accrued.ok) return accrued;
     events.push(...accrued.events);
     current = accrued.job;
   }
   const after = { ...canonicalClone(current), status: "ended", endTick };
-  const result = dispatchJob(manager14, "JOB_ENDED", after, "Pekerjaan " + job.workerId + " diakhiri pada tick " + endTick);
+  const fresh = createManagerReadView(manager15, "economy-engine");
+  const result = dispatchJob(
+    manager15,
+    "JOB_ENDED",
+    after,
+    "Pekerjaan " + job.workerId + " diakhiri pada tick " + endTick,
+    fresh.revision,
+    ["economy.jobs", "world.time"]
+  );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events };
   events.push(result.event);
   return { ok: true, changed: true, job: after, events };
@@ -10734,13 +11736,13 @@ var PRODUCTION_FIELDS = Object.freeze([
   "policyVersion"
 ]);
 var PRODUCTION_STATUSES = Object.freeze(["active", "completed", "cancelled"]);
-function isPlainObject31(v) {
+function isPlainObject32(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString27(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError23(code, message) {
+function codedError24(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -10748,8 +11750,8 @@ function codedError23(code, message) {
 function err21(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager16(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager16(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
@@ -10761,7 +11763,7 @@ function componentListValid(v, path, errors) {
   const seen = /* @__PURE__ */ new Set();
   v.forEach((entry, i) => {
     const p = path + "[" + i + "]";
-    if (!isPlainObject31(entry)) {
+    if (!isPlainObject32(entry)) {
       err21(errors, p, "plain object", typeof entry);
       return;
     }
@@ -10778,7 +11780,7 @@ function componentListValid(v, path, errors) {
 }
 function validateRecipe(recipe, path = "recipe") {
   const errors = [];
-  if (!isPlainObject31(recipe)) {
+  if (!isPlainObject32(recipe)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: recipe === null ? "null" : typeof recipe }] };
   }
   for (const key of Object.keys(recipe)) {
@@ -10802,8 +11804,8 @@ function createRecipeRegistry(recipes) {
   const byId = /* @__PURE__ */ new Map();
   for (const recipe of recipes) {
     const check = validateRecipe(recipe);
-    if (!check.valid) throw codedError23("RECIPE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-    if (byId.has(recipe.recipeId)) throw codedError23("RECIPE_DUPLICATE", "recipeId duplikat: " + recipe.recipeId);
+    if (!check.valid) throw codedError24("RECIPE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (byId.has(recipe.recipeId)) throw codedError24("RECIPE_DUPLICATE", "recipeId duplikat: " + recipe.recipeId);
     byId.set(recipe.recipeId, Object.freeze({
       ...recipe,
       inputs: Object.freeze(recipe.inputs.map((x) => Object.freeze({ ...x }))),
@@ -10830,7 +11832,7 @@ function resolveRecipeRegistry(input2) {
 }
 function validateProduction(production, path = "production") {
   const errors = [];
-  if (!isPlainObject31(production)) {
+  if (!isPlainObject32(production)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: production === null ? "null" : typeof production }] };
   }
   for (const key of Object.keys(production)) {
@@ -10864,11 +11866,11 @@ function findProduction(state, productionId) {
   return (Array.isArray(state.productions) ? state.productions : []).find((p) => p && p.id === productionId) ?? null;
 }
 function applyProductionUpdatedToDraft(draft, payload) {
-  if (!isPlainObject31(payload) || !isPlainObject31(payload.production)) {
-    throw codedError23("PRODUCTION_INVALID", "payload wajib {production} after-state penuh");
+  if (!isPlainObject32(payload) || !isPlainObject32(payload.production)) {
+    throw codedError24("PRODUCTION_INVALID", "payload wajib {production} after-state penuh");
   }
   const check = validateProduction(payload.production);
-  if (!check.valid) throw codedError23("PRODUCTION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError24("PRODUCTION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.productions)) draft.productions = [];
   const index = draft.productions.findIndex((p) => p && p.id === payload.production.id);
   if (index >= 0) draft.productions[index] = canonicalClone(payload.production);
@@ -10892,27 +11894,38 @@ function productionCompletedReducer(draft, event) {
 function productionCancelledReducer(draft, event) {
   applyProductionUpdatedToDraft(draft, event.payload);
 }
-function dispatchProduction(manager14, type, payload, description) {
-  return manager14.dispatchNew({
-    type,
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "economy-engine", description }]
-  }, (draft) => {
-    applyProductionUpdatedToDraft(draft, payload);
+function dispatchProduction(manager15, type, payload, description, revision, reads) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "economy-engine",
+    reads,
+    expectedRevision: revision,
+    event: {
+      type,
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "economy-engine", description }]
+    },
+    mutator: (draft) => {
+      applyProductionUpdatedToDraft(draft, payload);
+    }
   });
 }
-function startProduction(manager14, input2, options2 = {}) {
+function startProduction(manager15, input2, options2 = {}) {
   const fn = "startProduction";
-  assertManager16(manager14, fn);
-  if (!isPlainObject31(input2) || !isNonEmptyString27(input2.recipeId) || !isNonEmptyString27(input2.producerRef) || !isNonEmptyString27(input2.locationRef)) {
+  assertManager16(manager15, fn);
+  if (!isPlainObject32(input2) || !isNonEmptyString27(input2.recipeId) || !isNonEmptyString27(input2.producerRef) || !isNonEmptyString27(input2.locationRef)) {
     throw new TypeError(fn + ": input wajib {recipeId, producerRef, locationRef}");
   }
-  const registry2 = resolveRecipeRegistry(options2.recipes ?? null);
-  const recipe = registry2.get(input2.recipeId);
-  if (!recipe) throw codedError23("RECIPE_NOT_FOUND", "resep tidak terdaftar: " + input2.recipeId);
-  const state = manager14.getState();
+  const registry3 = resolveRecipeRegistry(options2.recipes ?? null);
+  const recipe = registry3.get(input2.recipeId);
+  if (!recipe) throw codedError24("RECIPE_NOT_FOUND", "resep tidak terdaftar: " + input2.recipeId);
+  const { view } = createManagerReadView(manager15, "economy-engine");
+  const state = {
+    inventoryStacks: view.read("economy.inventory").inventoryStacks,
+    productions: view.read("economy.production"),
+    currentTime: view.read("world.time").currentTime
+  };
   const tick = options2.tick ?? state.currentTime.tick;
   for (const component of recipe.inputs) {
     const stack = findInventoryStack(state, input2.producerRef, component.itemId, input2.locationRef);
@@ -10922,20 +11935,22 @@ function startProduction(manager14, input2, options2 = {}) {
   }
   const productionId = input2.id ?? createProductionId(input2.recipeId, input2.producerRef, tick);
   if (findProduction(state, productionId)) {
-    throw codedError23("PRODUCTION_DUPLICATE", "produksi sudah ada: " + productionId);
+    throw codedError24("PRODUCTION_DUPLICATE", "produksi sudah ada: " + productionId);
   }
   const events = [];
   const reservationIds = [];
   for (const [index, component] of recipe.inputs.entries()) {
     const commandId = productionId + ":in:" + index;
-    const reserved = reserveInventory(manager14, {
+    const freshView = createManagerReadView(manager15, "economy-engine");
+    const freshStacks = freshView.view.read("economy.inventory").inventoryStacks;
+    const reserved = reserveInventory(manager15, {
       commandId,
-      inventoryId: findInventoryStack(manager14.getState(), input2.producerRef, component.itemId, input2.locationRef).inventoryId,
+      inventoryId: findInventoryStack({ inventoryStacks: freshStacks }, input2.producerRef, component.itemId, input2.locationRef).inventoryId,
       quantityMilli: component.quantityMilli
     }, { tick });
     if (!reserved.ok) {
       for (const reservationId of reservationIds) {
-        releaseInventoryReservation(manager14, reservationId, {});
+        releaseInventoryReservation(manager15, reservationId, {});
       }
       return { ok: false, reason: "RESERVE_FAILED", itemId: component.itemId, events };
     }
@@ -10953,14 +11968,17 @@ function startProduction(manager14, input2, options2 = {}) {
     reservationIds,
     policyVersion: recipe.policyVersion
   };
+  const freshStart = createManagerReadView(manager15, "economy-engine");
   const result = dispatchProduction(
-    manager14,
+    manager15,
     "PRODUCTION_STARTED",
     { production },
-    "Produksi " + recipe.recipeId + " dimulai oleh " + input2.producerRef
+    "Produksi " + recipe.recipeId + " dimulai oleh " + input2.producerRef,
+    freshStart.revision,
+    ["economy.inventory", "economy.production", "world.time"]
   );
   if (!result.ok) {
-    for (const reservationId of reservationIds) releaseInventoryReservation(manager14, reservationId, {});
+    for (const reservationId of reservationIds) releaseInventoryReservation(manager15, reservationId, {});
     return { ok: false, reason: "DISPATCH_FAILED", result, events };
   }
   events.push(result.event);
@@ -10988,12 +12006,16 @@ function stacksAfterOutputs(state, production, recipe) {
   }
   return stacks;
 }
-function completeProduction(manager14, productionId, options2 = {}) {
+function completeProduction(manager15, productionId, options2 = {}) {
   const fn = "completeProduction";
-  assertManager16(manager14, fn);
-  const state = manager14.getState();
+  assertManager16(manager15, fn);
+  const { view } = createManagerReadView(manager15, "economy-engine");
+  const state = {
+    productions: view.read("economy.production"),
+    currentTime: view.read("world.time").currentTime
+  };
   const production = findProduction(state, productionId);
-  if (!production) throw codedError23("PRODUCTION_NOT_FOUND", "produksi tidak ditemukan: " + productionId);
+  if (!production) throw codedError24("PRODUCTION_NOT_FOUND", "produksi tidak ditemukan: " + productionId);
   if (production.status !== "active") {
     return { ok: false, reason: "PRODUCTION_NOT_ACTIVE", production: canonicalClone(production), events: [] };
   }
@@ -11001,52 +12023,63 @@ function completeProduction(manager14, productionId, options2 = {}) {
   if (tick < production.completionTick) {
     return { ok: false, reason: "NOT_DUE", completionTick: production.completionTick, events: [] };
   }
-  const registry2 = resolveRecipeRegistry(options2.recipes ?? null);
-  const recipe = registry2.get(production.recipeId);
-  if (!recipe) throw codedError23("RECIPE_NOT_FOUND", "resep tidak terdaftar: " + production.recipeId);
+  const registry3 = resolveRecipeRegistry(options2.recipes ?? null);
+  const recipe = registry3.get(production.recipeId);
+  if (!recipe) throw codedError24("RECIPE_NOT_FOUND", "resep tidak terdaftar: " + production.recipeId);
   const events = [];
   for (const reservationId of production.reservationIds) {
-    const consumed = consumeReserved(manager14, reservationId, {});
+    const consumed = consumeReserved(manager15, reservationId, {});
     if (!consumed.ok) {
       return { ok: false, reason: "CONSUME_FAILED", reservationId, events };
     }
     events.push(...consumed.events);
   }
-  const stacks = stacksAfterOutputs(manager14.getState(), production, recipe);
+  const freshStacksView = createManagerReadView(manager15, "economy-engine");
+  const stacks = stacksAfterOutputs(
+    { inventoryStacks: freshStacksView.view.read("economy.inventory").inventoryStacks },
+    production,
+    recipe
+  );
   const after = { ...canonicalClone(production), status: "completed" };
   const result = dispatchProduction(
-    manager14,
+    manager15,
     "PRODUCTION_COMPLETED",
     { production: after, stacks },
-    "Produksi " + production.recipeId + " selesai"
+    "Produksi " + production.recipeId + " selesai",
+    freshStacksView.revision,
+    ["economy.inventory", "economy.production", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events };
   events.push(result.event);
   return { ok: true, production: after, stacks, events };
 }
-function cancelProduction(manager14, productionId, options2 = {}) {
+function cancelProduction(manager15, productionId, options2 = {}) {
   const fn = "cancelProduction";
-  assertManager16(manager14, fn);
-  const state = manager14.getState();
+  assertManager16(manager15, fn);
+  const { view } = createManagerReadView(manager15, "economy-engine");
+  const state = { productions: view.read("economy.production") };
   const production = findProduction(state, productionId);
-  if (!production) throw codedError23("PRODUCTION_NOT_FOUND", "produksi tidak ditemukan: " + productionId);
+  if (!production) throw codedError24("PRODUCTION_NOT_FOUND", "produksi tidak ditemukan: " + productionId);
   if (production.status !== "active") {
     return { ok: true, changed: false, production: canonicalClone(production), events: [] };
   }
   const events = [];
   for (const reservationId of production.reservationIds) {
-    const released = releaseInventoryReservation(manager14, reservationId, {});
+    const released = releaseInventoryReservation(manager15, reservationId, {});
     if (!released.ok && released.reason !== "RESERVATION_NOT_FOUND") {
       return { ok: false, reason: "RELEASE_FAILED", reservationId, events };
     }
     events.push(...released.events ?? []);
   }
   const after = { ...canonicalClone(production), status: "cancelled" };
+  const freshCancel = createManagerReadView(manager15, "economy-engine");
   const result = dispatchProduction(
-    manager14,
+    manager15,
     "PRODUCTION_CANCELLED",
     { production: after },
-    "Produksi " + production.recipeId + " dibatalkan"
+    "Produksi " + production.recipeId + " dibatalkan",
+    freshCancel.revision,
+    ["economy.production"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events };
   events.push(result.event);
@@ -11067,13 +12100,13 @@ var TRADE_OFFER_FIELDS = Object.freeze([
 ]);
 var TRADE_OFFER_STATUSES = Object.freeze(["open", "accepted", "expired", "cancelled"]);
 var TRADE_MILLI_PER_ITEM = 1e3;
-function isPlainObject32(v) {
+function isPlainObject33(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString28(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError24(code, message) {
+function codedError25(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -11081,14 +12114,14 @@ function codedError24(code, message) {
 function err22(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager17(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager17(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
 function validateTradeOffer(offer, path = "tradeOffer") {
   const errors = [];
-  if (!isPlainObject32(offer)) {
+  if (!isPlainObject33(offer)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: offer === null ? "null" : typeof offer }] };
   }
   for (const key of Object.keys(offer)) {
@@ -11129,7 +12162,7 @@ function findTradeOffer(state, offerId) {
 }
 function upsertOffer(draft, offer) {
   const check = validateTradeOffer(offer);
-  if (!check.valid) throw codedError24("TRADE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError25("TRADE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.tradeOffers)) draft.tradeOffers = [];
   const index = draft.tradeOffers.findIndex((o) => o && o.id === offer.id);
   if (index >= 0) draft.tradeOffers[index] = canonicalClone(offer);
@@ -11137,20 +12170,20 @@ function upsertOffer(draft, offer) {
   return canonicalClone(offer);
 }
 function applyTradeOfferCreatedToDraft(draft, payload) {
-  if (!isPlainObject32(payload) || !isPlainObject32(payload.offer)) {
-    throw codedError24("TRADE_INVALID", "payload TRADE_OFFER_CREATED wajib {offer}");
+  if (!isPlainObject33(payload) || !isPlainObject33(payload.offer)) {
+    throw codedError25("TRADE_INVALID", "payload TRADE_OFFER_CREATED wajib {offer}");
   }
   if (findTradeOffer(draft, payload.offer.id)) {
-    throw codedError24("TRADE_DUPLICATE", "offer sudah ada: " + payload.offer.id);
+    throw codedError25("TRADE_DUPLICATE", "offer sudah ada: " + payload.offer.id);
   }
   return upsertOffer(draft, payload.offer);
 }
 function applyTradeAcceptedToDraft(draft, payload) {
-  if (!isPlainObject32(payload) || !isPlainObject32(payload.offer) || payload.transaction !== null && !isPlainObject32(payload.transaction) || !Array.isArray(payload.accounts) || !Array.isArray(payload.stacks)) {
-    throw codedError24("TRADE_INVALID", "payload TRADE_ACCEPTED wajib {offer, transaction, accounts[], stacks[]}");
+  if (!isPlainObject33(payload) || !isPlainObject33(payload.offer) || payload.transaction !== null && !isPlainObject33(payload.transaction) || !Array.isArray(payload.accounts) || !Array.isArray(payload.stacks)) {
+    throw codedError25("TRADE_INVALID", "payload TRADE_ACCEPTED wajib {offer, transaction, accounts[], stacks[]}");
   }
   const txCheck = payload.transaction === null ? null : validateLedgerTransaction(payload.transaction);
-  if (txCheck && !txCheck.valid) throw codedError24("TRADE_INVALID", txCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (txCheck && !txCheck.valid) throw codedError25("TRADE_INVALID", txCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.ledgerAccounts)) draft.ledgerAccounts = [];
   if (!Array.isArray(draft.ledgerTransactions)) draft.ledgerTransactions = [];
   if (!Array.isArray(draft.inventoryStacks)) draft.inventoryStacks = [];
@@ -11164,11 +12197,11 @@ function applyTradeAcceptedToDraft(draft, payload) {
     return upsertOffer(draft, payload.offer);
   }
   if (draft.ledgerTransactions.some((t) => t && t.id === payload.transaction.id)) {
-    throw codedError24("LEDGER_DUPLICATE", "transaksi sudah ada: " + payload.transaction.id);
+    throw codedError25("LEDGER_DUPLICATE", "transaksi sudah ada: " + payload.transaction.id);
   }
   for (const account of payload.accounts) {
     const index = draft.ledgerAccounts.findIndex((a) => a && a.accountId === account.accountId);
-    if (index < 0) throw codedError24("ACCOUNT_NOT_FOUND", "akun tidak ditemukan: " + account.accountId);
+    if (index < 0) throw codedError25("ACCOUNT_NOT_FOUND", "akun tidak ditemukan: " + account.accountId);
     draft.ledgerAccounts[index] = canonicalClone(account);
   }
   draft.ledgerTransactions.push(canonicalClone(payload.transaction));
@@ -11180,8 +12213,8 @@ function applyTradeAcceptedToDraft(draft, payload) {
   return upsertOffer(draft, payload.offer);
 }
 function applyTradeOfferUpdatedToDraft(draft, payload) {
-  if (!isPlainObject32(payload) || !isPlainObject32(payload.offer)) {
-    throw codedError24("TRADE_INVALID", "payload wajib {offer}");
+  if (!isPlainObject33(payload) || !isPlainObject33(payload.offer)) {
+    throw codedError25("TRADE_INVALID", "payload wajib {offer}");
   }
   return upsertOffer(draft, payload.offer);
 }
@@ -11194,11 +12227,15 @@ function tradeAcceptedReducer(draft, event) {
 function tradeExpiredReducer(draft, event) {
   applyTradeOfferUpdatedToDraft(draft, event.payload);
 }
-function createTradeOffer(manager14, input2, options2 = {}) {
+function createTradeOffer(manager15, input2, options2 = {}) {
   const fn = "createTradeOffer";
-  assertManager17(manager14, fn);
-  if (!isPlainObject32(input2)) throw new TypeError(fn + ": input wajib objek");
-  const state = manager14.getState();
+  assertManager17(manager15, fn);
+  if (!isPlainObject33(input2)) throw new TypeError(fn + ": input wajib objek");
+  const { view, revision } = createManagerReadView(manager15, "economy-engine");
+  const state = {
+    tradeOffers: view.read("economy.trade"),
+    currentTime: view.read("world.time").currentTime
+  };
   const tick = options2.tick ?? state.currentTime.tick;
   const offer = {
     id: input2.id ?? createTradeOfferId(input2.sellerRef, input2.buyerRef, input2.itemId, tick),
@@ -11212,26 +12249,39 @@ function createTradeOffer(manager14, input2, options2 = {}) {
     status: "open"
   };
   const check = validateTradeOffer(offer);
-  if (!check.valid) throw codedError24("TRADE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-  if (findTradeOffer(state, offer.id)) throw codedError24("TRADE_DUPLICATE", "offer sudah ada: " + offer.id);
-  const result = manager14.dispatchNew({
-    type: "TRADE_OFFER_CREATED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { offer },
-    effects: [{ system: "economy-engine", description: "Offer dagang " + offer.itemId + " dari " + offer.sellerRef }]
-  }, (draft) => {
-    applyTradeOfferCreatedToDraft(draft, { offer });
+  if (!check.valid) throw codedError25("TRADE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (findTradeOffer(state, offer.id)) throw codedError25("TRADE_DUPLICATE", "offer sudah ada: " + offer.id);
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "economy-engine",
+    reads: ["economy.trade", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "TRADE_OFFER_CREATED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { offer },
+      effects: [{ system: "economy-engine", description: "Offer dagang " + offer.itemId + " dari " + offer.sellerRef }]
+    },
+    mutator: (draft) => {
+      applyTradeOfferCreatedToDraft(draft, { offer });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, offer, events: [result.event] };
 }
-function acceptTradeOffer(manager14, offerId, options2 = {}) {
+function acceptTradeOffer(manager15, offerId, options2 = {}) {
   const fn = "acceptTradeOffer";
-  assertManager17(manager14, fn);
-  const state = manager14.getState();
+  assertManager17(manager15, fn);
+  const { view, revision } = createManagerReadView(manager15, "economy-engine");
+  const inv = view.read("economy.inventory");
+  const state = {
+    tradeOffers: view.read("economy.trade"),
+    inventoryStacks: inv.inventoryStacks,
+    ledgerAccounts: view.read("economy.accounts"),
+    currentTime: view.read("world.time").currentTime
+  };
   const offer = findTradeOffer(state, offerId);
-  if (!offer) throw codedError24("TRADE_NOT_FOUND", "offer tidak ditemukan: " + offerId);
+  if (!offer) throw codedError25("TRADE_NOT_FOUND", "offer tidak ditemukan: " + offerId);
   if (offer.status !== "open") {
     return { ok: false, reason: "OFFER_NOT_OPEN", offer: canonicalClone(offer), events: [] };
   }
@@ -11309,52 +12359,75 @@ function acceptTradeOffer(manager14, offerId, options2 = {}) {
     payload.transaction = null;
     payload.accounts = [];
     const zeroPayload = { offer: offerAfter, stacks: [sellerStackAfter, buyerStackAfter] };
-    const result2 = manager14.dispatchNew({
-      type: "TRADE_ACCEPTED",
-      targetIds: [],
-      causeType: "SYSTEM",
-      payload: { ...zeroPayload, transaction: null },
-      effects: [{ system: "economy-engine", description: "Offer " + offer.itemId + " diterima (gratis)" }]
-    }, (draft) => {
-      if (!Array.isArray(draft.inventoryStacks)) draft.inventoryStacks = [];
-      for (const stack of zeroPayload.stacks) {
-        const index = draft.inventoryStacks.findIndex((s) => s && s.inventoryId === stack.inventoryId);
-        if (index >= 0) draft.inventoryStacks[index] = canonicalClone(stack);
-        else draft.inventoryStacks.push(canonicalClone(stack));
+    const result2 = dispatchSystemCommand(manager15, {
+      systemId: "economy-engine",
+      reads: ["economy.trade", "economy.inventory", "economy.accounts", "world.time"],
+      expectedRevision: revision,
+      event: {
+        type: "TRADE_ACCEPTED",
+        targetIds: [],
+        causeType: "SYSTEM",
+        payload: { ...zeroPayload, transaction: null },
+        effects: [{ system: "economy-engine", description: "Offer " + offer.itemId + " diterima (gratis)" }]
+      },
+      mutator: (draft) => {
+        if (!Array.isArray(draft.inventoryStacks)) draft.inventoryStacks = [];
+        for (const stack of zeroPayload.stacks) {
+          const index = draft.inventoryStacks.findIndex((s) => s && s.inventoryId === stack.inventoryId);
+          if (index >= 0) draft.inventoryStacks[index] = canonicalClone(stack);
+          else draft.inventoryStacks.push(canonicalClone(stack));
+        }
+        upsertOffer(draft, offerAfter);
       }
-      upsertOffer(draft, offerAfter);
     });
     if (!result2.ok) return { ok: false, reason: "DISPATCH_FAILED", result: result2, events: [] };
     return { ok: true, offer: offerAfter, transaction: null, events: [result2.event] };
   }
-  const result = manager14.dispatchNew({
-    type: "TRADE_ACCEPTED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "economy-engine", description: "Offer " + offer.itemId + " diterima seharga " + total + " minor" }]
-  }, (draft) => {
-    applyTradeAcceptedToDraft(draft, payload);
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "economy-engine",
+    reads: ["economy.trade", "economy.inventory", "economy.accounts", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "TRADE_ACCEPTED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "economy-engine", description: "Offer " + offer.itemId + " diterima seharga " + total + " minor" }]
+    },
+    mutator: (draft) => {
+      applyTradeAcceptedToDraft(draft, payload);
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, offer: offerAfter, transaction, events: [result.event] };
 }
-function expireTradeOffers(manager14) {
-  const state = manager14.getState();
+function expireTradeOffers(manager15) {
+  const { view } = createManagerReadView(manager15, "economy-engine");
+  const state = {
+    tradeOffers: view.read("economy.trade"),
+    currentTime: view.read("world.time").currentTime
+  };
   const tick = state.currentTime.tick;
   const due = (Array.isArray(state.tradeOffers) ? state.tradeOffers : []).filter((o) => o && o.status === "open" && o.expiresTick < tick).sort((a, b) => a.id < b.id ? -1 : 1);
   const expiredIds = [];
   const events = [];
   for (const offer of due) {
     const after = { ...canonicalClone(offer), status: "expired" };
-    const result = manager14.dispatchNew({
-      type: "TRADE_EXPIRED",
-      targetIds: [],
-      causeType: "SYSTEM",
-      payload: { offer: after },
-      effects: [{ system: "economy-engine", description: "Offer " + offer.itemId + " kedaluwarsa" }]
-    }, (draft) => {
-      applyTradeOfferUpdatedToDraft(draft, { offer: after });
+    const fresh = createManagerReadView(manager15, "economy-engine");
+    const result = dispatchSystemCommand(manager15, {
+      systemId: "economy-engine",
+      reads: ["economy.trade", "world.time"],
+      expectedRevision: fresh.revision,
+      event: {
+        type: "TRADE_EXPIRED",
+        targetIds: [],
+        causeType: "SYSTEM",
+        payload: { offer: after },
+        effects: [{ system: "economy-engine", description: "Offer " + offer.itemId + " kedaluwarsa" }]
+      },
+      mutator: (draft) => {
+        applyTradeOfferUpdatedToDraft(draft, { offer: after });
+      }
     });
     if (!result.ok) return { ok: false, expiredIds, events, result };
     expiredIds.push(offer.id);
@@ -11387,13 +12460,13 @@ var WEATHER_TABLE_FIELDS = Object.freeze([
   "conditions",
   "transitions"
 ]);
-function isPlainObject33(v) {
+function isPlainObject34(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString29(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError25(code, message) {
+function codedError26(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -11401,14 +12474,14 @@ function codedError25(code, message) {
 function err23(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager18(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager18(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
 function validateWeatherCondition(condition, path = "weatherCondition") {
   const errors = [];
-  if (!isPlainObject33(condition)) {
+  if (!isPlainObject34(condition)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: condition === null ? "null" : typeof condition }] };
   }
   for (const key of Object.keys(condition)) {
@@ -11432,7 +12505,7 @@ function validateWeatherCondition(condition, path = "weatherCondition") {
 }
 function validateWeatherState(weather, path = "weatherState") {
   const errors = [];
-  if (!isPlainObject33(weather)) {
+  if (!isPlainObject34(weather)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: weather === null ? "null" : typeof weather }] };
   }
   for (const key of Object.keys(weather)) {
@@ -11453,7 +12526,7 @@ function validateWeatherState(weather, path = "weatherState") {
   return { valid: errors.length === 0, errors };
 }
 function createWeatherTable(config) {
-  if (!isPlainObject33(config)) throw new TypeError("createWeatherTable: config wajib objek");
+  if (!isPlainObject34(config)) throw new TypeError("createWeatherTable: config wajib objek");
   if (!isNonEmptyString29(config.policyVersion)) throw new TypeError("createWeatherTable: policyVersion wajib string tidak kosong");
   if (!Array.isArray(config.conditions) || config.conditions.length === 0) {
     throw new TypeError("createWeatherTable: conditions wajib array tidak kosong");
@@ -11461,24 +12534,24 @@ function createWeatherTable(config) {
   const conditions = /* @__PURE__ */ new Map();
   for (const condition of config.conditions) {
     const check = validateWeatherCondition(condition);
-    if (!check.valid) throw codedError25("WEATHER_TABLE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (!check.valid) throw codedError26("WEATHER_TABLE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     if (conditions.has(condition.conditionId)) {
-      throw codedError25("WEATHER_TABLE_INVALID", "conditionId duplikat: " + condition.conditionId);
+      throw codedError26("WEATHER_TABLE_INVALID", "conditionId duplikat: " + condition.conditionId);
     }
     conditions.set(condition.conditionId, Object.freeze({ ...condition }));
   }
-  if (!isPlainObject33(config.transitions)) {
+  if (!isPlainObject34(config.transitions)) {
     throw new TypeError("createWeatherTable: transitions wajib plain object");
   }
   const transitions = {};
   for (const key of Object.keys(config.transitions).sort()) {
     const parts = key.split("|");
     if (parts.length !== 4 || parts.some((p) => p.length === 0)) {
-      throw codedError25("WEATHER_TABLE_INVALID", "kunci transisi wajib condition|season|humidityBand|tickBucket: " + key);
+      throw codedError26("WEATHER_TABLE_INVALID", "kunci transisi wajib condition|season|humidityBand|tickBucket: " + key);
     }
     const next = config.transitions[key];
     if (!conditions.has(next)) {
-      throw codedError25("WEATHER_TABLE_INVALID", "kondisi tujuan tidak terdaftar untuk " + key + ": " + String(next));
+      throw codedError26("WEATHER_TABLE_INVALID", "kondisi tujuan tidak terdaftar untuk " + key + ": " + String(next));
     }
     transitions[key] = next;
   }
@@ -11512,11 +12585,11 @@ function getEnvironmentalModifiers(state, regionId) {
   };
 }
 function applyWeatherChangedToDraft(draft, payload) {
-  if (!isPlainObject33(payload) || !isPlainObject33(payload.weather)) {
-    throw codedError25("WEATHER_INVALID", "payload WEATHER_CHANGED wajib {weather}");
+  if (!isPlainObject34(payload) || !isPlainObject34(payload.weather)) {
+    throw codedError26("WEATHER_INVALID", "payload WEATHER_CHANGED wajib {weather}");
   }
   const check = validateWeatherState(payload.weather);
-  if (!check.valid) throw codedError25("WEATHER_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError26("WEATHER_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.weatherStates)) draft.weatherStates = [];
   const index = draft.weatherStates.findIndex((w) => w && w.regionId === payload.weather.regionId);
   if (index >= 0) draft.weatherStates[index] = canonicalClone(payload.weather);
@@ -11539,11 +12612,11 @@ function weatherFromCondition(table, regionId, seasonId, conditionId, updatedTic
     policyVersion: table.policyVersion
   };
 }
-function advanceWeather(manager14, regionId, input2, options2 = {}) {
+function advanceWeather(manager15, regionId, input2, options2 = {}) {
   const fn = "advanceWeather";
-  assertManager18(manager14, fn);
+  assertManager18(manager15, fn);
   if (!isNonEmptyString29(regionId)) throw new TypeError(fn + ": regionId wajib string tidak kosong");
-  if (!isPlainObject33(input2) || !isNonEmptyString29(input2.seasonId)) {
+  if (!isPlainObject34(input2) || !isNonEmptyString29(input2.seasonId)) {
     throw new TypeError(fn + ": input wajib {toTick, seasonId, humidityBand?}");
   }
   if (!options2.table || typeof options2.table.condition !== "function") {
@@ -11552,14 +12625,18 @@ function advanceWeather(manager14, regionId, input2, options2 = {}) {
   const table = options2.table;
   const cadence = options2.cadenceTicks ?? WEATHER_DEFAULT_CADENCE_TICKS;
   if (!Number.isSafeInteger(cadence) || cadence < 1) throw new RangeError(fn + ": cadenceTicks wajib integer >= 1");
-  const state = manager14.getState();
+  const { view, revision } = createManagerReadView(manager15, "ecology-engine");
+  const state = {
+    weatherStates: view.read("ecology.weather"),
+    currentTime: view.read("world.time").currentTime
+  };
   const toTick = input2.toTick ?? state.currentTime.tick;
   if (!Number.isSafeInteger(toTick) || toTick < 0) throw new RangeError(fn + ": toTick wajib integer >= 0");
   const seasonId = input2.seasonId;
   let current = getWeather(state, regionId);
   if (!current) {
     if (!options2.initial || !table.condition(options2.initial.conditionId)) {
-      throw codedError25("WEATHER_INITIAL_REQUIRED", fn + ": weather awal wajib untuk region baru (options.initial.conditionId terdaftar)");
+      throw codedError26("WEATHER_INITIAL_REQUIRED", fn + ": weather awal wajib untuk region baru (options.initial.conditionId terdaftar)");
     }
     const startTick = options2.initialTick ?? state.currentTime.tick;
     current = weatherFromCondition(table, regionId, seasonId, options2.initial.conditionId, startTick);
@@ -11574,7 +12651,7 @@ function advanceWeather(manager14, regionId, input2, options2 = {}) {
   while (bucket < targetBucket) {
     bucket += 1;
     guard += 1;
-    if (guard > 1e6) throw codedError25("WEATHER_BUDGET_EXCEEDED", "langkah transisi melebihi 1000000");
+    if (guard > 1e6) throw codedError26("WEATHER_BUDGET_EXCEEDED", "langkah transisi melebihi 1000000");
     const humidityBand = input2.humidityBand ?? (table.condition(conditionId)?.humidityBand ?? "dry");
     const key = table.transitionKey(conditionId, seasonId, humidityBand, bucket);
     conditionId = table.transitions[key] ?? conditionId;
@@ -11584,14 +12661,20 @@ function advanceWeather(manager14, regionId, input2, options2 = {}) {
   if (unchanged && getWeather(state, regionId)) {
     return { ok: true, changed: false, weather: current, events: [] };
   }
-  const result = manager14.dispatchNew({
-    type: "WEATHER_CHANGED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { weather: after },
-    effects: [{ system: "ecology-engine", description: "Cuaca " + regionId + " menjadi " + conditionId + " (" + seasonId + ")" }]
-  }, (draft) => {
-    applyWeatherChangedToDraft(draft, { weather: after });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "ecology-engine",
+    reads: ["ecology.weather", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "WEATHER_CHANGED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { weather: after },
+      effects: [{ system: "ecology-engine", description: "Cuaca " + regionId + " menjadi " + conditionId + " (" + seasonId + ")" }]
+    },
+    mutator: (draft) => {
+      applyWeatherChangedToDraft(draft, { weather: after });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, changed: true, weather: after, events: [result.event] };
@@ -11618,13 +12701,13 @@ var HABITAT_FIELDS = Object.freeze([
   "stressMilli",
   "tags"
 ]);
-function isPlainObject34(v) {
+function isPlainObject35(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString30(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError26(code, message) {
+function codedError27(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -11632,14 +12715,14 @@ function codedError26(code, message) {
 function err24(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager19(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager19(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
 function validateResourceNode(node, path = "resourceNode") {
   const errors = [];
-  if (!isPlainObject34(node)) {
+  if (!isPlainObject35(node)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: node === null ? "null" : typeof node }] };
   }
   for (const key of Object.keys(node)) {
@@ -11681,7 +12764,7 @@ function validateResourceNode(node, path = "resourceNode") {
 }
 function validateHabitat(habitat, path = "habitat") {
   const errors = [];
-  if (!isPlainObject34(habitat)) {
+  if (!isPlainObject35(habitat)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: habitat === null ? "null" : typeof habitat }] };
   }
   for (const key of Object.keys(habitat)) {
@@ -11714,7 +12797,7 @@ function getHabitat(state, habitatId) {
 }
 function upsertNode(draft, node) {
   const check = validateResourceNode(node);
-  if (!check.valid) throw codedError26("RESOURCE_NODE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError27("RESOURCE_NODE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.resourceNodes)) draft.resourceNodes = [];
   const index = draft.resourceNodes.findIndex((n) => n && n.id === node.id);
   if (index >= 0) draft.resourceNodes[index] = canonicalClone(node);
@@ -11723,7 +12806,7 @@ function upsertNode(draft, node) {
 }
 function upsertHabitat(draft, habitat) {
   const check = validateHabitat(habitat);
-  if (!check.valid) throw codedError26("HABITAT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError27("HABITAT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.habitats)) draft.habitats = [];
   const index = draft.habitats.findIndex((h) => h && h.id === habitat.id);
   if (index >= 0) draft.habitats[index] = canonicalClone(habitat);
@@ -11731,14 +12814,14 @@ function upsertHabitat(draft, habitat) {
   return canonicalClone(habitat);
 }
 function applyResourceNodeToDraft(draft, payload) {
-  if (!isPlainObject34(payload) || !isPlainObject34(payload.node)) {
-    throw codedError26("RESOURCE_NODE_INVALID", "payload wajib {node}");
+  if (!isPlainObject35(payload) || !isPlainObject35(payload.node)) {
+    throw codedError27("RESOURCE_NODE_INVALID", "payload wajib {node}");
   }
   return upsertNode(draft, payload.node);
 }
 function applyHabitatToDraft(draft, payload) {
-  if (!isPlainObject34(payload) || !isPlainObject34(payload.habitat)) {
-    throw codedError26("HABITAT_INVALID", "payload wajib {habitat}");
+  if (!isPlainObject35(payload) || !isPlainObject35(payload.habitat)) {
+    throw codedError27("HABITAT_INVALID", "payload wajib {habitat}");
   }
   return upsertHabitat(draft, payload.habitat);
 }
@@ -11760,11 +12843,15 @@ function habitatCreatedReducer(draft, event) {
 function habitatStressChangedReducer(draft, event) {
   applyHabitatToDraft(draft, event.payload);
 }
-function createResourceNode(manager14, input2, options2 = {}) {
+function createResourceNode(manager15, input2, options2 = {}) {
   const fn = "createResourceNode";
-  assertManager19(manager14, fn);
-  if (!isPlainObject34(input2)) throw new TypeError(fn + ": input wajib objek");
-  const state = manager14.getState();
+  assertManager19(manager15, fn);
+  if (!isPlainObject35(input2)) throw new TypeError(fn + ": input wajib objek");
+  const { view, revision } = createManagerReadView(manager15, "ecology-engine");
+  const state = {
+    resourceNodes: view.read("ecology.resources"),
+    currentTime: view.read("world.time").currentTime
+  };
   const node = {
     id: input2.id,
     regionId: input2.regionId,
@@ -11778,30 +12865,40 @@ function createResourceNode(manager14, input2, options2 = {}) {
     updatedTick: options2.tick ?? state.currentTime.tick
   };
   const check = validateResourceNode(node);
-  if (!check.valid) throw codedError26("RESOURCE_NODE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-  if (getResourceNode(state, node.id)) throw codedError26("RESOURCE_NODE_DUPLICATE", "node sudah ada: " + node.id);
-  const result = manager14.dispatchNew({
-    type: "RESOURCE_NODE_CREATED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { node },
-    effects: [{ system: "ecology-engine", description: "Node sumber daya " + node.resourceType + " dibuat" }]
-  }, (draft) => {
-    upsertNode(draft, node);
+  if (!check.valid) throw codedError27("RESOURCE_NODE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (getResourceNode(state, node.id)) throw codedError27("RESOURCE_NODE_DUPLICATE", "node sudah ada: " + node.id);
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "ecology-engine",
+    reads: ["ecology.resources", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "RESOURCE_NODE_CREATED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { node },
+      effects: [{ system: "ecology-engine", description: "Node sumber daya " + node.resourceType + " dibuat" }]
+    },
+    mutator: (draft) => {
+      upsertNode(draft, node);
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, node, events: [result.event] };
 }
-function harvestResource(manager14, nodeId, amountMilli, actorId, options2 = {}) {
+function harvestResource(manager15, nodeId, amountMilli, actorId, options2 = {}) {
   const fn = "harvestResource";
-  assertManager19(manager14, fn);
+  assertManager19(manager15, fn);
   if (!Number.isSafeInteger(amountMilli) || amountMilli < 1) {
     throw new RangeError(fn + ": amountMilli wajib integer >= 1");
   }
   if (!isNonEmptyString30(actorId)) throw new TypeError(fn + ": actorId wajib string tidak kosong");
-  const state = manager14.getState();
+  const { view, revision } = createManagerReadView(manager15, "ecology-engine");
+  const state = {
+    resourceNodes: view.read("ecology.resources"),
+    currentTime: view.read("world.time").currentTime
+  };
   const node = getResourceNode(state, nodeId);
-  if (!node) throw codedError26("RESOURCE_NODE_NOT_FOUND", "node tidak ditemukan: " + nodeId);
+  if (!node) throw codedError27("RESOURCE_NODE_NOT_FOUND", "node tidak ditemukan: " + nodeId);
   if (amountMilli > node.quantityMilli) {
     return { ok: false, reason: "INSUFFICIENT_RESOURCE", availableMilli: node.quantityMilli, events: [] };
   }
@@ -11814,32 +12911,45 @@ function harvestResource(manager14, nodeId, amountMilli, actorId, options2 = {})
     updatedTick: tick
   };
   const events = [];
-  const harvested = manager14.dispatchNew({
-    type: "RESOURCE_HARVESTED",
-    targetIds: [actorId],
-    causeType: "SYSTEM",
-    payload: { node: after, amountMilli, actorId },
-    effects: [{ system: "ecology-engine", description: actorId + " memanen " + amountMilli + "m " + node.resourceType }]
-  }, (draft) => {
-    upsertNode(draft, after);
+  const harvested = dispatchSystemCommand(manager15, {
+    systemId: "ecology-engine",
+    reads: ["ecology.resources", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "RESOURCE_HARVESTED",
+      targetIds: [actorId],
+      causeType: "SYSTEM",
+      payload: { node: after, amountMilli, actorId },
+      effects: [{ system: "ecology-engine", description: actorId + " memanen " + amountMilli + "m " + node.resourceType }]
+    },
+    mutator: (draft) => {
+      upsertNode(draft, after);
+    }
   });
   if (!harvested.ok) return { ok: false, reason: "DISPATCH_FAILED", result: harvested, events };
   events.push(harvested.event);
   if (after.depleted) {
-    const depleted = manager14.dispatchNew({
-      type: "RESOURCE_DEPLETED",
-      targetIds: [actorId],
-      causeType: "SYSTEM",
-      payload: { node: after },
-      effects: [{ system: "ecology-engine", description: "Node " + node.resourceType + " habis" }]
-    }, (draft) => {
-      upsertNode(draft, after);
+    const freshDepleted = createManagerReadView(manager15, "ecology-engine");
+    const depleted = dispatchSystemCommand(manager15, {
+      systemId: "ecology-engine",
+      reads: ["ecology.resources", "world.time"],
+      expectedRevision: freshDepleted.revision,
+      event: {
+        type: "RESOURCE_DEPLETED",
+        targetIds: [actorId],
+        causeType: "SYSTEM",
+        payload: { node: after },
+        effects: [{ system: "ecology-engine", description: "Node " + node.resourceType + " habis" }]
+      },
+      mutator: (draft) => {
+        upsertNode(draft, after);
+      }
     });
     if (!depleted.ok) return { ok: false, reason: "DISPATCH_FAILED", result: depleted, events };
     events.push(depleted.event);
   }
   if (options2.habitatId) {
-    const stressed = updateHabitatStress(manager14, options2.habitatId, {
+    const stressed = updateHabitatStress(manager15, options2.habitatId, {
       deltaMilli: options2.harvestStressMilli ?? 1e3,
       tick
     });
@@ -11847,12 +12957,16 @@ function harvestResource(manager14, nodeId, amountMilli, actorId, options2 = {})
   }
   return { ok: true, node: after, events };
 }
-function regenerateResource(manager14, nodeId, options2 = {}) {
+function regenerateResource(manager15, nodeId, options2 = {}) {
   const fn = "regenerateResource";
-  assertManager19(manager14, fn);
-  const state = manager14.getState();
+  assertManager19(manager15, fn);
+  const { view, revision } = createManagerReadView(manager15, "ecology-engine");
+  const state = {
+    resourceNodes: view.read("ecology.resources"),
+    currentTime: view.read("world.time").currentTime
+  };
   const node = getResourceNode(state, nodeId);
-  if (!node) throw codedError26("RESOURCE_NODE_NOT_FOUND", "node tidak ditemukan: " + nodeId);
+  if (!node) throw codedError27("RESOURCE_NODE_NOT_FOUND", "node tidak ditemukan: " + nodeId);
   const toTick = options2.toTick ?? state.currentTime.tick;
   if (!Number.isSafeInteger(toTick) || toTick < node.updatedTick) {
     throw new RangeError(fn + ": toTick wajib integer >= updatedTick (" + node.updatedTick + ")");
@@ -11872,22 +12986,28 @@ function regenerateResource(manager14, nodeId, options2 = {}) {
     depleted: quantityMilli === 0,
     updatedTick: toTick
   };
-  const result = manager14.dispatchNew({
-    type: "RESOURCE_REGENERATED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { node: after, gainedMilli: quantityMilli - node.quantityMilli },
-    effects: [{ system: "ecology-engine", description: "Node " + node.resourceType + " beregenerasi ke " + quantityMilli + "m" }]
-  }, (draft) => {
-    upsertNode(draft, after);
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "ecology-engine",
+    reads: ["ecology.resources", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "RESOURCE_REGENERATED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { node: after, gainedMilli: quantityMilli - node.quantityMilli },
+      effects: [{ system: "ecology-engine", description: "Node " + node.resourceType + " beregenerasi ke " + quantityMilli + "m" }]
+    },
+    mutator: (draft) => {
+      upsertNode(draft, after);
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, changed: true, gainedMilli: quantityMilli - node.quantityMilli, node: after, events: [result.event] };
 }
-function createHabitat(manager14, input2, options2 = {}) {
+function createHabitat(manager15, input2, options2 = {}) {
   const fn = "createHabitat";
-  assertManager19(manager14, fn);
-  if (!isPlainObject34(input2)) throw new TypeError(fn + ": input wajib objek");
+  assertManager19(manager15, fn);
+  if (!isPlainObject35(input2)) throw new TypeError(fn + ": input wajib objek");
   const habitat = {
     id: input2.id,
     regionId: input2.regionId,
@@ -11897,44 +13017,59 @@ function createHabitat(manager14, input2, options2 = {}) {
     tags: input2.tags ?? []
   };
   const check = validateHabitat(habitat);
-  if (!check.valid) throw codedError26("HABITAT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-  if (getHabitat(manager14.getState(), habitat.id)) {
-    throw codedError26("HABITAT_DUPLICATE", "habitat sudah ada: " + habitat.id);
+  if (!check.valid) throw codedError27("HABITAT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  const { view, revision } = createManagerReadView(manager15, "ecology-engine");
+  const state = { habitats: view.read("ecology.habitats") };
+  if (getHabitat(state, habitat.id)) {
+    throw codedError27("HABITAT_DUPLICATE", "habitat sudah ada: " + habitat.id);
   }
-  const result = manager14.dispatchNew({
-    type: "HABITAT_CREATED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { habitat },
-    effects: [{ system: "ecology-engine", description: "Habitat " + habitat.biomeId + " dibuat" }]
-  }, (draft) => {
-    upsertHabitat(draft, habitat);
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "ecology-engine",
+    reads: ["ecology.habitats"],
+    expectedRevision: revision,
+    event: {
+      type: "HABITAT_CREATED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { habitat },
+      effects: [{ system: "ecology-engine", description: "Habitat " + habitat.biomeId + " dibuat" }]
+    },
+    mutator: (draft) => {
+      upsertHabitat(draft, habitat);
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, habitat, events: [result.event] };
 }
-function updateHabitatStress(manager14, habitatId, input2 = {}) {
+function updateHabitatStress(manager15, habitatId, input2 = {}) {
   const fn = "updateHabitatStress";
-  assertManager19(manager14, fn);
-  if (!isPlainObject34(input2) || !Number.isSafeInteger(input2.deltaMilli)) {
+  assertManager19(manager15, fn);
+  if (!isPlainObject35(input2) || !Number.isSafeInteger(input2.deltaMilli)) {
     throw new RangeError(fn + ": deltaMilli wajib integer");
   }
-  const state = manager14.getState();
+  const { view, revision } = createManagerReadView(manager15, "ecology-engine");
+  const state = { habitats: view.read("ecology.habitats") };
   const habitat = getHabitat(state, habitatId);
-  if (!habitat) throw codedError26("HABITAT_NOT_FOUND", "habitat tidak ditemukan: " + habitatId);
+  if (!habitat) throw codedError27("HABITAT_NOT_FOUND", "habitat tidak ditemukan: " + habitatId);
   const stressMilli = Math.min(1e5, Math.max(0, habitat.stressMilli + input2.deltaMilli));
   if (stressMilli === habitat.stressMilli) {
     return { ok: true, changed: false, habitat, events: [] };
   }
   const after = { ...canonicalClone(habitat), stressMilli };
-  const result = manager14.dispatchNew({
-    type: "HABITAT_STRESS_CHANGED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { habitat: after, deltaMilli: input2.deltaMilli },
-    effects: [{ system: "ecology-engine", description: "Stress habitat " + habitat.biomeId + " kini " + stressMilli }]
-  }, (draft) => {
-    upsertHabitat(draft, after);
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "ecology-engine",
+    reads: ["ecology.habitats"],
+    expectedRevision: revision,
+    event: {
+      type: "HABITAT_STRESS_CHANGED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { habitat: after, deltaMilli: input2.deltaMilli },
+      effects: [{ system: "ecology-engine", description: "Stress habitat " + habitat.biomeId + " kini " + stressMilli }]
+    },
+    mutator: (draft) => {
+      upsertHabitat(draft, after);
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, changed: true, habitat: after, events: [result.event] };
@@ -11998,13 +13133,13 @@ var CRIME_FIELDS = Object.freeze([
   "status"
 ]);
 var CRIME_STATUSES = Object.freeze(["alleged", "validated", "dismissed"]);
-function isPlainObject35(v) {
+function isPlainObject36(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString31(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError27(code, message) {
+function codedError28(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -12012,10 +13147,22 @@ function codedError27(code, message) {
 function err25(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager20(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager20(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function conflictView(manager15, domains = ["conflict.cases", "character.identity", "society.norms", "world.events", "world.identity", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "conflict-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("conflict.cases")) Object.assign(state, view.read("conflict.cases"));
+  if (domains.includes("conflict.wars")) state.wars = view.read("conflict.wars");
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("society.norms")) state.norms = view.read("society.norms");
+  if (domains.includes("world.events")) state.eventLog = view.read("world.events");
+  if (domains.includes("world.identity")) state.rulesetVersion = view.read("world.identity").rulesetVersion;
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function characterExists2(state, characterId) {
   return (Array.isArray(state.characters) ? state.characters : []).some((c) => c && c.identity && c.identity.id === characterId);
@@ -12039,7 +13186,7 @@ function stringArrayValid6(v) {
 }
 function validateConflictCase(conflictCase, path = "conflictCase") {
   const errors = [];
-  if (!isPlainObject35(conflictCase)) {
+  if (!isPlainObject36(conflictCase)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: conflictCase === null ? "null" : typeof conflictCase }] };
   }
   checkClosed(errors, conflictCase, CONFLICT_CASE_FIELDS, path);
@@ -12084,7 +13231,7 @@ function validateConflictCase(conflictCase, path = "conflictCase") {
 }
 function validateConflictParticipant(participant, path = "conflictParticipant") {
   const errors = [];
-  if (!isPlainObject35(participant)) {
+  if (!isPlainObject36(participant)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: participant === null ? "null" : typeof participant }] };
   }
   checkClosed(errors, participant, CONFLICT_PARTICIPANT_FIELDS, path);
@@ -12099,7 +13246,7 @@ function validateConflictParticipant(participant, path = "conflictParticipant") 
 }
 function validateConflictResolution(resolution, path = "conflictResolution") {
   const errors = [];
-  if (!isPlainObject35(resolution)) {
+  if (!isPlainObject36(resolution)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: resolution === null ? "null" : typeof resolution }] };
   }
   checkClosed(errors, resolution, CONFLICT_RESOLUTION_FIELDS, path);
@@ -12118,7 +13265,7 @@ function validateConflictResolution(resolution, path = "conflictResolution") {
     const seen = /* @__PURE__ */ new Set();
     resolution.participantOutcomes.forEach((outcome, i) => {
       const p = path + ".participantOutcomes[" + i + "]";
-      if (!isPlainObject35(outcome)) {
+      if (!isPlainObject36(outcome)) {
         err25(errors, p, "plain object", typeof outcome);
         return;
       }
@@ -12133,7 +13280,7 @@ function validateConflictResolution(resolution, path = "conflictResolution") {
 }
 function validateCrimeRecord(crime, path = "crimeRecord") {
   const errors = [];
-  if (!isPlainObject35(crime)) {
+  if (!isPlainObject36(crime)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: crime === null ? "null" : typeof crime }] };
   }
   checkClosed(errors, crime, CRIME_FIELDS, path);
@@ -12179,18 +13326,18 @@ function findCrimeRecord(state, crimeId) {
   return (Array.isArray(state.crimeRecords) ? state.crimeRecords : []).find((c) => c && c.id === crimeId) ?? null;
 }
 function applyConflictCaseToDraft(draft, payload) {
-  if (!isPlainObject35(payload) || !isPlainObject35(payload.case)) {
-    throw codedError27("CONFLICT_INVALID", "payload wajib {case} after-state penuh");
+  if (!isPlainObject36(payload) || !isPlainObject36(payload.case)) {
+    throw codedError28("CONFLICT_INVALID", "payload wajib {case} after-state penuh");
   }
   const check = validateConflictCase(payload.case);
-  if (!check.valid) throw codedError27("CONFLICT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError28("CONFLICT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.conflictCases)) draft.conflictCases = [];
   const index = draft.conflictCases.findIndex((c) => c && c.id === payload.case.id);
   if (index >= 0) draft.conflictCases[index] = canonicalClone(payload.case);
   else draft.conflictCases.push(canonicalClone(payload.case));
   if (payload.resolution !== void 0 && payload.resolution !== null) {
     const resCheck = validateConflictResolution(payload.resolution);
-    if (!resCheck.valid) throw codedError27("CONFLICT_INVALID", resCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (!resCheck.valid) throw codedError28("CONFLICT_INVALID", resCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     if (!Array.isArray(draft.conflictResolutions)) draft.conflictResolutions = [];
     const resIndex = draft.conflictResolutions.findIndex((r) => r && r.id === payload.resolution.id);
     if (resIndex >= 0) draft.conflictResolutions[resIndex] = canonicalClone(payload.resolution);
@@ -12199,11 +13346,11 @@ function applyConflictCaseToDraft(draft, payload) {
   return canonicalClone(payload.case);
 }
 function applyConflictParticipantToDraft(draft, payload) {
-  if (!isPlainObject35(payload) || !isPlainObject35(payload.participant)) {
-    throw codedError27("CONFLICT_INVALID", "payload wajib {participant}");
+  if (!isPlainObject36(payload) || !isPlainObject36(payload.participant)) {
+    throw codedError28("CONFLICT_INVALID", "payload wajib {participant}");
   }
   const check = validateConflictParticipant(payload.participant);
-  if (!check.valid) throw codedError27("CONFLICT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError28("CONFLICT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.conflictParticipants)) draft.conflictParticipants = [];
   const index = draft.conflictParticipants.findIndex(
     (p) => p && p.conflictId === payload.participant.conflictId && p.entityId === payload.participant.entityId
@@ -12213,11 +13360,11 @@ function applyConflictParticipantToDraft(draft, payload) {
   return canonicalClone(payload.participant);
 }
 function applyCrimeRecordToDraft(draft, payload) {
-  if (!isPlainObject35(payload) || !isPlainObject35(payload.crime)) {
-    throw codedError27("CRIME_INVALID", "payload wajib {crime}");
+  if (!isPlainObject36(payload) || !isPlainObject36(payload.crime)) {
+    throw codedError28("CRIME_INVALID", "payload wajib {crime}");
   }
   const check = validateCrimeRecord(payload.crime);
-  if (!check.valid) throw codedError27("CRIME_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError28("CRIME_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.crimeRecords)) draft.crimeRecords = [];
   const index = draft.crimeRecords.findIndex((c) => c && c.id === payload.crime.id);
   if (index >= 0) draft.crimeRecords[index] = canonicalClone(payload.crime);
@@ -12251,26 +13398,32 @@ function crimeValidatedReducer(draft, event) {
 function crimeDismissedReducer(draft, event) {
   applyCrimeRecordToDraft(draft, event.payload);
 }
-function dispatchConflict(manager14, type, payload, description) {
-  return manager14.dispatchNew({
-    type,
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload,
-    effects: [{ system: "conflict-engine", description }]
-  }, (draft) => {
-    applyConflictCaseToDraft(draft, payload);
+function dispatchConflict(manager15, type, payload, description, revision, reads) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "conflict-engine",
+    reads,
+    expectedRevision: revision,
+    event: {
+      type,
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{ system: "conflict-engine", description }]
+    },
+    mutator: (draft) => {
+      applyConflictCaseToDraft(draft, payload);
+    }
   });
 }
 function authorized2(options2, context) {
   if (typeof options2.authorize !== "function") return true;
   return options2.authorize(canonicalClone(context)) === true;
 }
-function proposeConflict(manager14, input2, options2 = {}) {
+function proposeConflict(manager15, input2, options2 = {}) {
   const fn = "proposeConflict";
-  assertManager20(manager14, fn);
-  if (!isPlainObject35(input2)) throw new TypeError(fn + ": input wajib objek");
-  const state = manager14.getState();
+  assertManager20(manager15, fn);
+  if (!isPlainObject36(input2)) throw new TypeError(fn + ": input wajib objek");
+  const { state, revision } = conflictView(manager15, ["conflict.cases", "character.identity", "world.identity", "world.time"]);
   const tick = options2.tick ?? state.currentTime.tick;
   const participantIds = sortedUniqueIds(Array.isArray(input2.participantIds) ? input2.participantIds : []);
   const conflictCase = {
@@ -12287,113 +13440,117 @@ function proposeConflict(manager14, input2, options2 = {}) {
     resolutionId: null
   };
   const check = validateConflictCase(conflictCase);
-  if (!check.valid) throw codedError27("CONFLICT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError28("CONFLICT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   for (const participantId of participantIds) {
     if (!characterExists2(state, participantId)) {
-      throw codedError27("CHARACTER_NOT_FOUND", "peserta konflik tidak terdaftar: " + participantId);
+      throw codedError28("CHARACTER_NOT_FOUND", "peserta konflik tidak terdaftar: " + participantId);
     }
   }
   if (findConflictCase(state, conflictCase.id)) {
-    throw codedError27("CONFLICT_DUPLICATE", "konflik sudah ada: " + conflictCase.id);
+    throw codedError28("CONFLICT_DUPLICATE", "konflik sudah ada: " + conflictCase.id);
   }
   if (!authorized2(options2, { initiatorId: conflictCase.initiatorId, participantIds, conflictType: conflictCase.conflictType })) {
     return { ok: false, reason: "UNAUTHORIZED", events: [] };
   }
   const result = dispatchConflict(
-    manager14,
+    manager15,
     "CONFLICT_PROPOSED",
     { case: conflictCase },
-    "Konflik " + conflictCase.conflictType + " diusulkan oleh " + conflictCase.initiatorId
+    "Konflik " + conflictCase.conflictType + " diusulkan oleh " + conflictCase.initiatorId,
+    revision,
+    ["conflict.cases", "character.identity", "world.identity", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, case: conflictCase, events: [result.event] };
 }
-function transitionConflict(manager14, conflictId, options2, plan) {
-  const state = manager14.getState();
+function transitionConflict(manager15, conflictId, options2, plan) {
+  const { state, revision } = conflictView(manager15, ["conflict.cases"]);
   const current = findConflictCase(state, conflictId);
-  if (!current) throw codedError27("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
+  if (!current) throw codedError28("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
   const planned = plan(canonicalClone(current), state);
   if (planned === null || typeof planned === "string") {
     return { ok: false, reason: typeof planned === "string" ? planned : "TRANSITION_INVALID", case: current, events: [] };
   }
   const result = dispatchConflict(
-    manager14,
+    manager15,
     planned.type,
     { case: planned.after, ...planned.resolution ? { resolution: planned.resolution } : {} },
-    planned.description
+    planned.description,
+    revision,
+    ["conflict.cases"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   const out = { ok: true, case: planned.after, events: [result.event] };
   if (planned.resolution) out.resolution = planned.resolution;
   return out;
 }
-function activateConflict(manager14, conflictId, options2 = {}) {
+function activateConflict(manager15, conflictId, options2 = {}) {
   const fn = "activateConflict";
-  assertManager20(manager14, fn);
-  const state = manager14.getState();
+  assertManager20(manager15, fn);
+  const { state } = conflictView(manager15, ["conflict.cases", "character.identity", "world.time"]);
   const current = findConflictCase(state, conflictId);
-  if (!current) throw codedError27("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
+  if (!current) throw codedError28("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
   if (current.status !== "proposed" && current.status !== "paused") {
     return { ok: false, reason: "CONFLICT_NOT_ACTIVATABLE", case: canonicalClone(current), events: [] };
   }
   for (const participantId of current.participantIds) {
     if (!characterExists2(state, participantId)) {
-      throw codedError27("CHARACTER_NOT_FOUND", "peserta konflik tidak terdaftar: " + participantId);
+      throw codedError28("CHARACTER_NOT_FOUND", "peserta konflik tidak terdaftar: " + participantId);
     }
   }
   if (!authorized2(options2, { conflictId, initiatorId: current.initiatorId, actorId: options2.actorId ?? current.initiatorId })) {
     return { ok: false, reason: "UNAUTHORIZED", case: canonicalClone(current), events: [] };
   }
   const tick = options2.tick ?? state.currentTime.tick;
-  return transitionConflict(manager14, conflictId, options2, (after) => ({
+  return transitionConflict(manager15, conflictId, options2, (after) => ({
     type: "CONFLICT_OPENED",
     after: { ...after, status: "active", updatedTick: tick },
     description: "Konflik " + conflictId + " diaktifkan"
   }));
 }
-function pauseConflict(manager14, conflictId, input2 = {}, options2 = {}) {
+function pauseConflict(manager15, conflictId, input2 = {}, options2 = {}) {
   const fn = "pauseConflict";
-  assertManager20(manager14, fn);
-  if (!isPlainObject35(input2) || !isNonEmptyString31(input2.interruptionId)) {
-    throw codedError27("INTERRUPTION_REQUIRED", fn + ": interruptionId wajib string tidak kosong");
+  assertManager20(manager15, fn);
+  if (!isPlainObject36(input2) || !isNonEmptyString31(input2.interruptionId)) {
+    throw codedError28("INTERRUPTION_REQUIRED", fn + ": interruptionId wajib string tidak kosong");
   }
-  const state = manager14.getState();
+  const { state } = conflictView(manager15, ["conflict.cases", "world.time"]);
   const current = findConflictCase(state, conflictId);
-  if (!current) throw codedError27("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
+  if (!current) throw codedError28("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
   if (current.status !== "active") {
     return { ok: false, reason: "CONFLICT_NOT_ACTIVE", case: canonicalClone(current), events: [] };
   }
   const tick = options2.tick ?? state.currentTime.tick;
-  return transitionConflict(manager14, conflictId, options2, (after) => ({
+  return transitionConflict(manager15, conflictId, options2, (after) => ({
     type: "CONFLICT_PAUSED",
     after: { ...after, status: "paused", updatedTick: tick },
     description: "Konflik " + conflictId + " dijeda (" + input2.interruptionId + ")"
   }));
 }
-function abortConflict(manager14, conflictId, options2 = {}) {
-  assertManager20(manager14, "abortConflict");
-  const state = manager14.getState();
+function abortConflict(manager15, conflictId, options2 = {}) {
+  assertManager20(manager15, "abortConflict");
+  const { state } = conflictView(manager15, ["conflict.cases", "world.time"]);
   const current = findConflictCase(state, conflictId);
-  if (!current) throw codedError27("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
+  if (!current) throw codedError28("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
   if (current.status !== "proposed") {
     return { ok: false, reason: "CONFLICT_NOT_ABORTABLE", case: canonicalClone(current), events: [] };
   }
   const tick = options2.tick ?? state.currentTime.tick;
-  return transitionConflict(manager14, conflictId, options2, (after) => ({
+  return transitionConflict(manager15, conflictId, options2, (after) => ({
     type: "CONFLICT_ABORTED",
     after: { ...after, status: "aborted", updatedTick: tick },
     description: "Konflik " + conflictId + " dibatalkan"
   }));
 }
-function submitConflictIntent(manager14, conflictId, entityId, intent2, options2 = {}) {
+function submitConflictIntent(manager15, conflictId, entityId, intent2, options2 = {}) {
   const fn = "submitConflictIntent";
-  assertManager20(manager14, fn);
+  assertManager20(manager15, fn);
   if (!CONFLICT_INTENTS.includes(intent2)) {
-    throw codedError27("CONFLICT_INVALID", fn + ": intent wajib salah satu " + CONFLICT_INTENTS.join("|"));
+    throw codedError28("CONFLICT_INVALID", fn + ": intent wajib salah satu " + CONFLICT_INTENTS.join("|"));
   }
-  const state = manager14.getState();
+  const { state, revision } = conflictView(manager15, ["conflict.cases"]);
   const current = findConflictCase(state, conflictId);
-  if (!current) throw codedError27("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
+  if (!current) throw codedError28("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
   if (current.status !== "active" && current.status !== "paused") {
     return { ok: false, reason: "CONFLICT_NOT_OPEN", case: canonicalClone(current), events: [] };
   }
@@ -12408,14 +13565,20 @@ function submitConflictIntent(manager14, conflictId, entityId, intent2, options2
     intent: intent2,
     status: CONFLICT_INTENT_STATUSES[intent2]
   };
-  const result = manager14.dispatchNew({
-    type: "CONFLICT_INTENT_RECORDED",
-    targetIds: [entityId],
-    causeType: "SYSTEM",
-    payload: { participant },
-    effects: [{ system: "conflict-engine", description: entityId + " berniat " + intent2 + " dalam konflik " + conflictId }]
-  }, (draft) => {
-    applyConflictParticipantToDraft(draft, { participant });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "conflict-engine",
+    reads: ["conflict.cases"],
+    expectedRevision: revision,
+    event: {
+      type: "CONFLICT_INTENT_RECORDED",
+      targetIds: [entityId],
+      causeType: "SYSTEM",
+      payload: { participant },
+      effects: [{ system: "conflict-engine", description: entityId + " berniat " + intent2 + " dalam konflik " + conflictId }]
+    },
+    mutator: (draft) => {
+      applyConflictParticipantToDraft(draft, { participant });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, participant, events: [result.event] };
@@ -12440,37 +13603,37 @@ var BUILT_IN_POLICIES = Object.freeze({
     return Array.isArray(input2.evidenceEventIds) && input2.evidenceEventIds.length > 0 && !participants.some((p) => p.intent === "engage");
   }
 });
-function resolveConflict(manager14, conflictId, input2 = {}, options2 = {}) {
+function resolveConflict(manager15, conflictId, input2 = {}, options2 = {}) {
   const fn = "resolveConflict";
-  assertManager20(manager14, fn);
-  if (!isPlainObject35(input2) || !isNonEmptyString31(input2.outcomeCode)) {
+  assertManager20(manager15, fn);
+  if (!isPlainObject36(input2) || !isNonEmptyString31(input2.outcomeCode)) {
     throw new TypeError(fn + ": input.outcomeCode wajib string tidak kosong");
   }
-  const state = manager14.getState();
+  const { state } = conflictView(manager15, ["conflict.cases", "world.events", "world.time"]);
   const current = findConflictCase(state, conflictId);
-  if (!current) throw codedError27("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
+  if (!current) throw codedError28("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
   if (current.status !== "active" && current.status !== "paused") {
     return { ok: false, reason: "CONFLICT_NOT_RESOLVABLE", case: canonicalClone(current), events: [] };
   }
   const evidenceEventIds = input2.evidenceEventIds ?? [];
   if (!stringArrayValid6(evidenceEventIds)) {
-    throw codedError27("CONFLICT_INVALID", fn + ": evidenceEventIds wajib array string unik");
+    throw codedError28("CONFLICT_INVALID", fn + ": evidenceEventIds wajib array string unik");
   }
   for (const evidenceId of evidenceEventIds) {
     if (!eventExists(state, evidenceId)) {
-      throw codedError27("EVIDENCE_NOT_FOUND", "bukti tidak ada di eventLog: " + evidenceId);
+      throw codedError28("EVIDENCE_NOT_FOUND", "bukti tidak ada di eventLog: " + evidenceId);
     }
   }
   const participants = getConflictParticipants(state, conflictId);
   const policyId = input2.policyId ?? "negotiate";
-  const custom = isPlainObject35(options2.policies) ? options2.policies[policyId] : void 0;
+  const custom = isPlainObject36(options2.policies) ? options2.policies[policyId] : void 0;
   let policyOk;
   if (typeof custom === "function") {
     policyOk = custom(canonicalClone(current), canonicalClone(participants), canonicalClone(input2)) === true;
   } else if (Object.prototype.hasOwnProperty.call(BUILT_IN_POLICIES, policyId)) {
     policyOk = BUILT_IN_POLICIES[policyId](canonicalClone(current), canonicalClone(participants), canonicalClone(input2)) === true;
   } else {
-    throw codedError27("POLICY_NOT_FOUND", "kebijakan resolusi tidak terdaftar: " + String(policyId));
+    throw codedError28("POLICY_NOT_FOUND", "kebijakan resolusi tidak terdaftar: " + String(policyId));
   }
   if (!policyOk) {
     return { ok: false, reason: "POLICY_REJECTED", policyId, case: canonicalClone(current), events: [] };
@@ -12486,10 +13649,10 @@ function resolveConflict(manager14, conflictId, input2 = {}, options2 = {}) {
       evidenceEventIds,
       tick: 0
     });
-    if (!check.valid) throw codedError27("CONFLICT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (!check.valid) throw codedError28("CONFLICT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     for (const outcome of participantOutcomes) {
       if (!current.participantIds.includes(outcome.entityId)) {
-        throw codedError27("CONFLICT_INVALID", "participantOutcome bukan peserta: " + outcome.entityId);
+        throw codedError28("CONFLICT_INVALID", "participantOutcome bukan peserta: " + outcome.entityId);
       }
     }
   } else {
@@ -12508,28 +13671,28 @@ function resolveConflict(manager14, conflictId, input2 = {}, options2 = {}) {
     evidenceEventIds,
     tick
   };
-  return transitionConflict(manager14, conflictId, options2, (after) => ({
+  return transitionConflict(manager15, conflictId, options2, (after) => ({
     type: "CONFLICT_RESOLVED",
     after: { ...after, status: "resolved", updatedTick: tick, resolutionId: resolution.id },
     resolution,
     description: "Konflik " + conflictId + " selesai: " + input2.outcomeCode
   }));
 }
-function recordCrime(manager14, input2, options2 = {}) {
+function recordCrime(manager15, input2, options2 = {}) {
   const fn = "recordCrime";
-  assertManager20(manager14, fn);
-  if (!isPlainObject35(input2)) throw new TypeError(fn + ": input wajib objek");
-  const state = manager14.getState();
+  assertManager20(manager15, fn);
+  if (!isPlainObject36(input2)) throw new TypeError(fn + ": input wajib objek");
+  const { state, revision } = conflictView(manager15, ["conflict.cases", "character.identity", "world.events", "world.time"]);
   if (!characterExists2(state, input2.actorId)) {
-    throw codedError27("CHARACTER_NOT_FOUND", "aktor kejahatan tidak terdaftar: " + String(input2.actorId));
+    throw codedError28("CHARACTER_NOT_FOUND", "aktor kejahatan tidak terdaftar: " + String(input2.actorId));
   }
   const evidenceIds = input2.evidenceIds ?? [];
   if (!stringArrayValid6(evidenceIds)) {
-    throw codedError27("CRIME_INVALID", fn + ": evidenceIds wajib array string unik");
+    throw codedError28("CRIME_INVALID", fn + ": evidenceIds wajib array string unik");
   }
   for (const evidenceId of evidenceIds) {
     if (!eventExists(state, evidenceId)) {
-      throw codedError27("EVIDENCE_NOT_FOUND", "bukti tidak ada di eventLog: " + evidenceId);
+      throw codedError28("EVIDENCE_NOT_FOUND", "bukti tidak ada di eventLog: " + evidenceId);
     }
   }
   const tick = options2.tick ?? state.currentTime.tick;
@@ -12544,58 +13707,70 @@ function recordCrime(manager14, input2, options2 = {}) {
     status: "alleged"
   };
   const check = validateCrimeRecord(crime);
-  if (!check.valid) throw codedError27("CRIME_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError28("CRIME_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (findCrimeRecord(state, crime.id)) {
-    throw codedError27("CRIME_DUPLICATE", "crime sudah ada: " + crime.id);
+    throw codedError28("CRIME_DUPLICATE", "crime sudah ada: " + crime.id);
   }
-  const result = manager14.dispatchNew({
-    type: "CRIME_RECORDED",
-    targetIds: [crime.actorId],
-    causeType: "SYSTEM",
-    payload: { crime },
-    effects: [{ system: "conflict-engine", description: "Klaim kejahatan " + crime.actType + " dicatat (alleged)" }]
-  }, (draft) => {
-    applyCrimeRecordToDraft(draft, { crime });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "conflict-engine",
+    reads: ["conflict.cases", "character.identity", "world.events", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "CRIME_RECORDED",
+      targetIds: [crime.actorId],
+      causeType: "SYSTEM",
+      payload: { crime },
+      effects: [{ system: "conflict-engine", description: "Klaim kejahatan " + crime.actType + " dicatat (alleged)" }]
+    },
+    mutator: (draft) => {
+      applyCrimeRecordToDraft(draft, { crime });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, crime, events: [result.event] };
 }
-function validateCrime(manager14, crimeId, input2 = {}, options2 = {}) {
+function validateCrime(manager15, crimeId, input2 = {}, options2 = {}) {
   const fn = "validateCrime";
-  assertManager20(manager14, fn);
-  if (!isPlainObject35(input2) || !isNonEmptyString31(input2.lawId)) {
+  assertManager20(manager15, fn);
+  if (!isPlainObject36(input2) || !isNonEmptyString31(input2.lawId)) {
     throw new TypeError(fn + ": input.lawId wajib string tidak kosong");
   }
-  const state = manager14.getState();
+  const { state, revision } = conflictView(manager15, ["conflict.cases", "society.norms"]);
   const current = findCrimeRecord(state, crimeId);
-  if (!current) throw codedError27("CRIME_NOT_FOUND", "crime tidak ditemukan: " + crimeId);
+  if (!current) throw codedError28("CRIME_NOT_FOUND", "crime tidak ditemukan: " + crimeId);
   if (current.status !== "alleged") {
     return { ok: false, reason: "CRIME_NOT_ALLEGED", crime: canonicalClone(current), events: [] };
   }
   if (Array.isArray(state.norms) && state.norms.length > 0 && !state.norms.some((n) => n && n.id === input2.lawId)) {
-    throw codedError27("NORM_NOT_FOUND", "hukum tidak ditemukan di norms Society: " + input2.lawId);
+    throw codedError28("NORM_NOT_FOUND", "hukum tidak ditemukan di norms Society: " + input2.lawId);
   }
   if (!authorized2(options2, { crimeId, actorId: current.actorId, lawId: input2.lawId })) {
     return { ok: false, reason: "UNAUTHORIZED", crime: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: "validated", lawId: input2.lawId };
-  const result = manager14.dispatchNew({
-    type: "CRIME_VALIDATED",
-    targetIds: [after.actorId],
-    causeType: "SYSTEM",
-    payload: { crime: after },
-    effects: [{ system: "conflict-engine", description: "Klaim " + crimeId + " divalidasi menurut " + input2.lawId }]
-  }, (draft) => {
-    applyCrimeRecordToDraft(draft, { crime: after });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "conflict-engine",
+    reads: ["conflict.cases", "society.norms"],
+    expectedRevision: revision,
+    event: {
+      type: "CRIME_VALIDATED",
+      targetIds: [after.actorId],
+      causeType: "SYSTEM",
+      payload: { crime: after },
+      effects: [{ system: "conflict-engine", description: "Klaim " + crimeId + " divalidasi menurut " + input2.lawId }]
+    },
+    mutator: (draft) => {
+      applyCrimeRecordToDraft(draft, { crime: after });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, crime: after, events: [result.event] };
 }
-function dismissCrime(manager14, crimeId, options2 = {}) {
-  assertManager20(manager14, "dismissCrime");
-  const state = manager14.getState();
+function dismissCrime(manager15, crimeId, options2 = {}) {
+  assertManager20(manager15, "dismissCrime");
+  const { state, revision } = conflictView(manager15, ["conflict.cases"]);
   const current = findCrimeRecord(state, crimeId);
-  if (!current) throw codedError27("CRIME_NOT_FOUND", "crime tidak ditemukan: " + crimeId);
+  if (!current) throw codedError28("CRIME_NOT_FOUND", "crime tidak ditemukan: " + crimeId);
   if (current.status === "dismissed") {
     return { ok: true, changed: false, crime: canonicalClone(current), events: [] };
   }
@@ -12603,14 +13778,20 @@ function dismissCrime(manager14, crimeId, options2 = {}) {
     return { ok: false, reason: "UNAUTHORIZED", crime: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: "dismissed" };
-  const result = manager14.dispatchNew({
-    type: "CRIME_DISMISSED",
-    targetIds: [after.actorId],
-    causeType: "SYSTEM",
-    payload: { crime: after },
-    effects: [{ system: "conflict-engine", description: "Klaim " + crimeId + " ditolak" }]
-  }, (draft) => {
-    applyCrimeRecordToDraft(draft, { crime: after });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "conflict-engine",
+    reads: ["conflict.cases"],
+    expectedRevision: revision,
+    event: {
+      type: "CRIME_DISMISSED",
+      targetIds: [after.actorId],
+      causeType: "SYSTEM",
+      payload: { crime: after },
+      effects: [{ system: "conflict-engine", description: "Klaim " + crimeId + " ditolak" }]
+    },
+    mutator: (draft) => {
+      applyCrimeRecordToDraft(draft, { crime: after });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, changed: true, crime: after, events: [result.event] };
@@ -12627,13 +13808,13 @@ var WAR_FIELDS = Object.freeze([
   "updatedTick"
 ]);
 var WAR_STATUSES = Object.freeze(["declared", "active", "ceasefire", "ended"]);
-function isPlainObject36(v) {
+function isPlainObject37(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString32(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError28(code, message) {
+function codedError29(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -12641,17 +13822,24 @@ function codedError28(code, message) {
 function err26(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager21(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager21(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function warView(manager15) {
+  const { view, revision } = createManagerReadView(manager15, "conflict-engine");
+  return {
+    state: { wars: view.read("conflict.wars"), currentTime: view.read("world.time").currentTime },
+    revision
+  };
 }
 function stringArrayValid7(v) {
   return Array.isArray(v) && v.every(isNonEmptyString32) && new Set(v).size === v.length;
 }
 function validateWarState(war, path = "warState") {
   const errors = [];
-  if (!isPlainObject36(war)) {
+  if (!isPlainObject37(war)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: war === null ? "null" : typeof war }] };
   }
   for (const key of Object.keys(war)) {
@@ -12692,11 +13880,11 @@ function findWar(state, warId) {
   return (Array.isArray(state.wars) ? state.wars : []).find((w) => w && w.id === warId) ?? null;
 }
 function applyWarToDraft(draft, payload) {
-  if (!isPlainObject36(payload) || !isPlainObject36(payload.war)) {
-    throw codedError28("WAR_INVALID", "payload wajib {war} after-state penuh");
+  if (!isPlainObject37(payload) || !isPlainObject37(payload.war)) {
+    throw codedError29("WAR_INVALID", "payload wajib {war} after-state penuh");
   }
   const check = validateWarState(payload.war);
-  if (!check.valid) throw codedError28("WAR_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError29("WAR_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.wars)) draft.wars = [];
   const index = draft.wars.findIndex((w) => w && w.id === payload.war.id);
   if (index >= 0) draft.wars[index] = canonicalClone(payload.war);
@@ -12715,30 +13903,36 @@ function ceasefireAcceptedReducer(draft, event) {
 function warEndedReducer(draft, event) {
   applyWarToDraft(draft, event.payload);
 }
-function dispatchWar(manager14, type, war, description) {
-  return manager14.dispatchNew({
-    type,
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { war },
-    effects: [{ system: "conflict-engine", description }]
-  }, (draft) => {
-    applyWarToDraft(draft, { war });
+function dispatchWar(manager15, type, war, description, revision) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "conflict-engine",
+    reads: ["conflict.wars", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type,
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { war },
+      effects: [{ system: "conflict-engine", description }]
+    },
+    mutator: (draft) => {
+      applyWarToDraft(draft, { war });
+    }
   });
 }
 function authorized3(options2, context) {
   if (typeof options2.authorize !== "function") return true;
   return options2.authorize(canonicalClone(context)) === true;
 }
-function declareWar(manager14, input2, options2 = {}) {
+function declareWar(manager15, input2, options2 = {}) {
   const fn = "declareWar";
-  assertManager21(manager14, fn);
-  if (!isPlainObject36(input2)) throw new TypeError(fn + ": input wajib objek");
+  assertManager21(manager15, fn);
+  if (!isPlainObject37(input2)) throw new TypeError(fn + ": input wajib objek");
   if (Array.isArray(options2.preconditions)) {
     const unmet = options2.preconditions.filter((p) => !p || p.met !== true);
     if (unmet.length > 0) return { ok: false, reason: "PRECONDITIONS_UNMET", events: [] };
   }
-  const state = manager14.getState();
+  const { state, revision } = warView(manager15);
   const tick = options2.tick ?? state.currentTime.tick;
   const war = {
     id: input2.id ?? createWarId(input2.factionIds ?? [], input2.objectives ?? [], tick),
@@ -12750,25 +13944,26 @@ function declareWar(manager14, input2, options2 = {}) {
     updatedTick: tick
   };
   const check = validateWarState(war);
-  if (!check.valid) throw codedError28("WAR_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-  if (findWar(state, war.id)) throw codedError28("WAR_DUPLICATE", "war sudah ada: " + war.id);
+  if (!check.valid) throw codedError29("WAR_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (findWar(state, war.id)) throw codedError29("WAR_DUPLICATE", "war sudah ada: " + war.id);
   if (!authorized3(options2, { factionIds: war.factionIds, objectives: war.objectives })) {
     return { ok: false, reason: "UNAUTHORIZED", events: [] };
   }
   const result = dispatchWar(
-    manager14,
+    manager15,
     "WAR_DECLARED",
     war,
-    "Perang dideklarasikan antara " + war.factionIds.join(" vs ")
+    "Perang dideklarasikan antara " + war.factionIds.join(" vs "),
+    revision
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, war, events: [result.event] };
 }
-function activateWar(manager14, warId, options2 = {}) {
-  assertManager21(manager14, "activateWar");
-  const state = manager14.getState();
+function activateWar(manager15, warId, options2 = {}) {
+  assertManager21(manager15, "activateWar");
+  const { state, revision } = warView(manager15);
   const current = findWar(state, warId);
-  if (!current) throw codedError28("WAR_NOT_FOUND", "war tidak ditemukan: " + warId);
+  if (!current) throw codedError29("WAR_NOT_FOUND", "war tidak ditemukan: " + warId);
   if (current.status !== "declared") {
     return { ok: false, reason: "WAR_NOT_DECLARED", war: canonicalClone(current), events: [] };
   }
@@ -12777,19 +13972,19 @@ function activateWar(manager14, warId, options2 = {}) {
   }
   const tick = options2.tick ?? state.currentTime.tick;
   const after = { ...canonicalClone(current), status: "active", updatedTick: tick };
-  const result = dispatchWar(manager14, "WAR_ACTIVATED", after, "Perang " + warId + " diaktifkan");
+  const result = dispatchWar(manager15, "WAR_ACTIVATED", after, "Perang " + warId + " diaktifkan", revision);
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, war: after, events: [result.event] };
 }
-function offerCeasefire(manager14, warId, input2 = {}, options2 = {}) {
+function offerCeasefire(manager15, warId, input2 = {}, options2 = {}) {
   const fn = "offerCeasefire";
-  assertManager21(manager14, fn);
-  if (!isPlainObject36(input2) || !Array.isArray(input2.acceptedByFactionIds)) {
+  assertManager21(manager15, fn);
+  if (!isPlainObject37(input2) || !Array.isArray(input2.acceptedByFactionIds)) {
     throw new TypeError(fn + ": input.acceptedByFactionIds wajib array");
   }
-  const state = manager14.getState();
+  const { state, revision } = warView(manager15);
   const current = findWar(state, warId);
-  if (!current) throw codedError28("WAR_NOT_FOUND", "war tidak ditemukan: " + warId);
+  if (!current) throw codedError29("WAR_NOT_FOUND", "war tidak ditemukan: " + warId);
   if (current.status !== "declared" && current.status !== "active") {
     return { ok: false, reason: "WAR_NOT_CEASEFIREABLE", war: canonicalClone(current), events: [] };
   }
@@ -12801,19 +13996,20 @@ function offerCeasefire(manager14, warId, input2 = {}, options2 = {}) {
   const tick = options2.tick ?? state.currentTime.tick;
   const after = { ...canonicalClone(current), status: "ceasefire", updatedTick: tick };
   const result = dispatchWar(
-    manager14,
+    manager15,
     "CEASEFIRE_ACCEPTED",
     after,
-    "Gencatan senjata " + warId + " diterima semua faksi"
+    "Gencatan senjata " + warId + " diterima semua faksi",
+    revision
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, war: after, events: [result.event] };
 }
-function endWar(manager14, warId, options2 = {}) {
-  assertManager21(manager14, "endWar");
-  const state = manager14.getState();
+function endWar(manager15, warId, options2 = {}) {
+  assertManager21(manager15, "endWar");
+  const { state, revision } = warView(manager15);
   const current = findWar(state, warId);
-  if (!current) throw codedError28("WAR_NOT_FOUND", "war tidak ditemukan: " + warId);
+  if (!current) throw codedError29("WAR_NOT_FOUND", "war tidak ditemukan: " + warId);
   if (current.status === "ended") {
     return { ok: true, changed: false, war: canonicalClone(current), events: [] };
   }
@@ -12822,7 +14018,7 @@ function endWar(manager14, warId, options2 = {}) {
   }
   const tick = options2.tick ?? state.currentTime.tick;
   const after = { ...canonicalClone(current), status: "ended", updatedTick: tick };
-  const result = dispatchWar(manager14, "WAR_ENDED", after, "Perang " + warId + " berakhir");
+  const result = dispatchWar(manager15, "WAR_ENDED", after, "Perang " + warId + " berakhir", revision);
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, changed: true, war: after, events: [result.event] };
 }
@@ -12892,13 +14088,13 @@ var BUILT_IN_PREDICATE_IDS = Object.freeze([
   "WORLD_FLAG_SET",
   "CONFLICT_RESOLVED"
 ]);
-function isPlainObject37(v) {
+function isPlainObject38(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString33(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError29(code, message) {
+function codedError30(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -12906,10 +14102,24 @@ function codedError29(code, message) {
 function err27(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager22(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager22(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function questView(manager15, domains = ["quest.definitions", "quest.instances", "narrative.worldFlags", "society.groups", "character.identity", "economy.accounts", "economy.inventory", "world.events", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "quest-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("quest.definitions")) state.questDefinitions = view.read("quest.definitions");
+  if (domains.includes("quest.instances")) state.questInstances = view.read("quest.instances");
+  if (domains.includes("narrative.worldFlags")) state.worldFlags = view.read("narrative.worldFlags");
+  if (domains.includes("society.groups")) Object.assign(state, view.read("society.groups"));
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("economy.accounts")) state.ledgerAccounts = view.read("economy.accounts");
+  if (domains.includes("economy.inventory")) Object.assign(state, view.read("economy.inventory"));
+  if (domains.includes("world.events")) state.eventLog = view.read("world.events");
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function checkClosed2(errors, obj, fields, path) {
   for (const key of Object.keys(obj)) {
@@ -12936,7 +14146,7 @@ function committedEvent(state, eventId) {
 }
 function validateObjectiveDefinition(objective, path = "objective") {
   const errors = [];
-  if (!isPlainObject37(objective)) {
+  if (!isPlainObject38(objective)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: objective === null ? "null" : typeof objective }] };
   }
   checkClosed2(errors, objective, OBJECTIVE_DEFINITION_FIELDS, path);
@@ -12955,7 +14165,7 @@ function validateObjectiveDefinition(objective, path = "objective") {
 }
 function validateRewardDefinition(reward, path = "reward") {
   const errors = [];
-  if (!isPlainObject37(reward)) {
+  if (!isPlainObject38(reward)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: reward === null ? "null" : typeof reward }] };
   }
   checkClosed2(errors, reward, REWARD_DEFINITION_FIELDS, path);
@@ -12989,7 +14199,7 @@ function validateRewardDefinition(reward, path = "reward") {
 }
 function validateQuestDefinition(definition, path = "questDefinition") {
   const errors = [];
-  if (!isPlainObject37(definition)) {
+  if (!isPlainObject38(definition)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: definition === null ? "null" : typeof definition }] };
   }
   checkClosed2(errors, definition, QUEST_DEFINITION_FIELDS, path);
@@ -13010,7 +14220,7 @@ function validateQuestDefinition(definition, path = "questDefinition") {
     definition.objectives.forEach((objective, i) => {
       const check = validateObjectiveDefinition(objective, path + ".objectives[" + i + "]");
       for (const e of check.errors) errors.push(e);
-      if (isPlainObject37(objective)) {
+      if (isPlainObject38(objective)) {
         if (seen.has(objective.objectiveId)) err27(errors, path + ".objectives[" + i + "].objectiveId", "unik per definisi", objective.objectiveId);
         seen.add(objective.objectiveId);
       }
@@ -13023,7 +14233,7 @@ function validateQuestDefinition(definition, path = "questDefinition") {
     definition.rewards.forEach((reward, i) => {
       const check = validateRewardDefinition(reward, path + ".rewards[" + i + "]");
       for (const e of check.errors) errors.push(e);
-      if (isPlainObject37(reward)) {
+      if (isPlainObject38(reward)) {
         if (seen.has(reward.rewardId)) err27(errors, path + ".rewards[" + i + "].rewardId", "unik per definisi", reward.rewardId);
         seen.add(reward.rewardId);
       }
@@ -13040,7 +14250,7 @@ function validateQuestDefinition(definition, path = "questDefinition") {
 }
 function validateObjectiveState(state, path = "objectiveState") {
   const errors = [];
-  if (!isPlainObject37(state)) {
+  if (!isPlainObject38(state)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: state === null ? "null" : typeof state }] };
   }
   checkClosed2(errors, state, OBJECTIVE_STATE_FIELDS, path);
@@ -13064,7 +14274,7 @@ function validateObjectiveState(state, path = "objectiveState") {
 }
 function validateQuestInstance(instance, path = "questInstance") {
   const errors = [];
-  if (!isPlainObject37(instance)) {
+  if (!isPlainObject38(instance)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: instance === null ? "null" : typeof instance }] };
   }
   checkClosed2(errors, instance, QUEST_INSTANCE_FIELDS, path);
@@ -13092,7 +14302,7 @@ function validateQuestInstance(instance, path = "questInstance") {
     instance.objectiveStates.forEach((entry, i) => {
       const check = validateObjectiveState(entry, path + ".objectiveStates[" + i + "]");
       for (const e of check.errors) errors.push(e);
-      if (isPlainObject37(entry)) {
+      if (isPlainObject38(entry)) {
         if (seen.has(entry.objectiveId)) err27(errors, path + ".objectiveStates[" + i + "].objectiveId", "unik per instance", entry.objectiveId);
         seen.add(entry.objectiveId);
       }
@@ -13130,10 +14340,10 @@ function createQuestPredicateRegistry(custom = {}, options2 = {}) {
       byId.set(predicateId, evaluate);
     }
   }
-  const entries = Array.isArray(custom) ? custom.map((entry) => [entry?.predicateId, entry?.evaluate]) : Object.entries(isPlainObject37(custom) ? custom : {});
+  const entries = Array.isArray(custom) ? custom.map((entry) => [entry?.predicateId, entry?.evaluate]) : Object.entries(isPlainObject38(custom) ? custom : {});
   for (const [predicateId, evaluate] of entries) {
     if (!isNonEmptyString33(predicateId) || typeof evaluate !== "function") {
-      throw codedError29("PREDICATE_INVALID", "predicate wajib {predicateId, evaluate(fn)}: " + String(predicateId));
+      throw codedError30("PREDICATE_INVALID", "predicate wajib {predicateId, evaluate(fn)}: " + String(predicateId));
     }
     byId.set(predicateId, evaluate);
   }
@@ -13156,21 +14366,21 @@ function resolveQuestPredicateRegistry(input2, options2 = {}) {
 }
 function createQuestDefinitionRegistry(definitions, options2 = {}) {
   if (!Array.isArray(definitions)) throw new TypeError("createQuestDefinitionRegistry: definitions wajib array");
-  const registry2 = resolveQuestPredicateRegistry(options2.predicates ?? null, options2);
+  const registry3 = resolveQuestPredicateRegistry(options2.predicates ?? null, options2);
   const byKey = /* @__PURE__ */ new Map();
   for (const definition of definitions) {
     const check = validateQuestDefinition(definition);
-    if (!check.valid) throw codedError29("QUEST_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (!check.valid) throw codedError30("QUEST_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     for (const objective of definition.objectives) {
-      if (!registry2.has(objective.predicateId)) {
-        throw codedError29(
+      if (!registry3.has(objective.predicateId)) {
+        throw codedError30(
           "UNKNOWN_PREDICATE",
           "predicate tidak terdaftar untuk objective " + objective.objectiveId + ": " + objective.predicateId
         );
       }
     }
     const key = definition.questId + "@" + definition.version;
-    if (byKey.has(key)) throw codedError29("QUEST_DEFINITION_DUPLICATE", "definisi sudah ada: " + key);
+    if (byKey.has(key)) throw codedError30("QUEST_DEFINITION_DUPLICATE", "definisi sudah ada: " + key);
     byKey.set(key, Object.freeze(canonicalClone(definition)));
   }
   return Object.freeze({
@@ -13199,10 +14409,10 @@ function findQuestDefinition(state, questId, version) {
   return (Array.isArray(state.questDefinitions) ? state.questDefinitions : []).find((d) => d && d.questId === questId && d.version === version) ?? null;
 }
 function lookupDefinition(state, questId, version, options2) {
-  const registry2 = resolveQuestDefinitionRegistry(options2.definitions ?? null);
-  if (registry2) {
-    if (version !== void 0 && version !== null) return registry2.get(questId, version);
-    return typeof registry2.latest === "function" ? registry2.latest(questId) : null;
+  const registry3 = resolveQuestDefinitionRegistry(options2.definitions ?? null);
+  if (registry3) {
+    if (version !== void 0 && version !== null) return registry3.get(questId, version);
+    return typeof registry3.latest === "function" ? registry3.latest(questId) : null;
   }
   const defs = (Array.isArray(state.questDefinitions) ? state.questDefinitions : []).filter((d) => d && d.questId === questId);
   if (version !== void 0 && version !== null) return defs.find((d) => d.version === version) ?? null;
@@ -13215,11 +14425,11 @@ function getQuestInstancesByOwner(state, ownerRef) {
   return canonicalClone((Array.isArray(state.questInstances) ? state.questInstances : []).filter((q) => q && q.ownerRef === ownerRef));
 }
 function applyQuestDefinitionToDraft(draft, payload) {
-  if (!isPlainObject37(payload) || !isPlainObject37(payload.definition)) {
-    throw codedError29("QUEST_DEFINITION_INVALID", "payload wajib {definition}");
+  if (!isPlainObject38(payload) || !isPlainObject38(payload.definition)) {
+    throw codedError30("QUEST_DEFINITION_INVALID", "payload wajib {definition}");
   }
   const check = validateQuestDefinition(payload.definition);
-  if (!check.valid) throw codedError29("QUEST_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError30("QUEST_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.questDefinitions)) draft.questDefinitions = [];
   const index = draft.questDefinitions.findIndex(
     (d) => d && d.questId === payload.definition.questId && d.version === payload.definition.version
@@ -13229,11 +14439,11 @@ function applyQuestDefinitionToDraft(draft, payload) {
   return canonicalClone(payload.definition);
 }
 function applyQuestInstanceToDraft(draft, payload) {
-  if (!isPlainObject37(payload) || !isPlainObject37(payload.instance)) {
-    throw codedError29("QUEST_INVALID", "payload wajib {instance} after-state penuh");
+  if (!isPlainObject38(payload) || !isPlainObject38(payload.instance)) {
+    throw codedError30("QUEST_INVALID", "payload wajib {instance} after-state penuh");
   }
   const check = validateQuestInstance(payload.instance);
-  if (!check.valid) throw codedError29("QUEST_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError30("QUEST_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.questInstances)) draft.questInstances = [];
   const index = draft.questInstances.findIndex((q) => q && q.id === payload.instance.id);
   if (index >= 0) draft.questInstances[index] = canonicalClone(payload.instance);
@@ -13264,68 +14474,80 @@ function questAbandonedReducer(draft, event) {
 function questRewardClaimedReducer(draft, event) {
   applyQuestInstanceToDraft(draft, event.payload);
 }
-function dispatchQuest(manager14, type, instance, description) {
-  return manager14.dispatchNew({
-    type,
-    targetIds: [instance.ownerRef],
-    causeType: "SYSTEM",
-    payload: { instance },
-    effects: [{ system: "quest-engine", description }]
-  }, (draft) => {
-    applyQuestInstanceToDraft(draft, { instance });
+function dispatchQuest(manager15, type, instance, description, revision, reads) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "quest-engine",
+    reads,
+    expectedRevision: revision,
+    event: {
+      type,
+      targetIds: [instance.ownerRef],
+      causeType: "SYSTEM",
+      payload: { instance },
+      effects: [{ system: "quest-engine", description }]
+    },
+    mutator: (draft) => {
+      applyQuestInstanceToDraft(draft, { instance });
+    }
   });
 }
-function registerQuestDefinition(manager14, definition, options2 = {}) {
+function registerQuestDefinition(manager15, definition, options2 = {}) {
   const fn = "registerQuestDefinition";
-  assertManager22(manager14, fn);
+  assertManager22(manager15, fn);
   const check = validateQuestDefinition(definition);
-  if (!check.valid) throw codedError29("QUEST_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
-  const registry2 = resolveQuestPredicateRegistry(options2.predicates ?? null, options2);
+  if (!check.valid) throw codedError30("QUEST_DEFINITION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  const registry3 = resolveQuestPredicateRegistry(options2.predicates ?? null, options2);
   for (const objective of definition.objectives) {
-    if (!registry2.has(objective.predicateId)) {
-      throw codedError29(
+    if (!registry3.has(objective.predicateId)) {
+      throw codedError30(
         "UNKNOWN_PREDICATE",
         "predicate tidak terdaftar untuk objective " + objective.objectiveId + ": " + objective.predicateId
       );
     }
   }
-  const state = manager14.getState();
+  const { state, revision } = questView(manager15, ["quest.definitions"]);
   if (findQuestDefinition(state, definition.questId, definition.version)) {
-    throw codedError29(
+    throw codedError30(
       "QUEST_DEFINITION_DUPLICATE",
       "definisi sudah ada: " + definition.questId + "@" + definition.version
     );
   }
   const stored = canonicalClone(definition);
-  const result = manager14.dispatchNew({
-    type: "QUEST_DEFINITION_REGISTERED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { definition: stored },
-    effects: [{ system: "quest-engine", description: "Definisi quest " + stored.questId + " v" + stored.version + " terdaftar" }]
-  }, (draft) => {
-    applyQuestDefinitionToDraft(draft, { definition: stored });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "quest-engine",
+    reads: ["quest.definitions"],
+    expectedRevision: revision,
+    event: {
+      type: "QUEST_DEFINITION_REGISTERED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { definition: stored },
+      effects: [{ system: "quest-engine", description: "Definisi quest " + stored.questId + " v" + stored.version + " terdaftar" }]
+    },
+    mutator: (draft) => {
+      applyQuestDefinitionToDraft(draft, { definition: stored });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, definition: stored, events: [result.event] };
 }
-function offerQuest(manager14, input2, options2 = {}) {
+function offerQuest(manager15, input2, options2 = {}) {
   const fn = "offerQuest";
-  assertManager22(manager14, fn);
-  if (!isPlainObject37(input2) || !isNonEmptyString33(input2.questId) || !isNonEmptyString33(input2.ownerRef)) {
+  assertManager22(manager15, fn);
+  if (!isPlainObject38(input2) || !isNonEmptyString33(input2.questId) || !isNonEmptyString33(input2.ownerRef)) {
     throw new TypeError(fn + ": input wajib {questId, ownerRef, version?}");
   }
-  const state = manager14.getState();
+  const { state, revision } = questView(manager15, ["quest.definitions", "quest.instances", "society.groups", "character.identity"]);
   const definition = lookupDefinition(state, input2.questId, input2.version ?? null, options2);
   if (!definition) {
-    throw codedError29("QUEST_DEFINITION_NOT_FOUND", "definisi quest tidak ditemukan: " + input2.questId);
+    throw codedError30("QUEST_DEFINITION_NOT_FOUND", "definisi quest tidak ditemukan: " + input2.questId);
   }
   if (definition.sharePolicy === "group") {
     if (!groupExists(state, input2.ownerRef)) {
-      throw codedError29("GROUP_NOT_FOUND", "ownerRef group tidak ditemukan: " + input2.ownerRef);
+      throw codedError30("GROUP_NOT_FOUND", "ownerRef group tidak ditemukan: " + input2.ownerRef);
     }
   } else if (!characterExists3(state, input2.ownerRef)) {
-    throw codedError29("CHARACTER_NOT_FOUND", "ownerRef tidak terdaftar: " + input2.ownerRef);
+    throw codedError30("CHARACTER_NOT_FOUND", "ownerRef tidak terdaftar: " + input2.ownerRef);
   }
   const owned = getQuestInstancesByOwner(state, input2.ownerRef);
   for (const prerequisite of definition.prerequisites) {
@@ -13357,13 +14579,15 @@ function offerQuest(manager14, input2, options2 = {}) {
     rewardState: definition.rewards.length > 0 ? "unclaimed" : "none"
   };
   if (findQuestInstance(state, instance.id)) {
-    throw codedError29("QUEST_DUPLICATE", "instance quest sudah ada: " + instance.id);
+    throw codedError30("QUEST_DUPLICATE", "instance quest sudah ada: " + instance.id);
   }
   const result = dispatchQuest(
-    manager14,
+    manager15,
     "QUEST_OFFERED",
     instance,
-    "Quest " + definition.questId + " ditawarkan kepada " + input2.ownerRef
+    "Quest " + definition.questId + " ditawarkan kepada " + input2.ownerRef,
+    revision,
+    ["quest.definitions", "quest.instances", "society.groups", "character.identity"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, instance, events: [result.event] };
@@ -13377,16 +14601,16 @@ function canTakeQuest(state, definition, instance, actorId) {
   }
   return false;
 }
-function acceptQuest(manager14, instanceId, input2 = {}, options2 = {}) {
-  assertManager22(manager14, "acceptQuest");
-  const state = manager14.getState();
+function acceptQuest(manager15, instanceId, input2 = {}, options2 = {}) {
+  assertManager22(manager15, "acceptQuest");
+  const { state, revision } = questView(manager15, ["quest.definitions", "quest.instances", "society.groups", "character.identity", "world.time"]);
   const current = findQuestInstance(state, instanceId);
-  if (!current) throw codedError29("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
+  if (!current) throw codedError30("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
   if (current.status !== "offered") {
     return { ok: false, reason: "QUEST_NOT_OFFERED", instance: canonicalClone(current), events: [] };
   }
   const definition = lookupDefinition(state, current.questId, current.questVersion, options2);
-  if (!definition) throw codedError29("QUEST_DEFINITION_NOT_FOUND", "definisi quest hilang: " + current.questId);
+  if (!definition) throw codedError30("QUEST_DEFINITION_NOT_FOUND", "definisi quest hilang: " + current.questId);
   const actorId = input2.actorId ?? current.ownerRef;
   if (!canTakeQuest(state, definition, current, actorId)) {
     return { ok: false, reason: "SHARE_NOT_ALLOWED", instance: canonicalClone(current), events: [] };
@@ -13402,10 +14626,12 @@ function acceptQuest(manager14, instanceId, input2 = {}, options2 = {}) {
     deadlineTick: definition.expiryTicks === null ? null : tick + definition.expiryTicks
   };
   const result = dispatchQuest(
-    manager14,
+    manager15,
     "QUEST_ACCEPTED",
     after,
-    "Quest " + current.questId + " diterima oleh " + actorId
+    "Quest " + current.questId + " diterima oleh " + actorId,
+    revision,
+    ["quest.definitions", "quest.instances", "society.groups", "character.identity", "world.time"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, instance: after, events: [result.event] };
@@ -13417,16 +14643,16 @@ function allRequiredCompleted(definition, instance) {
   const stateById = new Map(instance.objectiveStates.map((s) => [s.objectiveId, s]));
   return definition.objectives.filter((o) => !o.optional).every((o) => stateById.get(o.objectiveId)?.status === "completed");
 }
-function evaluateQuestProgress(manager14, instanceId, sourceEvent, options2 = {}) {
+function evaluateQuestProgress(manager15, instanceId, sourceEvent, options2 = {}) {
   const fn = "evaluateQuestProgress";
-  assertManager22(manager14, fn);
-  const state = manager14.getState();
+  assertManager22(manager15, fn);
+  const { state } = questView(manager15);
   const current = findQuestInstance(state, instanceId);
-  if (!current) throw codedError29("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
+  if (!current) throw codedError30("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
   if (current.status !== "active") {
     return { ok: false, reason: "QUEST_NOT_ACTIVE", instance: canonicalClone(current), events: [] };
   }
-  if (!isPlainObject37(sourceEvent) || !isNonEmptyString33(sourceEvent.id)) {
+  if (!isPlainObject38(sourceEvent) || !isNonEmptyString33(sourceEvent.id)) {
     throw new TypeError(fn + ": sourceEvent wajib objek event ter-commit dengan id");
   }
   const committed = committedEvent(state, sourceEvent.id);
@@ -13434,8 +14660,8 @@ function evaluateQuestProgress(manager14, instanceId, sourceEvent, options2 = {}
     return { ok: false, reason: "SOURCE_EVENT_NOT_COMMITTED", instance: canonicalClone(current), events: [] };
   }
   const definition = lookupDefinition(state, current.questId, current.questVersion, options2);
-  if (!definition) throw codedError29("QUEST_DEFINITION_NOT_FOUND", "definisi quest hilang: " + current.questId);
-  const registry2 = resolveQuestPredicateRegistry(options2.predicates ?? null, options2);
+  if (!definition) throw codedError30("QUEST_DEFINITION_NOT_FOUND", "definisi quest hilang: " + current.questId);
+  const registry3 = resolveQuestPredicateRegistry(options2.predicates ?? null, options2);
   const sourceTick = committed.timestamp && Number.isSafeInteger(committed.timestamp.tick) ? committed.timestamp.tick : state.currentTime.tick;
   const readView4 = { state: canonicalClone(state), sourceEvent: canonicalClone(committed) };
   const working = canonicalClone(current);
@@ -13446,16 +14672,16 @@ function evaluateQuestProgress(manager14, instanceId, sourceEvent, options2 = {}
     if (!entry || entry.status === "completed") continue;
     const blocked = definition.objectives.some((other) => !other.optional && other.order < objective.order && stateById.get(other.objectiveId)?.status !== "completed");
     if (blocked) continue;
-    const predicate = registry2.get(objective.predicateId);
+    const predicate = registry3.get(objective.predicateId);
     if (!predicate) {
-      throw codedError29("UNKNOWN_PREDICATE", "predicate tidak terdaftar: " + objective.predicateId);
+      throw codedError30("UNKNOWN_PREDICATE", "predicate tidak terdaftar: " + objective.predicateId);
     }
     const verdict = predicate(canonicalClone(readView4), canonicalClone(objective), canonicalClone(committed));
     let increment = 0;
     if (verdict === true) increment = 1;
     else if (typeof verdict === "number" && Number.isFinite(verdict) && verdict > 0) increment = Math.floor(verdict);
     else if (verdict === false || verdict === 0) increment = 0;
-    else throw codedError29("PREDICATE_INVALID_RESULT", "predicate " + objective.predicateId + " mengembalikan hasil tak valid");
+    else throw codedError30("PREDICATE_INVALID_RESULT", "predicate " + objective.predicateId + " mengembalikan hasil tak valid");
     if (increment <= 0) continue;
     entry.progressCount = Math.min(objective.requiredCount, entry.progressCount + increment);
     changed = true;
@@ -13467,22 +14693,28 @@ function evaluateQuestProgress(manager14, instanceId, sourceEvent, options2 = {}
   const events = [];
   let latest = working;
   if (changed) {
+    const { revision } = questView(manager15, ["quest.instances"]);
     const progressed = dispatchQuest(
-      manager14,
+      manager15,
       "QUEST_OBJECTIVE_UPDATED",
       latest,
-      "Progress objective quest " + current.questId + " dari event " + committed.id
+      "Progress objective quest " + current.questId + " dari event " + committed.id,
+      revision,
+      ["quest.definitions", "quest.instances", "world.events", "world.time"]
     );
     if (!progressed.ok) return { ok: false, reason: "DISPATCH_FAILED", result: progressed, events };
     events.push(progressed.event);
   }
   if (allRequiredCompleted(definition, latest)) {
     const completed = { ...canonicalClone(latest), status: "completed" };
+    const { revision } = questView(manager15, ["quest.instances"]);
     const result = dispatchQuest(
-      manager14,
+      manager15,
       "QUEST_COMPLETED",
       completed,
-      "Quest " + current.questId + " selesai"
+      "Quest " + current.questId + " selesai",
+      revision,
+      ["quest.definitions", "quest.instances", "world.events", "world.time"]
     );
     if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events };
     events.push(result.event);
@@ -13491,11 +14723,14 @@ function evaluateQuestProgress(manager14, instanceId, sourceEvent, options2 = {}
   const tick = options2.tick ?? state.currentTime.tick;
   if (latest.deadlineTick !== null && tick >= latest.deadlineTick) {
     const failed = { ...canonicalClone(latest), status: "failed" };
+    const { revision } = questView(manager15, ["quest.instances"]);
     const result = dispatchQuest(
-      manager14,
+      manager15,
       "QUEST_FAILED",
       failed,
-      "Quest " + current.questId + " gagal pada deadline"
+      "Quest " + current.questId + " gagal pada deadline",
+      revision,
+      ["quest.definitions", "quest.instances", "world.events", "world.time"]
     );
     if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events };
     events.push(result.event);
@@ -13503,20 +14738,23 @@ function evaluateQuestProgress(manager14, instanceId, sourceEvent, options2 = {}
   }
   return { ok: true, changed, completed: false, failed: false, instance: latest, events };
 }
-function sweepQuestDeadlines(manager14, options2 = {}) {
-  assertManager22(manager14, "sweepQuestDeadlines");
-  const state = manager14.getState();
+function sweepQuestDeadlines(manager15, options2 = {}) {
+  assertManager22(manager15, "sweepQuestDeadlines");
+  const { state } = questView(manager15, ["quest.instances", "world.time"]);
   const tick = options2.tick ?? state.currentTime.tick;
   const due = (Array.isArray(state.questInstances) ? state.questInstances : []).filter((q) => q && q.status === "active" && q.deadlineTick !== null && q.deadlineTick <= tick).sort((a, b) => a.id < b.id ? -1 : 1);
   const failedIds = [];
   const events = [];
   for (const instance of due) {
     const after = { ...canonicalClone(instance), status: "failed" };
+    const { revision } = questView(manager15, ["quest.instances", "world.time"]);
     const result = dispatchQuest(
-      manager14,
+      manager15,
       "QUEST_FAILED",
       after,
-      "Quest " + instance.questId + " gagal melewati deadline"
+      "Quest " + instance.questId + " gagal melewati deadline",
+      revision,
+      ["quest.instances", "world.time"]
     );
     if (!result.ok) return { ok: false, failedIds, events, result };
     failedIds.push(instance.id);
@@ -13524,62 +14762,83 @@ function sweepQuestDeadlines(manager14, options2 = {}) {
   }
   return { ok: true, failedIds, events };
 }
-function completeQuest(manager14, instanceId, options2 = {}) {
-  assertManager22(manager14, "completeQuest");
-  const state = manager14.getState();
+function completeQuest(manager15, instanceId, options2 = {}) {
+  assertManager22(manager15, "completeQuest");
+  const { state, revision } = questView(manager15, ["quest.definitions", "quest.instances"]);
   const current = findQuestInstance(state, instanceId);
-  if (!current) throw codedError29("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
+  if (!current) throw codedError30("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
   if (current.status !== "active") {
     return { ok: false, reason: "QUEST_NOT_ACTIVE", instance: canonicalClone(current), events: [] };
   }
   const definition = lookupDefinition(state, current.questId, current.questVersion, options2);
-  if (!definition) throw codedError29("QUEST_DEFINITION_NOT_FOUND", "definisi quest hilang: " + current.questId);
+  if (!definition) throw codedError30("QUEST_DEFINITION_NOT_FOUND", "definisi quest hilang: " + current.questId);
   if (!allRequiredCompleted(definition, current)) {
     return { ok: false, reason: "OBJECTIVES_INCOMPLETE", instance: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: "completed" };
-  const result = dispatchQuest(manager14, "QUEST_COMPLETED", after, "Quest " + current.questId + " selesai manual");
+  const result = dispatchQuest(
+    manager15,
+    "QUEST_COMPLETED",
+    after,
+    "Quest " + current.questId + " selesai manual",
+    revision,
+    ["quest.definitions", "quest.instances"]
+  );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, instance: after, events: [result.event] };
 }
-function failQuest(manager14, instanceId, options2 = {}) {
-  assertManager22(manager14, "failQuest");
-  const state = manager14.getState();
+function failQuest(manager15, instanceId, options2 = {}) {
+  assertManager22(manager15, "failQuest");
+  const { state, revision } = questView(manager15, ["quest.instances"]);
   const current = findQuestInstance(state, instanceId);
-  if (!current) throw codedError29("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
+  if (!current) throw codedError30("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
   if (current.status !== "offered" && current.status !== "active") {
     return { ok: false, reason: "QUEST_NOT_FAILABLE", instance: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: "failed" };
-  const result = dispatchQuest(manager14, "QUEST_FAILED", after, "Quest " + current.questId + " digagalkan");
+  const result = dispatchQuest(
+    manager15,
+    "QUEST_FAILED",
+    after,
+    "Quest " + current.questId + " digagalkan",
+    revision,
+    ["quest.instances"]
+  );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, instance: after, events: [result.event] };
 }
-function abandonQuest(manager14, instanceId, input2 = {}, options2 = {}) {
-  assertManager22(manager14, "abandonQuest");
-  const state = manager14.getState();
+function abandonQuest(manager15, instanceId, input2 = {}, options2 = {}) {
+  assertManager22(manager15, "abandonQuest");
+  const { state, revision } = questView(manager15, ["quest.definitions", "quest.instances", "society.groups", "character.identity"]);
   const current = findQuestInstance(state, instanceId);
-  if (!current) throw codedError29("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
+  if (!current) throw codedError30("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
   if (current.status !== "offered" && current.status !== "active") {
     return { ok: false, reason: "QUEST_NOT_ABANDONABLE", instance: canonicalClone(current), events: [] };
   }
   const definition = lookupDefinition(state, current.questId, current.questVersion, options2);
-  if (!definition) throw codedError29("QUEST_DEFINITION_NOT_FOUND", "definisi quest hilang: " + current.questId);
+  if (!definition) throw codedError30("QUEST_DEFINITION_NOT_FOUND", "definisi quest hilang: " + current.questId);
   const actorId = input2.actorId ?? current.ownerRef;
   if (!canTakeQuest(state, definition, current, actorId)) {
     return { ok: false, reason: "SHARE_NOT_ALLOWED", instance: canonicalClone(current), events: [] };
   }
   const after = { ...canonicalClone(current), status: "abandoned" };
-  const result = dispatchQuest(manager14, "QUEST_ABANDONED", after, "Quest " + current.questId + " ditinggalkan oleh " + actorId);
+  const result = dispatchQuest(
+    manager15,
+    "QUEST_ABANDONED",
+    after,
+    "Quest " + current.questId + " ditinggalkan oleh " + actorId,
+    revision,
+    ["quest.definitions", "quest.instances", "society.groups", "character.identity"]
+  );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, instance: after, events: [result.event] };
 }
-function claimQuestReward(manager14, instanceId, options2 = {}) {
+function claimQuestReward(manager15, instanceId, options2 = {}) {
   const fn = "claimQuestReward";
-  assertManager22(manager14, fn);
-  const state = manager14.getState();
+  assertManager22(manager15, fn);
+  const { state } = questView(manager15, ["quest.definitions", "quest.instances", "economy.accounts", "economy.inventory"]);
   const current = findQuestInstance(state, instanceId);
-  if (!current) throw codedError29("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
+  if (!current) throw codedError30("QUEST_NOT_FOUND", "instance quest tidak ditemukan: " + instanceId);
   if (current.status !== "completed") {
     return { ok: false, reason: "QUEST_NOT_COMPLETED", instance: canonicalClone(current), events: [] };
   }
@@ -13590,7 +14849,7 @@ function claimQuestReward(manager14, instanceId, options2 = {}) {
     return { ok: true, changed: false, instance: canonicalClone(current), events: [] };
   }
   const definition = lookupDefinition(state, current.questId, current.questVersion, options2);
-  if (!definition) throw codedError29("QUEST_DEFINITION_NOT_FOUND", "definisi quest hilang: " + current.questId);
+  if (!definition) throw codedError30("QUEST_DEFINITION_NOT_FOUND", "definisi quest hilang: " + current.questId);
   const plannedStacks = [];
   for (const reward of definition.rewards) {
     if (reward.kind === "currency") {
@@ -13618,7 +14877,7 @@ function claimQuestReward(manager14, instanceId, options2 = {}) {
     if (reward.kind === "currency") {
       let posted;
       try {
-        posted = postLedgerTransactionReward(manager14, reward, current, options2);
+        posted = postLedgerTransactionReward(manager15, reward, current, options2);
       } catch (errReward) {
         return { ok: false, reason: errReward.code ?? "REWARD_FAILED", rewardId: reward.rewardId, events };
       }
@@ -13626,7 +14885,7 @@ function claimQuestReward(manager14, instanceId, options2 = {}) {
       events.push(...posted.events);
     } else {
       const planned = plannedStacks.find((p) => p.reward === reward);
-      const created = createInventoryStack(manager14, {
+      const created = createInventoryStack(manager15, {
         ...planned?.targetId ? { inventoryId: planned.targetId } : {},
         ownerRef: reward.ownerRef,
         itemId: reward.itemId,
@@ -13638,18 +14897,21 @@ function claimQuestReward(manager14, instanceId, options2 = {}) {
     }
   }
   const after = { ...canonicalClone(current), rewardState: "claimed" };
+  const { revision } = questView(manager15, ["quest.instances"]);
   const result = dispatchQuest(
-    manager14,
+    manager15,
     "QUEST_REWARD_CLAIMED",
     after,
-    "Reward quest " + current.questId + " diklaim " + current.ownerRef
+    "Reward quest " + current.questId + " diklaim " + current.ownerRef,
+    revision,
+    ["quest.definitions", "quest.instances", "economy.accounts", "economy.inventory"]
   );
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events };
   events.push(result.event);
   return { ok: true, changed: true, instance: after, events };
 }
-function postLedgerTransactionReward(manager14, reward, instance, options2) {
-  return postLedgerTransaction(manager14, {
+function postLedgerTransactionReward(manager15, reward, instance, options2) {
+  return postLedgerTransaction(manager15, {
     currencyId: reward.currencyId,
     sourceCommandId: "quest-reward:" + instance.id + ":" + reward.rewardId,
     reasonCode: "quest-reward",
@@ -13680,13 +14942,13 @@ var NARRATIVE_TEXT_FIELDS = Object.freeze([
   "tick",
   "trust"
 ]);
-function isPlainObject38(v) {
+function isPlainObject39(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString34(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError30(code, message) {
+function codedError31(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -13694,10 +14956,19 @@ function codedError30(code, message) {
 function err28(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager23(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager23(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function narrativeView(manager15, domains = ["narrative.worldFlags", "narrative.texts", "world.events", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "quest-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("narrative.worldFlags")) state.worldFlags = view.read("narrative.worldFlags");
+  if (domains.includes("narrative.texts")) state.narrativeTexts = view.read("narrative.texts");
+  if (domains.includes("world.events")) state.eventLog = view.read("world.events");
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function valueTypeOf(value) {
   if (typeof value === "boolean") return "boolean";
@@ -13707,7 +14978,7 @@ function valueTypeOf(value) {
 }
 function validateWorldFlag(flag, path = "worldFlag") {
   const errors = [];
-  if (!isPlainObject38(flag)) {
+  if (!isPlainObject39(flag)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: flag === null ? "null" : typeof flag }] };
   }
   for (const key of Object.keys(flag)) {
@@ -13731,7 +15002,7 @@ function validateWorldFlag(flag, path = "worldFlag") {
 }
 function validateNarrativeText(entry, path = "narrativeText") {
   const errors = [];
-  if (!isPlainObject38(entry)) {
+  if (!isPlainObject39(entry)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: entry === null ? "null" : typeof entry }] };
   }
   for (const key of Object.keys(entry)) {
@@ -13760,11 +15031,11 @@ function committedEvent2(state, eventId) {
   return (Array.isArray(state.eventLog) ? state.eventLog : []).find((e) => e && e.id === eventId) ?? null;
 }
 function applyWorldFlagToDraft(draft, payload) {
-  if (!isPlainObject38(payload) || !isPlainObject38(payload.flag)) {
-    throw codedError30("WORLD_FLAG_INVALID", "payload wajib {flag}");
+  if (!isPlainObject39(payload) || !isPlainObject39(payload.flag)) {
+    throw codedError31("WORLD_FLAG_INVALID", "payload wajib {flag}");
   }
   const check = validateWorldFlag(payload.flag);
-  if (!check.valid) throw codedError30("WORLD_FLAG_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError31("WORLD_FLAG_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.worldFlags)) draft.worldFlags = [];
   const index = draft.worldFlags.findIndex((f) => f && f.flagId === payload.flag.flagId);
   if (index >= 0) draft.worldFlags[index] = canonicalClone(payload.flag);
@@ -13772,11 +15043,11 @@ function applyWorldFlagToDraft(draft, payload) {
   return canonicalClone(payload.flag);
 }
 function applyNarrativeTextToDraft(draft, payload) {
-  if (!isPlainObject38(payload) || !isPlainObject38(payload.entry)) {
-    throw codedError30("NARRATIVE_TEXT_INVALID", "payload wajib {entry}");
+  if (!isPlainObject39(payload) || !isPlainObject39(payload.entry)) {
+    throw codedError31("NARRATIVE_TEXT_INVALID", "payload wajib {entry}");
   }
   const check = validateNarrativeText(payload.entry);
-  if (!check.valid) throw codedError30("NARRATIVE_TEXT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError31("NARRATIVE_TEXT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.narrativeTexts)) draft.narrativeTexts = [];
   const index = draft.narrativeTexts.findIndex((t) => t && t.id === payload.entry.id);
   if (index >= 0) draft.narrativeTexts[index] = canonicalClone(payload.entry);
@@ -13789,23 +15060,23 @@ function worldFlagChangedReducer(draft, event) {
 function narrativeTextRecordedReducer(draft, event) {
   applyNarrativeTextToDraft(draft, event.payload);
 }
-function setWorldFlag(manager14, input2, options2 = {}) {
+function setWorldFlag(manager15, input2, options2 = {}) {
   const fn = "setWorldFlag";
-  assertManager23(manager14, fn);
-  if (!isPlainObject38(input2) || !isNonEmptyString34(input2.flagId)) {
+  assertManager23(manager15, fn);
+  if (!isPlainObject39(input2) || !isNonEmptyString34(input2.flagId)) {
     throw new TypeError(fn + ": input wajib {flagId, value, scope?}");
   }
   const valueType = valueTypeOf(input2.value);
   if (valueType === null) {
-    throw codedError30("WORLD_FLAG_INVALID", fn + ": value wajib boolean|number finite|string");
+    throw codedError31("WORLD_FLAG_INVALID", fn + ": value wajib boolean|number finite|string");
   }
   const scope = input2.scope ?? "world";
   if (!WORLD_FLAG_SCOPES.includes(scope)) {
-    throw codedError30("WORLD_FLAG_INVALID", fn + ": scope wajib salah satu " + WORLD_FLAG_SCOPES.join("|"));
+    throw codedError31("WORLD_FLAG_INVALID", fn + ": scope wajib salah satu " + WORLD_FLAG_SCOPES.join("|"));
   }
-  const state = manager14.getState();
+  const { state, revision } = narrativeView(manager15, ["narrative.worldFlags", "world.events", "world.time"]);
   if (!isNonEmptyString34(options2.sourceEventId) || !committedEvent2(state, options2.sourceEventId)) {
-    throw codedError30("SOURCE_EVENT_NOT_FOUND", fn + ": sourceEventId wajib event ter-commit di eventLog");
+    throw codedError31("SOURCE_EVENT_NOT_FOUND", fn + ": sourceEventId wajib event ter-commit di eventLog");
   }
   const existing = findWorldFlag(state, input2.flagId);
   if (existing) {
@@ -13828,25 +15099,31 @@ function setWorldFlag(manager14, input2, options2 = {}) {
     updatedTick: tick,
     sourceEventId: options2.sourceEventId
   };
-  const result = manager14.dispatchNew({
-    type: "WORLD_FLAG_CHANGED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { flag },
-    effects: [{ system: "quest-engine", description: "World flag " + flag.flagId + " = " + String(input2.value) }]
-  }, (draft) => {
-    applyWorldFlagToDraft(draft, { flag });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "quest-engine",
+    reads: ["narrative.worldFlags", "world.events", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "WORLD_FLAG_CHANGED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { flag },
+      effects: [{ system: "quest-engine", description: "World flag " + flag.flagId + " = " + String(input2.value) }]
+    },
+    mutator: (draft) => {
+      applyWorldFlagToDraft(draft, { flag });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, changed: true, flag, events: [result.event] };
 }
-function recordNarrativeText(manager14, input2, options2 = {}) {
+function recordNarrativeText(manager15, input2, options2 = {}) {
   const fn = "recordNarrativeText";
-  assertManager23(manager14, fn);
-  if (!isPlainObject38(input2)) throw new TypeError(fn + ": input wajib objek");
-  const state = manager14.getState();
+  assertManager23(manager15, fn);
+  if (!isPlainObject39(input2)) throw new TypeError(fn + ": input wajib objek");
+  const { state, revision } = narrativeView(manager15, ["narrative.texts", "world.events", "world.time"]);
   if (!isNonEmptyString34(input2.sourceEventId) || !committedEvent2(state, input2.sourceEventId)) {
-    throw codedError30("SOURCE_EVENT_NOT_FOUND", fn + ": sourceEventId wajib event ter-commit di eventLog");
+    throw codedError31("SOURCE_EVENT_NOT_FOUND", fn + ": sourceEventId wajib event ter-commit di eventLog");
   }
   const tick = options2.tick ?? state.currentTime.tick;
   const entry = {
@@ -13859,17 +15136,23 @@ function recordNarrativeText(manager14, input2, options2 = {}) {
     trust: "untrusted"
   };
   const check = validateNarrativeText(entry);
-  if (!check.valid) throw codedError30("NARRATIVE_TEXT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError31("NARRATIVE_TEXT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   const existing = (Array.isArray(state.narrativeTexts) ? state.narrativeTexts : []).find((t) => t && t.id === entry.id) ?? null;
   if (existing) return { ok: true, duplicate: true, entry: canonicalClone(existing), events: [] };
-  const result = manager14.dispatchNew({
-    type: "NARRATIVE_TEXT_RECORDED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { entry },
-    effects: [{ system: "quest-engine", description: "Teks naratif tak-terpercaya dicatat untuk " + entry.sourceEventId }]
-  }, (draft) => {
-    applyNarrativeTextToDraft(draft, { entry });
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "quest-engine",
+    reads: ["narrative.texts", "world.events", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "NARRATIVE_TEXT_RECORDED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { entry },
+      effects: [{ system: "quest-engine", description: "Teks naratif tak-terpercaya dicatat untuk " + entry.sourceEventId }]
+    },
+    mutator: (draft) => {
+      applyNarrativeTextToDraft(draft, { entry });
+    }
   });
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return { ok: true, entry, events: [result.event] };
@@ -13879,7 +15162,7 @@ function getNarrativeLog(state) {
   (Array.isArray(state.eventLog) ? state.eventLog : []).forEach((event, index) => {
     if (!event || typeof event.type !== "string") return;
     const tick = event.timestamp && Number.isSafeInteger(event.timestamp.tick) ? event.timestamp.tick : null;
-    if (event.type === "WORLD_FLAG_CHANGED" && isPlainObject38(event.payload?.flag)) {
+    if (event.type === "WORLD_FLAG_CHANGED" && isPlainObject39(event.payload?.flag)) {
       log.push({
         seq: index,
         tick,
@@ -13899,7 +15182,7 @@ function getNarrativeLog(state) {
         instanceId: event.payload?.instance?.id ?? null,
         sourceEventId: event.id
       });
-    } else if (event.type === "NARRATIVE_TEXT_RECORDED" && isPlainObject38(event.payload?.entry)) {
+    } else if (event.type === "NARRATIVE_TEXT_RECORDED" && isPlainObject39(event.payload?.entry)) {
       log.push({
         seq: index,
         tick,
@@ -13955,13 +15238,13 @@ var PLAYER_INTENT_REJECTION_REASONS = Object.freeze([
   "PRECONDITION_FAILED"
 ]);
 var PLAYER_DEFAULT_MAX_LAG_TICKS = 600;
-function isPlainObject39(v) {
+function isPlainObject40(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString35(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError31(code, message) {
+function codedError32(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -13969,10 +15252,20 @@ function codedError31(code, message) {
 function err29(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager24(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager24(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function playerView(manager15, domains = ["player.inputState", "character.identity", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "player-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("player.inputState")) state.playerIntentRecords = view.read("player.inputState");
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("spatial.maps")) state.maps = view.read("spatial.maps");
+  if (domains.includes("spatial.occupancy")) state.occupancies = view.read("spatial.occupancy");
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function checkClosed3(errors, obj, fields, path) {
   for (const key of Object.keys(obj)) {
@@ -13984,7 +15277,7 @@ function checkClosed3(errors, obj, fields, path) {
 }
 function validatePlayerIntent(intent2, path = "playerIntent") {
   const errors = [];
-  if (!isPlainObject39(intent2)) {
+  if (!isPlainObject40(intent2)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: intent2 === null ? "null" : typeof intent2 }] };
   }
   checkClosed3(errors, intent2, PLAYER_INTENT_FIELDS, path);
@@ -14000,12 +15293,12 @@ function validatePlayerIntent(intent2, path = "playerIntent") {
   if (intent2.targetRef !== null && !isNonEmptyString35(intent2.targetRef)) {
     err29(errors, path + ".targetRef", "string tidak kosong | null", intent2.targetRef);
   }
-  if (!isPlainObject39(intent2.parameters)) err29(errors, path + ".parameters", "plain object", typeof intent2.parameters);
+  if (!isPlainObject40(intent2.parameters)) err29(errors, path + ".parameters", "plain object", typeof intent2.parameters);
   return { valid: errors.length === 0, errors };
 }
 function validatePlayerIntentRecord(record, path = "playerIntentRecord") {
   const errors = [];
-  if (!isPlainObject39(record)) {
+  if (!isPlainObject40(record)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: record === null ? "null" : typeof record }] };
   }
   checkClosed3(errors, record, PLAYER_INTENT_RECORD_FIELDS, path);
@@ -14031,7 +15324,7 @@ function validatePlayerIntentRecord(record, path = "playerIntentRecord") {
   return { valid: errors.length === 0, errors };
 }
 function createPlayerIntent(input2) {
-  if (!isPlainObject39(input2)) throw new TypeError("createPlayerIntent: input wajib objek");
+  if (!isPlainObject40(input2)) throw new TypeError("createPlayerIntent: input wajib objek");
   const intent2 = {
     intentId: input2.intentId,
     playerId: input2.playerId,
@@ -14043,7 +15336,7 @@ function createPlayerIntent(input2) {
     clientContextVersion: input2.clientContextVersion
   };
   const check = validatePlayerIntent(intent2);
-  if (!check.valid) throw codedError31("PLAYER_INTENT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError32("PLAYER_INTENT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   return canonicalClone(intent2);
 }
 function findPlayerIntentRecord(state, intentId) {
@@ -14064,11 +15357,11 @@ function characterExists4(state, characterId) {
   return (Array.isArray(state.characters) ? state.characters : []).some((c) => c && c.identity && c.identity.id === characterId);
 }
 function applyPlayerIntentRecordToDraft(draft, payload) {
-  if (!isPlainObject39(payload) || !isPlainObject39(payload.record)) {
-    throw codedError31("PLAYER_INTENT_INVALID", "payload wajib {record}");
+  if (!isPlainObject40(payload) || !isPlainObject40(payload.record)) {
+    throw codedError32("PLAYER_INTENT_INVALID", "payload wajib {record}");
   }
   const check = validatePlayerIntentRecord(payload.record);
-  if (!check.valid) throw codedError31("PLAYER_INTENT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError32("PLAYER_INTENT_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.playerIntentRecords)) draft.playerIntentRecords = [];
   const index = draft.playerIntentRecords.findIndex((r) => r && r.intentId === payload.record.intentId);
   if (index >= 0) draft.playerIntentRecords[index] = canonicalClone(payload.record);
@@ -14081,26 +15374,32 @@ function playerIntentRecordedReducer(draft, event) {
 function playerIntentRejectedReducer(draft, event) {
   applyPlayerIntentRecordToDraft(draft, event.payload);
 }
-function dispatchRecord(manager14, accepted, record, intent2) {
+function dispatchRecord(manager15, accepted, record, intent2, revision) {
   const type = accepted ? "PLAYER_INTENT_RECORDED" : "PLAYER_INTENT_REJECTED";
-  return manager14.dispatchNew({
-    type,
-    targetIds: [record.playerId],
-    causeType: "SYSTEM",
-    payload: { record, intent: intent2 },
-    effects: [{
-      system: "player-engine",
-      description: accepted ? "Intent pemain " + record.intentType + " diterima" : "Intent pemain " + record.intentType + " ditolak: " + record.reasonCode
-    }]
-  }, (draft) => {
-    applyPlayerIntentRecordToDraft(draft, { record });
+  return dispatchSystemCommand(manager15, {
+    systemId: "player-engine",
+    reads: ["player.inputState", "character.identity", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type,
+      targetIds: [record.playerId],
+      causeType: "SYSTEM",
+      payload: { record, intent: intent2 },
+      effects: [{
+        system: "player-engine",
+        description: accepted ? "Intent pemain " + record.intentType + " diterima" : "Intent pemain " + record.intentType + " ditolak: " + record.reasonCode
+      }]
+    },
+    mutator: (draft) => {
+      applyPlayerIntentRecordToDraft(draft, { record });
+    }
   });
 }
-function submitPlayerIntent(manager14, intentInput, options2 = {}) {
+function submitPlayerIntent(manager15, intentInput, options2 = {}) {
   const fn = "submitPlayerIntent";
-  assertManager24(manager14, fn);
+  assertManager24(manager15, fn);
   const intent2 = createPlayerIntent(intentInput);
-  const state = manager14.getState();
+  const { state } = playerView(manager15);
   const prior = findPlayerIntentRecord(state, intent2.intentId);
   if (prior) {
     return {
@@ -14112,7 +15411,7 @@ function submitPlayerIntent(manager14, intentInput, options2 = {}) {
     };
   }
   if (!characterExists4(state, intent2.playerId)) {
-    throw codedError31("PLAYER_NOT_FOUND", "playerId tidak terdaftar sebagai karakter: " + intent2.playerId);
+    throw codedError32("PLAYER_NOT_FOUND", "playerId tidak terdaftar sebagai karakter: " + intent2.playerId);
   }
   const tick = state.currentTime.tick;
   const maxLagTicks = options2.maxLagTicks ?? PLAYER_DEFAULT_MAX_LAG_TICKS;
@@ -14123,7 +15422,7 @@ function submitPlayerIntent(manager14, intentInput, options2 = {}) {
   else if (!PLAYER_INTENT_TYPES.includes(intent2.intentType)) rejection = "UNKNOWN_INTENT_TYPE";
   let executorResult = null;
   if (rejection === null) {
-    executorResult = executeIntent(manager14, intent2, options2);
+    executorResult = executeIntent(manager15, intent2, options2);
     if (!executorResult.ok) rejection = executorResult.reasonCode ?? "PRECONDITION_FAILED";
   }
   const record = {
@@ -14136,7 +15435,8 @@ function submitPlayerIntent(manager14, intentInput, options2 = {}) {
     reasonCode: rejection,
     tick
   };
-  const result = dispatchRecord(manager14, rejection === null, record, intent2);
+  const { revision } = playerView(manager15);
+  const result = dispatchRecord(manager15, rejection === null, record, intent2, revision);
   if (!result.ok) return { ok: false, reason: "DISPATCH_FAILED", result, events: [] };
   return {
     ok: rejection === null,
@@ -14147,7 +15447,7 @@ function submitPlayerIntent(manager14, intentInput, options2 = {}) {
     events: [result.event]
   };
 }
-function executeIntent(manager14, intent2, options2) {
+function executeIntent(manager15, intent2, options2) {
   switch (intent2.intentType) {
     case "pause":
       return { ok: true, effect: "pause-requested" };
@@ -14160,13 +15460,13 @@ function executeIntent(manager14, intent2, options2) {
       if (!Number.isSafeInteger(minutes) || minutes < 1) {
         return { ok: false, reasonCode: "PRECONDITION_FAILED" };
       }
-      const advanced = manager14.advanceMinutes(minutes);
+      const advanced = manager15.advanceMinutes(minutes);
       return advanced.ok ? { ok: true, effect: "slept", minutes } : { ok: false, reasonCode: "PRECONDITION_FAILED" };
     }
     case "accept-quest": {
       const questInstanceId = intent2.parameters.questInstanceId;
       if (!isNonEmptyString35(questInstanceId)) return { ok: false, reasonCode: "PRECONDITION_FAILED" };
-      const accepted = acceptQuest(manager14, questInstanceId, { actorId: intent2.playerId }, {
+      const accepted = acceptQuest(manager15, questInstanceId, { actorId: intent2.playerId }, {
         tick: options2.tick
       });
       return accepted.ok ? { ok: true, effect: "quest-accepted", questInstanceId } : { ok: false, reasonCode: "PRECONDITION_FAILED", detail: accepted.reason ?? null };
@@ -14174,7 +15474,7 @@ function executeIntent(manager14, intent2, options2) {
     case "cancel-quest": {
       const questInstanceId = intent2.parameters.questInstanceId;
       if (!isNonEmptyString35(questInstanceId)) return { ok: false, reasonCode: "PRECONDITION_FAILED" };
-      const abandoned = abandonQuest(manager14, questInstanceId, { actorId: intent2.playerId }, {
+      const abandoned = abandonQuest(manager15, questInstanceId, { actorId: intent2.playerId }, {
         tick: options2.tick
       });
       return abandoned.ok ? { ok: true, effect: "quest-abandoned", questInstanceId } : { ok: false, reasonCode: "PRECONDITION_FAILED", detail: abandoned.reason ?? null };
@@ -14184,8 +15484,8 @@ function executeIntent(manager14, intent2, options2) {
       if (typeof options2.executor !== "function") {
         return { ok: false, reasonCode: "EXECUTOR_MISSING" };
       }
-      const executed = options2.executor(manager14, canonicalClone(intent2));
-      if (!isPlainObject39(executed) || typeof executed.ok !== "boolean") {
+      const executed = options2.executor(manager15, canonicalClone(intent2));
+      if (!isPlainObject40(executed) || typeof executed.ok !== "boolean") {
         return { ok: false, reasonCode: "PRECONDITION_FAILED" };
       }
       return executed.ok ? { ok: true, effect: intent2.intentType, detail: executed.detail ?? null } : { ok: false, reasonCode: "PRECONDITION_FAILED", detail: executed.reason ?? null };
@@ -14237,13 +15537,13 @@ var AI_RESPONSE_STATUSES = Object.freeze([
   "invalid"
 ]);
 var AI_FALLBACKS = Object.freeze(["none", "template", "no-op"]);
-function isPlainObject40(v) {
+function isPlainObject41(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString36(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError32(code, message) {
+function codedError33(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -14251,10 +15551,19 @@ function codedError32(code, message) {
 function err30(errors, path, expected, actual) {
   errors.push({ path, expected, actual });
 }
-function assertManager25(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager25(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function aiView(manager15, domains = ["ai.records", "character.identity", "world.locations", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "ai-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("ai.records")) state.aiResponseRecords = view.read("ai.records");
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("world.locations")) state.locations = view.read("world.locations");
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function checkClosed4(errors, obj, fields, path) {
   for (const key of Object.keys(obj)) {
@@ -14276,14 +15585,14 @@ function hashAIOutput(output) {
 }
 function validateAIRequest(request, path = "aiRequest") {
   const errors = [];
-  if (!isPlainObject40(request)) {
+  if (!isPlainObject41(request)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: request === null ? "null" : typeof request }] };
   }
   checkClosed4(errors, request, AI_REQUEST_FIELDS, path);
   for (const field of ["requestId", "providerId", "modelId", "promptVersion", "contextHash"]) {
     if (!isNonEmptyString36(request[field])) err30(errors, path + "." + field, "string tidak kosong", request[field]);
   }
-  if (!isPlainObject40(request.allowedOutputSchema) || !AI_OUTPUT_KINDS.includes(request.allowedOutputSchema.kind)) {
+  if (!isPlainObject41(request.allowedOutputSchema) || !AI_OUTPUT_KINDS.includes(request.allowedOutputSchema.kind)) {
     err30(errors, path + ".allowedOutputSchema.kind", AI_OUTPUT_KINDS.join("|"), request.allowedOutputSchema?.kind);
   }
   if (!Number.isSafeInteger(request.timeoutMs) || request.timeoutMs < 1) {
@@ -14296,7 +15605,7 @@ function validateAIRequest(request, path = "aiRequest") {
 }
 function validateIntentCandidate(proposal, path = "intentCandidate") {
   const errors = [];
-  if (!isPlainObject40(proposal)) {
+  if (!isPlainObject41(proposal)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: proposal === null ? "null" : typeof proposal }] };
   }
   checkClosed4(errors, proposal, INTENT_CANDIDATE_FIELDS, path);
@@ -14304,12 +15613,12 @@ function validateIntentCandidate(proposal, path = "intentCandidate") {
   if (proposal.targetRef !== null && !isNonEmptyString36(proposal.targetRef)) {
     err30(errors, path + ".targetRef", "string tidak kosong | null", proposal.targetRef);
   }
-  if (!isPlainObject40(proposal.parameters)) err30(errors, path + ".parameters", "plain object", typeof proposal.parameters);
+  if (!isPlainObject41(proposal.parameters)) err30(errors, path + ".parameters", "plain object", typeof proposal.parameters);
   return { valid: errors.length === 0, errors };
 }
 function validateAIOutput(output, path = "aiOutput") {
   const errors = [];
-  if (!isPlainObject40(output)) {
+  if (!isPlainObject41(output)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: output === null ? "null" : typeof output }] };
   }
   checkClosed4(errors, output, AI_OUTPUT_FIELDS, path);
@@ -14327,7 +15636,7 @@ function validateAIOutput(output, path = "aiOutput") {
 }
 function validateAIResponseRecord(record, path = "aiResponseRecord") {
   const errors = [];
-  if (!isPlainObject40(record)) {
+  if (!isPlainObject41(record)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: record === null ? "null" : typeof record }] };
   }
   checkClosed4(errors, record, AI_RESPONSE_RECORD_FIELDS, path);
@@ -14357,7 +15666,7 @@ function validateAIResponseRecord(record, path = "aiResponseRecord") {
   return { valid: errors.length === 0, errors };
 }
 function createAIRequest(input2) {
-  if (!isPlainObject40(input2)) throw new TypeError("createAIRequest: input wajib objek");
+  if (!isPlainObject41(input2)) throw new TypeError("createAIRequest: input wajib objek");
   const request = {
     requestId: input2.requestId,
     providerId: input2.providerId,
@@ -14371,9 +15680,9 @@ function createAIRequest(input2) {
   const check = validateAIRequest(request);
   const foreign = Object.keys(input2).filter((k) => !AI_REQUEST_FIELDS.includes(k));
   if (foreign.length > 0) {
-    throw codedError32("AI_REQUEST_INVALID", "field asing pada request: " + foreign.join(", "));
+    throw codedError33("AI_REQUEST_INVALID", "field asing pada request: " + foreign.join(", "));
   }
-  if (!check.valid) throw codedError32("AI_REQUEST_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError33("AI_REQUEST_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   return canonicalClone(request);
 }
 function findAIResponseRecord(state, requestId) {
@@ -14383,11 +15692,11 @@ function getAIProposals(state) {
   return canonicalClone((Array.isArray(state.aiResponseRecords) ? state.aiResponseRecords : []).filter((r) => r && r.proposal !== null));
 }
 function applyAIResponseRecordToDraft(draft, payload) {
-  if (!isPlainObject40(payload) || !isPlainObject40(payload.record)) {
-    throw codedError32("AI_INVALID", "payload wajib {record}");
+  if (!isPlainObject41(payload) || !isPlainObject41(payload.record)) {
+    throw codedError33("AI_INVALID", "payload wajib {record}");
   }
   const check = validateAIResponseRecord(payload.record);
-  if (!check.valid) throw codedError32("AI_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  if (!check.valid) throw codedError33("AI_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   if (!Array.isArray(draft.aiResponseRecords)) draft.aiResponseRecords = [];
   const index = draft.aiResponseRecords.findIndex((r) => r && r.requestId === payload.record.requestId);
   if (index >= 0) draft.aiResponseRecords[index] = canonicalClone(payload.record);
@@ -14400,26 +15709,38 @@ function aiResponseRecordedReducer(draft, event) {
 function aiProposalRecordedReducer(draft, event) {
   applyAIResponseRecordToDraft(draft, event.payload);
 }
-function dispatchRecord2(manager14, record, description) {
-  return manager14.dispatchNew({
-    type: "AI_RESPONSE_RECORDED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { record },
-    effects: [{ system: "ai-gateway", description }]
-  }, (draft) => {
-    applyAIResponseRecordToDraft(draft, { record });
+function dispatchRecord2(manager15, record, description, revision) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "ai-engine",
+    reads: ["ai.records", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "AI_RESPONSE_RECORDED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { record },
+      effects: [{ system: "ai-gateway", description }]
+    },
+    mutator: (draft) => {
+      applyAIResponseRecordToDraft(draft, { record });
+    }
   });
 }
-function dispatchProposal(manager14, record) {
-  return manager14.dispatchNew({
-    type: "AI_PROPOSAL_RECORDED",
-    targetIds: [],
-    causeType: "SYSTEM",
-    payload: { record },
-    effects: [{ system: "ai-gateway", description: "Proposal AI tervalidasi untuk " + record.requestId }]
-  }, (draft) => {
-    applyAIResponseRecordToDraft(draft, { record });
+function dispatchProposal(manager15, record, revision) {
+  return dispatchSystemCommand(manager15, {
+    systemId: "ai-engine",
+    reads: ["ai.records", "world.time"],
+    expectedRevision: revision,
+    event: {
+      type: "AI_PROPOSAL_RECORDED",
+      targetIds: [],
+      causeType: "SYSTEM",
+      payload: { record },
+      effects: [{ system: "ai-gateway", description: "Proposal AI tervalidasi untuk " + record.requestId }]
+    },
+    mutator: (draft) => {
+      applyAIResponseRecordToDraft(draft, { record });
+    }
   });
 }
 function fallbackFor(options2, allowedKind) {
@@ -14439,11 +15760,11 @@ function knownTarget(state, targetRef) {
   const locations = Array.isArray(state.locations) ? state.locations : [];
   return locations.some((l) => l && l.id === targetRef);
 }
-async function requestAIResponse(manager14, requestInput, options2 = {}) {
+async function requestAIResponse(manager15, requestInput, options2 = {}) {
   const fn = "requestAIResponse";
-  assertManager25(manager14, fn);
+  assertManager25(manager15, fn);
   const request = createAIRequest(requestInput);
-  const state = manager14.getState();
+  const { state } = aiView(manager15);
   const prior = findAIResponseRecord(state, request.requestId);
   if (prior) {
     return { ok: prior.status === "accepted", duplicate: true, status: prior.status, record: canonicalClone(prior), events: [] };
@@ -14478,15 +15799,18 @@ async function requestAIResponse(manager14, requestInput, options2 = {}) {
       recordedTick
     };
     const events = [];
+    const { revision } = aiView(manager15, ["ai.records", "world.time"]);
     const recorded = dispatchRecord2(
-      manager14,
+      manager15,
       record,
-      "Respons AI " + request.requestId + ": " + status + (reasonCode ? " (" + reasonCode + ")" : "")
+      "Respons AI " + request.requestId + ": " + status + (reasonCode ? " (" + reasonCode + ")" : ""),
+      revision
     );
     if (!recorded.ok) return { ok: false, reason: "DISPATCH_FAILED", result: recorded, events };
     events.push(recorded.event);
     if (status === "accepted" && proposal2 !== null) {
-      const proposed = dispatchProposal(manager14, record);
+      const fresh = aiView(manager15, ["ai.records", "world.time"]);
+      const proposed = dispatchProposal(manager15, record, fresh.revision);
       if (!proposed.ok) return { ok: false, reason: "DISPATCH_FAILED", result: proposed, events };
       events.push(proposed.event);
     }
@@ -14533,7 +15857,7 @@ async function requestAIResponse(manager14, requestInput, options2 = {}) {
     if (!allowedActions.includes(proposal.intentType)) {
       return finish("invalid", "INVALID_ACTION", null, null);
     }
-    if (!knownTarget(manager14.getState(), proposal.targetRef)) {
+    if (!knownTarget(aiView(manager15, ["character.identity", "world.locations"]).state, proposal.targetRef)) {
       return finish("invalid", "INVALID_TARGET", null, null);
     }
   }
@@ -14543,7 +15867,7 @@ async function requestAIResponse(manager14, requestInput, options2 = {}) {
 // living-world/core/state-validator.js
 var SNAPSHOT_KIND = "living-world-snapshot";
 var SNAPSHOT_VERSION = 1;
-function isPlainObject41(v) {
+function isPlainObject42(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function clockFromCalendar(calendar, errors) {
@@ -14580,7 +15904,7 @@ function walkValue(value, path, ancestors, errors) {
 function checkIdList(entries, field, errors) {
   const seen = /* @__PURE__ */ new Set();
   entries.forEach((entry, i) => {
-    if (!isPlainObject41(entry)) {
+    if (!isPlainObject42(entry)) {
       errors.push("state." + field + "[" + i + "] harus berupa objek");
       return;
     }
@@ -14596,7 +15920,7 @@ function checkIdList(entries, field, errors) {
 function checkCharacters(entries, errors, state, characterRules) {
   const seen = /* @__PURE__ */ new Set();
   entries.forEach((entry, i) => {
-    if (!isPlainObject41(entry)) {
+    if (!isPlainObject42(entry)) {
       errors.push("state.characters[" + i + "] harus berupa objek");
       return;
     }
@@ -14606,7 +15930,7 @@ function checkCharacters(entries, errors, state, characterRules) {
     for (const e of res.errors) {
       errors.push("state.characters[" + i + "]: " + e.code + " @ " + e.path + " (" + e.expected + ")");
     }
-    const nestedId = isPlainObject41(entry.identity) ? entry.identity.id : void 0;
+    const nestedId = isPlainObject42(entry.identity) ? entry.identity.id : void 0;
     const id = typeof nestedId === "string" && nestedId.length > 0 ? nestedId : entry.id;
     if (typeof id === "string" && id.length > 0 && seen.has(id)) {
       errors.push("state.characters memiliki id duplikat: " + id);
@@ -14626,7 +15950,7 @@ function checkLifeStates(entries, state, errors) {
   const needIds = ["hunger", "thirst", "fatigue"];
   entries.forEach((life, i) => {
     const p = "state.lifeStates[" + i + "]";
-    if (!isPlainObject41(life)) {
+    if (!isPlainObject42(life)) {
       errors.push(p + " harus berupa objek");
       return;
     }
@@ -14635,12 +15959,12 @@ function checkLifeStates(entries, state, errors) {
     } else if (seen.has(life.characterId)) {
       errors.push(p + ".characterId duplikat: " + life.characterId);
     } else seen.add(life.characterId);
-    if (!isPlainObject41(life.needs)) errors.push(p + ".needs harus berupa objek");
+    if (!isPlainObject42(life.needs)) errors.push(p + ".needs harus berupa objek");
     else for (const id of needIds) {
       const value = life.needs[id];
       if (!Number.isFinite(value) || value < 0 || value > 100) errors.push(p + ".needs." + id + " harus finite dalam rentang 0..100");
     }
-    if (!isPlainObject41(life.inventory)) errors.push(p + ".inventory harus berupa objek");
+    if (!isPlainObject42(life.inventory)) errors.push(p + ".inventory harus berupa objek");
     else for (const key of ["foodUnits", "waterUnits"]) {
       if (!Number.isInteger(life.inventory[key]) || life.inventory[key] < 0) errors.push(p + ".inventory." + key + " harus integer >= 0");
     }
@@ -14650,7 +15974,7 @@ function checkLifeStates(entries, state, errors) {
       if (typeof life[key] !== "string" || !locationIds.has(life[key])) errors.push(p + "." + key + " harus merujuk lokasi yang tersedia");
     }
     if (typeof life.jobId !== "string" || !life.jobId) errors.push(p + ".jobId harus string tidak kosong");
-    if (!isPlainObject41(life.activity) || !["IDLE", "EAT", "DRINK", "SLEEP", "WORK", "REST"].includes(life.activity.id) || !Number.isInteger(life.activity.startedTick) || life.activity.startedTick < 0 || !Number.isInteger(life.activity.lastTick) || life.activity.lastTick < life.activity.startedTick) {
+    if (!isPlainObject42(life.activity) || !["IDLE", "EAT", "DRINK", "SLEEP", "WORK", "REST"].includes(life.activity.id) || !Number.isInteger(life.activity.startedTick) || life.activity.startedTick < 0 || !Number.isInteger(life.activity.lastTick) || life.activity.lastTick < life.activity.startedTick) {
       errors.push(p + ".activity tidak valid");
     }
     if (!Number.isInteger(life.workHours) || life.workHours < 0) errors.push(p + ".workHours harus integer >= 0");
@@ -14669,7 +15993,7 @@ function checkLifeStatesV2(entries, state, errors, currentTick) {
     const p = "state.lifeStatesV2[" + i + "]";
     const check = validateLifeStateV2(entry, { currentTick, path: p });
     for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-    if (isPlainObject41(entry)) {
+    if (isPlainObject42(entry)) {
       if (typeof entry.characterId === "string" && !characterIds2.has(entry.characterId)) {
         errors.push(p + ".characterId harus merujuk karakter yang terdaftar");
       }
@@ -14691,7 +16015,7 @@ function checkLegacyInventories(entries, state, errors) {
   const fields = ["id", "characterId", "foodUnits", "waterUnits"];
   entries.forEach((entry, i) => {
     const p = "state.legacyInventories[" + i + "]";
-    if (!isPlainObject41(entry)) {
+    if (!isPlainObject42(entry)) {
       errors.push(p + " harus berupa objek");
       return;
     }
@@ -14723,7 +16047,7 @@ function checkMotivations(entries, state, errors) {
     const p = "state.motivations[" + i + "]";
     const check = validateMotivation(entry, p);
     for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-    if (isPlainObject41(entry)) {
+    if (isPlainObject42(entry)) {
       if (typeof entry.characterId === "string" && !characterIds2.has(entry.characterId)) {
         errors.push(p + ".characterId harus merujuk karakter yang terdaftar");
       }
@@ -14744,7 +16068,7 @@ function checkInternalConflicts(entries, state, errors) {
     const p = "state.internalConflicts[" + i + "]";
     const check = validateInternalConflict(entry, p);
     for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-    if (isPlainObject41(entry)) {
+    if (isPlainObject42(entry)) {
       if (typeof entry.characterId === "string" && !characterIds2.has(entry.characterId)) {
         errors.push(p + ".characterId harus merujuk karakter yang terdaftar");
       }
@@ -14773,7 +16097,7 @@ function checkPerceptionCollections(state, errors) {
         const p = "state.observations[" + i + "]";
         const check = validateObservationRecord(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           if (typeof entry.observerId === "string" && !characterIds2.has(entry.observerId)) {
             errors.push(p + ".observerId harus merujuk karakter yang terdaftar");
           }
@@ -14792,7 +16116,7 @@ function checkPerceptionCollections(state, errors) {
         const p = "state.beliefs[" + i + "]";
         const check = validateBeliefRecord(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           if (typeof entry.ownerId === "string" && !characterIds2.has(entry.ownerId)) {
             errors.push(p + ".ownerId harus merujuk karakter yang terdaftar");
           }
@@ -14811,7 +16135,7 @@ function checkPerceptionCollections(state, errors) {
         const p = "state.evidenceLinks[" + i + "]";
         const check = validateEvidenceLink(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           if (seen.has(entry.id)) errors.push(p + ".id duplikat: " + String(entry.id));
           seen.add(entry.id);
           if (!beliefById.has(entry.beliefId)) {
@@ -14833,7 +16157,7 @@ function checkPerceptionCollections(state, errors) {
         const p = "state.knowledgeFacts[" + i + "]";
         const check = validateKnowledgeFact(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           if (seen.has(entry.id)) errors.push(p + ".id duplikat: " + String(entry.id));
           seen.add(entry.id);
           const belief = beliefById.get(entry.beliefId);
@@ -14857,7 +16181,7 @@ function checkMemoryLifecycleCollections(state, errors) {
         const p = "state.memoryLifecycle[" + i + "]";
         const check = validateMemoryLifecycleMetadata(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           if (seen.has(entry.memoryId)) errors.push(p + ".memoryId duplikat: " + String(entry.memoryId));
           seen.add(entry.memoryId);
           if (state.memories !== void 0 && !memoryById.has(entry.memoryId)) {
@@ -14876,7 +16200,7 @@ function checkMemoryLifecycleCollections(state, errors) {
         const p = "state.consolidationGroups[" + i + "]";
         const check = validateConsolidationGroup(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           if (seen.has(entry.id)) errors.push(p + ".id duplikat: " + String(entry.id));
           seen.add(entry.id);
           if (Array.isArray(state.memories) && Array.isArray(entry.memberMemoryIds)) {
@@ -14904,7 +16228,7 @@ function checkCognitionCollections(state, errors, currentTick) {
         const p = "state.goals[" + i + "]";
         const check = validateGoal(goal, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(goal)) {
+        if (isPlainObject42(goal)) {
           if (typeof goal.id === "string") {
             if (goalIds.has(goal.id)) errors.push(p + ".id duplikat: " + goal.id);
             goalIds.add(goal.id);
@@ -14918,7 +16242,7 @@ function checkCognitionCollections(state, errors, currentTick) {
         }
       });
       state.goals.forEach((goal, i) => {
-        if (isPlainObject41(goal) && goal.parentGoalId !== null && goal.parentGoalId !== void 0 && !goalIds.has(goal.parentGoalId)) {
+        if (isPlainObject42(goal) && goal.parentGoalId !== null && goal.parentGoalId !== void 0 && !goalIds.has(goal.parentGoalId)) {
           errors.push("state.goals[" + i + "].parentGoalId merujuk goal yang tidak ada: " + String(goal.parentGoalId));
         }
       });
@@ -14935,7 +16259,7 @@ function checkCognitionCollections(state, errors, currentTick) {
         const p = "state.plans[" + i + "]";
         const check = validatePlan(plan, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(plan)) {
+        if (isPlainObject42(plan)) {
           if (seen.has(plan.id)) errors.push(p + ".id duplikat: " + String(plan.id));
           seen.add(plan.id);
           if (typeof plan.id === "string") planIds.add(plan.id);
@@ -14961,7 +16285,7 @@ function checkCognitionCollections(state, errors, currentTick) {
         const p = "state.planSteps[" + i + "]";
         const check = validatePlanStep(step, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(step)) {
+        if (isPlainObject42(step)) {
           if (seen.has(step.id)) errors.push(p + ".id duplikat: " + String(step.id));
           seen.add(step.id);
           const historical = typeof step.id === "string" && [...planIds].some((planId) => step.id.startsWith(planId + "#"));
@@ -14981,7 +16305,7 @@ function checkCognitionCollections(state, errors, currentTick) {
         const p = "state.decisionRecords[" + i + "]";
         const check = validateDecisionRecord(record, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(record)) {
+        if (isPlainObject42(record)) {
           if (seen.has(record.id)) errors.push(p + ".id duplikat: " + String(record.id));
           seen.add(record.id);
           if (typeof record.ownerId === "string" && !characterIds2.has(record.ownerId)) {
@@ -15002,16 +16326,16 @@ function checkSpatialCollections(state, errors) {
         const p = "state.maps[" + i + "]";
         const check = validateWorldMap(map, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(map) && typeof map.id === "string") {
+        if (isPlainObject42(map) && typeof map.id === "string") {
           if (mapById.has(map.id)) errors.push(p + ".id duplikat: " + map.id);
           mapById.set(map.id, map);
         }
       });
       state.maps.forEach((map, i) => {
-        if (!isPlainObject41(map) || !Array.isArray(map.portals)) return;
+        if (!isPlainObject42(map) || !Array.isArray(map.portals)) return;
         map.portals.forEach((portal, j) => {
           const p = "state.maps[" + i + "].portals[" + j + "]";
-          if (!isPlainObject41(portal)) return;
+          if (!isPlainObject42(portal)) return;
           const destination = mapById.get(portal.toMapId);
           if (destination && (portal.toX >= destination.width || portal.toY >= destination.height)) {
             errors.push(p + ".toX/toY di luar batas peta tujuan");
@@ -15030,7 +16354,7 @@ function checkSpatialCollections(state, errors) {
         const p = "state.occupancies[" + i + "]";
         const check = validateOccupancy(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (!isPlainObject41(entry)) return;
+        if (!isPlainObject42(entry)) return;
         const tileKey = entry.mapId + "|" + entry.x + "|" + entry.y;
         if (seenTiles.has(tileKey)) errors.push(p + " tile duplikat: " + tileKey);
         seenTiles.add(tileKey);
@@ -15070,7 +16394,7 @@ function checkSpatialCollections(state, errors) {
         const p = "state.tileReservations[" + i + "]";
         const check = validateTileReservation(reservation, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (!isPlainObject41(reservation)) return;
+        if (!isPlainObject42(reservation)) return;
         if (seen.has(reservation.id)) errors.push(p + ".id duplikat: " + String(reservation.id));
         seen.add(reservation.id);
         const map = mapById.get(reservation.mapId);
@@ -15088,7 +16412,7 @@ function checkSpatialCollections(state, errors) {
         const p = "state.movements[" + i + "]";
         const check = validateMovement(movement, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (!isPlainObject41(movement)) return;
+        if (!isPlainObject42(movement)) return;
         if (seen.has(movement.id)) errors.push(p + ".id duplikat: " + String(movement.id));
         seen.add(movement.id);
         const map = mapById.get(movement.mapId);
@@ -15098,7 +16422,7 @@ function checkSpatialCollections(state, errors) {
         }
         if (Array.isArray(movement.route)) {
           movement.route.forEach((c, j) => {
-            if (isPlainObject41(c) && !isInBounds(map, c.x, c.y)) {
+            if (isPlainObject42(c) && !isInBounds(map, c.x, c.y)) {
               errors.push(p + ".route[" + j + "] di luar batas peta");
             }
           });
@@ -15125,7 +16449,7 @@ function checkActionCollections(state, errors) {
         const p = "state.actionInstances[" + i + "]";
         const check = validateActionInstance(instance, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(instance)) {
+        if (isPlainObject42(instance)) {
           if (typeof instance.id === "string") {
             if (instanceIds.has(instance.id)) errors.push(p + ".id duplikat: " + instance.id);
             instanceIds.add(instance.id);
@@ -15146,7 +16470,7 @@ function checkActionCollections(state, errors) {
         const p = "state.actionReservations[" + i + "]";
         const check = validateActionReservation(reservation, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(reservation)) {
+        if (isPlainObject42(reservation)) {
           if (seen.has(reservation.id)) errors.push(p + ".id duplikat: " + String(reservation.id));
           seen.add(reservation.id);
           if (Array.isArray(state.actionInstances) && !instanceIds.has(reservation.actionInstanceId)) {
@@ -15169,7 +16493,7 @@ function checkSocietyCollections(state, errors) {
         const p = "state.relationships[" + i + "]";
         const check = validateRelationship(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           if (seenIds.has(entry.id)) errors.push(p + ".id duplikat: " + String(entry.id));
           seenIds.add(entry.id);
           const pair = entry.fromCharacterId + "->" + entry.toCharacterId;
@@ -15190,7 +16514,7 @@ function checkSocietyCollections(state, errors) {
         const p = "state.groups[" + i + "]";
         const check = validateGroup(group, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(group)) {
+        if (isPlainObject42(group)) {
           if (groupIds.has(group.id)) errors.push(p + ".id duplikat: " + String(group.id));
           groupIds.add(group.id);
           if (Array.isArray(group.memberIds)) {
@@ -15211,7 +16535,7 @@ function checkSocietyCollections(state, errors) {
         const p = "state.groupRoles[" + i + "]";
         const check = validateGroupRole(role, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(role)) {
+        if (isPlainObject42(role)) {
           if (seen.has(role.id)) errors.push(p + ".id duplikat: " + String(role.id));
           seen.add(role.id);
           if (Array.isArray(state.groups) && !groupIds.has(role.groupId)) {
@@ -15230,7 +16554,7 @@ function checkSocietyCollections(state, errors) {
         const p = "state.groupDecisions[" + i + "]";
         const check = validateGroupDecision(decision, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(decision)) {
+        if (isPlainObject42(decision)) {
           if (decisionIds.has(decision.id)) errors.push(p + ".id duplikat: " + String(decision.id));
           decisionIds.add(decision.id);
           if (Array.isArray(state.groups) && !groupIds.has(decision.groupId)) {
@@ -15248,7 +16572,7 @@ function checkSocietyCollections(state, errors) {
         const p = "state.groupVotes[" + i + "]";
         const check = validateGroupVote(vote, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(vote) && Array.isArray(state.groupDecisions) && !decisionIds.has(vote.decisionId)) {
+        if (isPlainObject42(vote) && Array.isArray(state.groupDecisions) && !decisionIds.has(vote.decisionId)) {
           errors.push(p + ".decisionId merujuk keputusan yang tidak ada");
         }
       });
@@ -15271,7 +16595,7 @@ function checkSocietyCollections(state, errors) {
       const p = "state." + field + "[" + i + "]";
       const check = validator(entry, p);
       for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-      if (isPlainObject41(entry)) {
+      if (isPlainObject42(entry)) {
         if (seen.has(entry.id)) errors.push(p + ".id duplikat: " + String(entry.id));
         seen.add(entry.id);
         if (Array.isArray(state.groups) && !groupIds.has(entry[groupField])) {
@@ -15291,7 +16615,7 @@ function checkEconomyCollections(state, errors) {
         const p = "state.ledgerAccounts[" + i + "]";
         const check = validateAccount(account, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(account)) {
+        if (isPlainObject42(account)) {
           if (accountIds.has(account.accountId)) errors.push(p + ".accountId duplikat: " + String(account.accountId));
           accountIds.add(account.accountId);
         }
@@ -15307,7 +16631,7 @@ function checkEconomyCollections(state, errors) {
         const p = "state.ledgerTransactions[" + i + "]";
         const check = validateLedgerTransaction(transaction, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(transaction)) {
+        if (isPlainObject42(transaction)) {
           if (seen.has(transaction.id)) errors.push(p + ".id duplikat: " + String(transaction.id));
           seen.add(transaction.id);
         }
@@ -15323,7 +16647,7 @@ function checkEconomyCollections(state, errors) {
         const p = "state.inventoryStacks[" + i + "]";
         const check = validateInventoryStack(stack, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(stack)) {
+        if (isPlainObject42(stack)) {
           if (stackIds.has(stack.inventoryId)) errors.push(p + ".inventoryId duplikat: " + String(stack.inventoryId));
           stackIds.add(stack.inventoryId);
         }
@@ -15339,7 +16663,7 @@ function checkEconomyCollections(state, errors) {
         const p = "state.inventoryReservations[" + i + "]";
         const check = validateInventoryReservation(reservation, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(reservation)) {
+        if (isPlainObject42(reservation)) {
           if (seen.has(reservation.reservationId)) errors.push(p + ".reservationId duplikat: " + String(reservation.reservationId));
           seen.add(reservation.reservationId);
           if (Array.isArray(state.inventoryStacks) && !stackIds.has(reservation.inventoryId)) {
@@ -15358,7 +16682,7 @@ function checkEconomyCollections(state, errors) {
         const p = "state.jobs[" + i + "]";
         const check = validateJob(job, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(job)) {
+        if (isPlainObject42(job)) {
           if (seen.has(job.jobId)) errors.push(p + ".jobId duplikat: " + String(job.jobId));
           seen.add(job.jobId);
           if (Array.isArray(state.ledgerAccounts) && !accountIds.has(job.employerAccountId)) {
@@ -15377,7 +16701,7 @@ function checkEconomyCollections(state, errors) {
         const p = "state.productions[" + i + "]";
         const check = validateProduction(production, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(production)) {
+        if (isPlainObject42(production)) {
           if (seen.has(production.id)) errors.push(p + ".id duplikat: " + String(production.id));
           seen.add(production.id);
         }
@@ -15393,7 +16717,7 @@ function checkEconomyCollections(state, errors) {
         const p = "state.tradeOffers[" + i + "]";
         const check = validateTradeOffer(offer, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(offer)) {
+        if (isPlainObject42(offer)) {
           if (seen.has(offer.id)) errors.push(p + ".id duplikat: " + String(offer.id));
           seen.add(offer.id);
         }
@@ -15411,7 +16735,7 @@ function checkEcologyCollections(state, errors) {
         const p = "state.weatherStates[" + i + "]";
         const check = validateWeatherState(weather, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(weather)) {
+        if (isPlainObject42(weather)) {
           if (seen.has(weather.regionId)) errors.push(p + ".regionId duplikat: " + String(weather.regionId));
           seen.add(weather.regionId);
         }
@@ -15433,7 +16757,7 @@ function checkEcologyCollections(state, errors) {
       const p = "state." + field + "[" + i + "]";
       const check = validator(entry, p);
       for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-      if (isPlainObject41(entry)) {
+      if (isPlainObject42(entry)) {
         if (seen.has(entry.id)) errors.push(p + ".id duplikat: " + String(entry.id));
         seen.add(entry.id);
       }
@@ -15453,7 +16777,7 @@ function checkPersonalities(entries, state, errors) {
     for (const e of res.errors) {
       errors.push(p + ": " + e.code + " @ " + e.path + " (" + e.expected + ")");
     }
-    if (isPlainObject41(entry)) {
+    if (isPlainObject42(entry)) {
       if (typeof entry.characterId !== "string" || !characterIds2.has(entry.characterId)) {
         errors.push(p + ".characterId harus merujuk karakter yang terdaftar");
       } else if (seen.has(entry.characterId)) {
@@ -15475,7 +16799,7 @@ function checkEmotions(entries, state, errors) {
     for (const e of res.errors) {
       errors.push(p + ": " + e.code + " @ " + e.path + " (" + e.expected + ")");
     }
-    if (isPlainObject41(entry)) {
+    if (isPlainObject42(entry)) {
       if (typeof entry.characterId !== "string" || !characterIds2.has(entry.characterId)) {
         errors.push(p + ".characterId harus merujuk karakter yang terdaftar");
       } else if (seen.has(entry.characterId)) {
@@ -15499,7 +16823,7 @@ function checkMemories(entries, state, errors, clock, currentTick) {
     for (const e of res.errors) {
       errors.push(p + ": " + e.code + " @ " + e.path + " (" + e.expected + ")");
     }
-    if (!isPlainObject41(entry)) return;
+    if (!isPlainObject42(entry)) return;
     if (typeof entry.id === "string" && entry.id.trim().length > 0) {
       if (seenIds.has(entry.id)) errors.push(p + ".id duplikat: " + entry.id);
       else seenIds.add(entry.id);
@@ -15523,7 +16847,7 @@ function checkMemories(entries, state, errors, clock, currentTick) {
     if (entry.eventId !== void 0 && (typeof entry.eventId !== "string" || !eventIds.has(entry.eventId))) {
       errors.push(p + ".eventId harus merujuk event yang tercatat di eventLog");
     }
-    if (isPlainObject41(entry.timestamp) && Number.isInteger(entry.timestamp.tick) && entry.timestamp.tick >= 0) {
+    if (isPlainObject42(entry.timestamp) && Number.isInteger(entry.timestamp.tick) && entry.timestamp.tick >= 0) {
       if (clock && !clock.isValidTime(entry.timestamp)) {
         errors.push(p + ".timestamp tidak valid menurut kalender ruleset");
       } else if (currentTick !== null && entry.timestamp.tick > currentTick) {
@@ -15546,7 +16870,7 @@ function checkWorkingMemories(entries, state, errors, currentTick) {
     for (const e of res.errors) {
       errors.push(p + ": " + e.code + " @ " + e.path + " (" + e.expected + ")");
     }
-    if (!isPlainObject41(entry)) return;
+    if (!isPlainObject42(entry)) return;
     if (typeof entry.ownerId !== "string" || !characterIds2.has(entry.ownerId)) {
       errors.push(p + ".ownerId harus merujuk karakter yang terdaftar");
     } else if (seenOwners.has(entry.ownerId)) {
@@ -15584,7 +16908,7 @@ function checkMemoryEventLinks(state, errors) {
   const storedById = /* @__PURE__ */ new Map();
   const indexByEventId = /* @__PURE__ */ new Map();
   eventLog.forEach((entry, i) => {
-    if (!isPlainObject41(entry) || typeof entry.id !== "string" || entry.id.trim().length === 0) return;
+    if (!isPlainObject42(entry) || typeof entry.id !== "string" || entry.id.trim().length === 0) return;
     if (!indexByEventId.has(entry.id)) indexByEventId.set(entry.id, i);
     if (entry.type === "MEMORY_STORED" && !storedById.has(entry.id)) {
       storedById.set(entry.id, { event: entry, index: i });
@@ -15594,7 +16918,7 @@ function checkMemoryEventLinks(state, errors) {
   const recordIds = /* @__PURE__ */ new Set();
   records.forEach((entry, i) => {
     const p = "state.memories[" + i + "]";
-    if (!isPlainObject41(entry) || typeof entry.id !== "string" || entry.id.trim().length === 0) return;
+    if (!isPlainObject42(entry) || typeof entry.id !== "string" || entry.id.trim().length === 0) return;
     recordIds.add(entry.id);
     const derivedEventId = entry.id.startsWith("mem_") ? entry.id.slice(4) : "";
     if (derivedEventId.length === 0) {
@@ -15644,7 +16968,7 @@ function checkB11Collections(state, errors) {
       const p = "state." + field + "[" + i + "]";
       const check = validator(entry, p);
       for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-      if (isPlainObject41(entry)) {
+      if (isPlainObject42(entry)) {
         const id = idOf(entry);
         if (id !== null && id !== void 0) {
           if (seen.has(id)) errors.push(p + " duplikat: " + String(id));
@@ -15668,7 +16992,7 @@ function checkB11Collections(state, errors) {
         const p = "state.conflictCases[" + i + "]";
         const check = validateConflictCase(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           if (conflictById.has(entry.id)) errors.push(p + ".id duplikat: " + String(entry.id));
           conflictById.set(entry.id, entry);
           if (Array.isArray(entry.participantIds)) {
@@ -15695,7 +17019,7 @@ function checkB11Collections(state, errors) {
         const p = "state.conflictParticipants[" + i + "]";
         const check = validateConflictParticipant(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           const key = entry.conflictId + "|" + entry.entityId;
           if (seen.has(key)) errors.push(p + " duplikat (conflictId, entityId): " + key);
           seen.add(key);
@@ -15710,7 +17034,7 @@ function checkB11Collections(state, errors) {
   }
   if (Array.isArray(state.crimeRecords)) {
     state.crimeRecords.forEach((entry, i) => {
-      if (isPlainObject41(entry) && !characterIds2.has(entry.actorId)) {
+      if (isPlainObject42(entry) && !characterIds2.has(entry.actorId)) {
         errors.push("state.crimeRecords[" + i + "].actorId tidak terdaftar sebagai karakter: " + String(entry.actorId));
       }
     });
@@ -15724,7 +17048,7 @@ function checkB11Collections(state, errors) {
         const p = "state.questDefinitions[" + i + "]";
         const check = validateQuestDefinition(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           const key = entry.questId + "@" + entry.version;
           if (definitionByKey.has(key)) errors.push(p + " duplikat (questId, version): " + key);
           definitionByKey.set(key, entry);
@@ -15741,7 +17065,7 @@ function checkB11Collections(state, errors) {
         const p = "state.questInstances[" + i + "]";
         const check = validateQuestInstance(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           if (seen.has(entry.id)) errors.push(p + ".id duplikat: " + String(entry.id));
           seen.add(entry.id);
           if (!characterIds2.has(entry.ownerRef) && !groupIds.has(entry.ownerRef)) {
@@ -15761,7 +17085,7 @@ function checkB11Collections(state, errors) {
   }
   if (Array.isArray(state.narrativeTexts)) {
     state.narrativeTexts.forEach((entry, i) => {
-      if (isPlainObject41(entry) && !eventIds.has(entry.sourceEventId)) {
+      if (isPlainObject42(entry) && !eventIds.has(entry.sourceEventId)) {
         errors.push("state.narrativeTexts[" + i + "].sourceEventId tidak ada di eventLog: " + String(entry.sourceEventId));
       }
     });
@@ -15776,7 +17100,7 @@ function checkB11Collections(state, errors) {
         const p = "state.playerIntentRecords[" + i + "]";
         const check = validatePlayerIntentRecord(entry, p);
         for (const e of check.errors) errors.push(e.path + " (" + e.expected + ")");
-        if (isPlainObject41(entry)) {
+        if (isPlainObject42(entry)) {
           if (seen.has(entry.intentId)) errors.push(p + ".intentId duplikat: " + String(entry.intentId));
           seen.add(entry.intentId);
           if (entry.status === "accepted") {
@@ -15793,7 +17117,7 @@ function checkB11Collections(state, errors) {
 }
 function validateWorldState(state, clock = null, options2 = {}) {
   const errors = [];
-  if (!isPlainObject41(state)) return ["state harus berupa objek"];
+  if (!isPlainObject42(state)) return ["state harus berupa objek"];
   const required = ["worldId", "rulesetVersion", "currentTime", "calendar", "locations", "characters", "resources", "factions", "activeEvents", "eventLog", "revision", "nextEventSeq", "seed"];
   for (const field of required) {
     if (state[field] === void 0) errors.push("state." + field + " wajib tersedia");
@@ -15815,7 +17139,7 @@ function validateWorldState(state, clock = null, options2 = {}) {
   }
   const effectiveClock = clock || (state.calendar !== void 0 ? clockFromCalendar(state.calendar, errors) : null);
   if (state.currentTime !== void 0) {
-    if (!isPlainObject41(state.currentTime)) {
+    if (!isPlainObject42(state.currentTime)) {
       errors.push("state.currentTime harus berupa objek WorldTime");
     } else if (effectiveClock) {
       if (!effectiveClock.isValidTime(state.currentTime)) {
@@ -15840,13 +17164,13 @@ function validateWorldState(state, clock = null, options2 = {}) {
   if (state.personalities !== void 0) checkPersonalities(state.personalities, state, errors);
   if (state.emotions !== void 0) checkEmotions(state.emotions, state, errors);
   let memoryCurrentTick = null;
-  if (effectiveClock && isPlainObject41(state.currentTime) && effectiveClock.isValidTime(state.currentTime)) {
+  if (effectiveClock && isPlainObject42(state.currentTime) && effectiveClock.isValidTime(state.currentTime)) {
     try {
       memoryCurrentTick = effectiveClock.tickOf(state.currentTime);
     } catch {
       memoryCurrentTick = null;
     }
-  } else if (isPlainObject41(state.currentTime) && Number.isInteger(state.currentTime.tick) && state.currentTime.tick >= 0) {
+  } else if (isPlainObject42(state.currentTime) && Number.isInteger(state.currentTime.tick) && state.currentTime.tick >= 0) {
     memoryCurrentTick = state.currentTime.tick;
   }
   if (state.memories !== void 0) checkMemories(state.memories, state, errors, effectiveClock, memoryCurrentTick);
@@ -15868,14 +17192,14 @@ function validateWorldState(state, clock = null, options2 = {}) {
   for (const field of ["resources", "factions", "activeEvents"]) {
     if (Array.isArray(state[field])) {
       state[field].forEach((entry, i) => {
-        if (!isPlainObject41(entry)) errors.push("state." + field + "[" + i + "] harus berupa objek");
+        if (!isPlainObject42(entry)) errors.push("state." + field + "[" + i + "] harus berupa objek");
       });
     }
   }
   if (Array.isArray(state.eventLog)) {
     checkIdList(state.eventLog, "eventLog", errors);
     state.eventLog.forEach((entry, i) => {
-      if (!isPlainObject41(entry)) return;
+      if (!isPlainObject42(entry)) return;
       if (typeof entry.type !== "string" || entry.type.length === 0) {
         errors.push("state.eventLog[" + i + "].type wajib berupa string tidak kosong");
       }
@@ -15891,7 +17215,7 @@ function validateWorldState(state, clock = null, options2 = {}) {
   return errors;
 }
 function validateRngState(rngState, errors) {
-  if (!isPlainObject41(rngState)) {
+  if (!isPlainObject42(rngState)) {
     errors.push("snapshot.rngState harus berupa objek");
     return;
   }
@@ -15906,7 +17230,7 @@ function validateRngState(rngState, errors) {
 }
 function validateSnapshot(snapshot, options2 = {}) {
   const errors = [];
-  if (!isPlainObject41(snapshot)) return ["snapshot harus berupa objek"];
+  if (!isPlainObject42(snapshot)) return ["snapshot harus berupa objek"];
   if (snapshot.kind !== SNAPSHOT_KIND) {
     errors.push("snapshot.kind tidak dikenal: " + String(snapshot.kind));
   }
@@ -15932,7 +17256,7 @@ function validateSnapshot(snapshot, options2 = {}) {
   if (snapshot.savedAtTick !== void 0 && (!Number.isInteger(snapshot.savedAtTick) || snapshot.savedAtTick < 0)) {
     errors.push("snapshot.savedAtTick harus integer >= 0");
   }
-  if (!isPlainObject41(snapshot.state)) {
+  if (!isPlainObject42(snapshot.state)) {
     errors.push("snapshot.state harus berupa objek WorldState");
     return errors;
   }
@@ -15963,20 +17287,20 @@ function validateSnapshot(snapshot, options2 = {}) {
 }
 
 // living-world/core/transaction-manager.js
-function isPlainObject42(v) {
+function isPlainObject43(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isPlainJsonObject(v) {
-  if (!isPlainObject42(v)) return false;
+  if (!isPlainObject43(v)) return false;
   const proto = Object.getPrototypeOf(v);
   return proto === Object.prototype || proto === null;
 }
 function failure(code, messages, event, state) {
-  const list = Array.isArray(messages) ? messages : [messages];
+  const list2 = Array.isArray(messages) ? messages : [messages];
   return {
     ok: false,
-    errors: list,
-    errorDetails: list.map((message) => ({ code, component: "transaction-manager", operation: "execute", message })),
+    errors: list2,
+    errorDetails: list2.map((message) => ({ code, component: "transaction-manager", operation: "execute", message })),
     event,
     state
   };
@@ -16000,15 +17324,15 @@ var TransactionManager = class {
    */
   normalize(event) {
     const draft = canonicalClone(event);
-    if (!isPlainObject42(draft)) return draft;
+    if (!isPlainObject43(draft)) return draft;
     if (draft.effects === void 0) draft.effects = [];
-    if (isPlainObject42(draft.cause) && draft.cause.eventIds === void 0) draft.cause.eventIds = [];
+    if (isPlainObject43(draft.cause) && draft.cause.eventIds === void 0) draft.cause.eventIds = [];
     return draft;
   }
   /** @returns {string[]} daftar pelanggaran kontrak event (kosong = valid) */
   validate(event, state) {
     const errors = [];
-    if (!isPlainObject42(event)) return ["event harus berupa objek"];
+    if (!isPlainObject43(event)) return ["event harus berupa objek"];
     if (!state || typeof state !== "object") return ["state tidak valid"];
     if (typeof event.id !== "string" || event.id.length === 0) {
       errors.push("event.id wajib berupa string tidak kosong");
@@ -16023,13 +17347,13 @@ var TransactionManager = class {
     }
     if (this.clock) {
       if (!this.clock.isValidTime(event.timestamp)) errors.push("event.timestamp tidak valid menurut kalender ruleset");
-    } else if (!isPlainObject42(event.timestamp)) {
+    } else if (!isPlainObject43(event.timestamp)) {
       errors.push("event.timestamp wajib berupa objek WorldTime");
     }
-    if (!isPlainObject42(event.cause) || typeof event.cause.type !== "string" || event.cause.type.length === 0) {
+    if (!isPlainObject43(event.cause) || typeof event.cause.type !== "string" || event.cause.type.length === 0) {
       errors.push("event.cause.type wajib berupa string tidak kosong");
     }
-    if (isPlainObject42(event.cause)) {
+    if (isPlainObject43(event.cause)) {
       const refs = event.cause.eventIds;
       if (!Array.isArray(refs) || !refs.every((x) => typeof x === "string")) {
         errors.push("event.cause.eventIds harus array berisi string");
@@ -16087,7 +17411,7 @@ var TransactionManager = class {
       return failure(
         "NESTED_TRANSACTION",
         "Transaksi bersarang (nested transaction) ditolak: execute() dipanggil dari dalam mutator transaksi lain",
-        isPlainObject42(event) ? event : null,
+        isPlainObject43(event) ? event : null,
         state
       );
     }
@@ -16099,7 +17423,7 @@ var TransactionManager = class {
       } catch (err32) {
         return failure("EVENT_INVALID", "event tidak dapat diserialisasi kanonik: " + String((err32 && err32.message) ?? err32), null, state);
       }
-      if (!isPlainObject42(normalized)) {
+      if (!isPlainObject43(normalized)) {
         return failure("EVENT_INVALID", "event harus berupa objek", null, state);
       }
       const eventErrors = this.validate(normalized, state);
@@ -16148,7 +17472,7 @@ var TransactionManager = class {
    * patch.apply(draft, eventClone) dijalankan berurutan; domain patch
    * tanpa eventId menerima event pertama plan.
    */
-  executePlan(state, plan, registry2 = null) {
+  executePlan(state, plan, registry3 = null) {
     if (this._inTransaction) {
       return failure(
         "NESTED_TRANSACTION",
@@ -16158,24 +17482,52 @@ var TransactionManager = class {
       );
     }
     const planFail = (code, message) => failure(code, message, null, state);
-    if (!isPlainObject42(plan) || !isPlainObject42(plan.context) || !Array.isArray(plan.eventDrafts) || !Array.isArray(plan.patches)) {
+    if (!isPlainObject43(plan) || !isPlainObject43(plan.context) || !Array.isArray(plan.eventDrafts) || !Array.isArray(plan.patches)) {
       return planFail("PLAN_INVALID", "plan wajib {context, eventDrafts[], patches[]}");
     }
-    const ctx = plan.context;
-    if (registry2) {
-      const manifest4 = registry2.getManifest(ctx.actorSystemId);
-      if (!manifest4) return planFail("SYSTEM_UNKNOWN", "actor tidak terdaftar: " + ctx.actorSystemId);
-      const declared = Array.isArray(ctx.declaredWriteSet) ? ctx.declaredWriteSet : [];
-      for (const domainId of declared) {
-        if (!manifest4.owns.includes(domainId)) {
+    const ctx2 = plan.context;
+    if (registry3) {
+      const actorManifest = registry3.getManifest(ctx2.actorSystemId);
+      if (!actorManifest) return planFail("SYSTEM_UNKNOWN", "actor tidak terdaftar: " + ctx2.actorSystemId);
+      const declared = Array.isArray(ctx2.declaredWriteSet) ? ctx2.declaredWriteSet : [];
+      if (declared.some((d) => typeof d !== "string" || d.length === 0)) {
+        return planFail("PLAN_INVALID", "declaredWriteSet hanya boleh berisi string tidak kosong");
+      }
+      if (new Set(declared).size !== declared.length) {
+        return planFail("WRITE_SET_MISMATCH", "declaredWriteSet mengandung domain duplikat");
+      }
+      const authorities = isPlainObject43(ctx2.writeAuthorities) ? ctx2.writeAuthorities : {};
+      const hasAuthorities = Object.keys(authorities).length > 0;
+      const emptyAllowed = new Set(Array.isArray(ctx2.emptyWriteDomains) ? ctx2.emptyWriteDomains : []);
+      for (const domainId of Object.keys(authorities)) {
+        if (!declared.includes(domainId)) {
           return planFail(
-            "SYSTEM_WRITE_NOT_OWNED",
-            ctx.actorSystemId + " mendeklarasikan write domain yang bukan miliknya: " + domainId
+            "WRITE_AUTHORITY_MISMATCH",
+            "writeAuthorities memuat domain di luar declaredWriteSet: " + domainId
           );
         }
       }
+      const writerFor = (domainId) => hasAuthorities ? authorities[domainId] : ctx2.actorSystemId;
+      for (const domainId of declared) {
+        const writerSystemId = writerFor(domainId);
+        if (!writerSystemId) {
+          return planFail(
+            "WRITE_AUTHORITY_MISSING",
+            "domain " + domainId + " tidak mempunyai writer pada writeAuthorities"
+          );
+        }
+        if (!registry3.getManifest(writerSystemId)) {
+          return planFail("SYSTEM_UNKNOWN", "writer tidak terdaftar: " + writerSystemId);
+        }
+        try {
+          registry3.assertCanWrite(writerSystemId, domainId, { declaredWriteSet: declared, transactionId: ctx2.transactionId });
+        } catch (err32) {
+          return planFail(err32.code || "SYSTEM_WRITE_NOT_OWNED", String(err32.message ?? err32));
+        }
+      }
+      const patchedDomains = /* @__PURE__ */ new Set();
       for (const patch of plan.patches) {
-        if (!isPlainObject42(patch) || typeof patch.domainId !== "string" || typeof patch.apply !== "function") {
+        if (!isPlainObject43(patch) || typeof patch.domainId !== "string" || typeof patch.apply !== "function") {
           return planFail("PLAN_INVALID", "patch wajib {domainId string, apply fungsi}");
         }
         if (!declared.includes(patch.domainId)) {
@@ -16184,26 +17536,41 @@ var TransactionManager = class {
             "patch domain " + patch.domainId + " tidak tercantum pada declaredWriteSet"
           );
         }
-        if (!manifest4.owns.includes(patch.domainId)) {
+        const expectedWriter = writerFor(patch.domainId);
+        if (patch.writerSystemId !== void 0 && patch.writerSystemId !== expectedWriter) {
           return planFail(
-            "SYSTEM_WRITE_NOT_OWNED",
-            ctx.actorSystemId + " bukan pemilik domain patch " + patch.domainId
+            "WRITE_AUTHORITY_MISMATCH",
+            "patch.writerSystemId " + String(patch.writerSystemId) + " != writer pemilik domain " + patch.domainId + " (" + expectedWriter + ")"
+          );
+        }
+        patchedDomains.add(patch.domainId);
+      }
+      for (const domainId of declared) {
+        if (!patchedDomains.has(domainId) && !emptyAllowed.has(domainId)) {
+          return planFail(
+            "WRITE_SET_MISMATCH",
+            "domain " + domainId + " dideklarasikan pada declaredWriteSet tetapi tidak mempunyai patch"
           );
         }
       }
+      const eventWriters = isPlainObject43(plan.eventWriters) ? plan.eventWriters : {};
       for (const event of plan.eventDrafts) {
-        if (isPlainObject42(event) && typeof event.type === "string" && !manifest4.publishes.includes(event.type)) {
+        if (!isPlainObject43(event) || typeof event.type !== "string") continue;
+        const writerId = eventWriters[event.id] || ctx2.actorSystemId;
+        const writerManifest = registry3.getManifest(writerId);
+        if (!writerManifest) return planFail("SYSTEM_UNKNOWN", "writer event tidak terdaftar: " + writerId);
+        if (writerManifest.publishes.length > 0 && !writerManifest.publishes.includes(event.type)) {
           return planFail(
             "EVENT_PUBLISH_NOT_DECLARED",
-            ctx.actorSystemId + " tidak mendeklarasikan publish event " + event.type
+            writerId + " tidak mendeklarasikan publish event " + event.type
           );
         }
       }
     }
-    if (ctx.expectedRevision !== void 0 && ctx.expectedRevision !== state.revision) {
+    if (ctx2.expectedRevision !== void 0 && ctx2.expectedRevision !== state.revision) {
       return planFail(
         "EXPECTED_REVISION_MISMATCH",
-        "expectedRevision " + ctx.expectedRevision + " != revision state " + state.revision
+        "expectedRevision " + ctx2.expectedRevision + " != revision state " + state.revision
       );
     }
     this._inTransaction = true;
@@ -16217,7 +17584,7 @@ var TransactionManager = class {
         } catch (err32) {
           return planFail("EVENT_INVALID", "event tidak dapat diserialisasi kanonik: " + String((err32 && err32.message) ?? err32));
         }
-        if (!isPlainObject42(normalized)) return planFail("EVENT_INVALID", "event harus berupa objek");
+        if (!isPlainObject43(normalized)) return planFail("EVENT_INVALID", "event harus berupa objek");
         if (seenIds.has(normalized.id)) {
           return planFail("EVENT_INVALID", "event.id duplikat dalam satu plan: " + normalized.id);
         }
@@ -16280,7 +17647,7 @@ var WorldManager = class _WorldManager {
    *   secara kanonik dengan ruleset transactionManager bila keduanya diberikan
    *   (M1.0.2 §1 — lihat badan constructor).
    */
-  constructor({ worldId = "living-village-01", seed = 12345, rulesetVersion = 1, calendar, startTime, clock, bus, transactionManager, characterRules } = {}) {
+  constructor({ worldId = "living-village-01", seed = 12345, rulesetVersion = 1, calendar, startTime, clock, bus, transactionManager, characterRules, registry: registry3, allowNoRegistryFixture = false } = {}) {
     if (typeof worldId !== "string" || worldId.trim().length === 0) throw new TypeError("WorldManager: worldId harus string tidak kosong");
     assertPositiveInt(rulesetVersion, "rulesetVersion");
     this.clock = clock || new WorldClock(calendar);
@@ -16307,6 +17674,21 @@ var WorldManager = class _WorldManager {
     this.characterRules = this.transactions.characterRules ?? null;
     this.rng = new SeededRNG(seed);
     this._commandResults = /* @__PURE__ */ new Map();
+    if (registry3 === void 0 && allowNoRegistryFixture) {
+      this.registry = null;
+    } else if (registry3 === void 0) {
+      this.registry = createSystemRegistry();
+    } else if (registry3 === null) {
+      if (!allowNoRegistryFixture) {
+        throw new TypeError("WorldManager: registry null hanya diizinkan untuk fixture terisolasi dengan allowNoRegistryFixture: true");
+      }
+      this.registry = null;
+    } else {
+      if (!registry3 || typeof registry3.getManifest !== "function" || typeof registry3.assertCanWrite !== "function" || typeof registry3.assertCanRead !== "function") {
+        throw new TypeError("WorldManager: registry wajib SystemRegistry (getManifest/assertCanWrite/assertCanRead)");
+      }
+      this.registry = registry3;
+    }
     this._state = {
       worldId,
       rulesetVersion,
@@ -16465,11 +17847,103 @@ var WorldManager = class _WorldManager {
     return event;
   }
   /**
+   * Koreksi audit Pegi Tahap A §3.2D: validasi otoritas tulis jalur tunggal
+   * SEBELUM mutator mana pun berjalan. Writer ditentukan runtime:
+   * meta eksplisit pemanggil adalah KONFIRMASI yang harus sama dengan peta
+   * EVENT_WRITE_AUTHORITY untuk eventType tsb (bila terdaftar); domains
+   * dari meta atau peta. Tanpa keduanya → WRITE_AUTHORITY_MISSING.
+   * @returns {null|Object} null bila lolos / mode fixture; objek kegagalan bila ditolak.
+   */
+  _validateWriteAuthority(event, meta) {
+    if (!this.registry) return null;
+    const fail3 = (code, message) => ({
+      ok: false,
+      errors: [code + ": " + message],
+      errorDetails: [{ code, component: "world-manager", operation: "dispatch", message }],
+      event: event ? canonicalClone(event) : null,
+      state: this.getState()
+    });
+    const type = event && event.type;
+    const authority2 = resolveEventWriteAuthority(type);
+    const writerFromEffects = Array.isArray(event?.effects) && event.effects.length > 0 ? event.effects[0].system : null;
+    const writerSystemId = meta && meta.writerSystemId || authority2 && authority2.writerSystemId || writerFromEffects;
+    const writeDomains = meta && meta.writeDomains || authority2 && authority2.domains || null;
+    if (meta && meta.writerSystemId && authority2 && meta.writerSystemId !== authority2.writerSystemId) {
+      return fail3(
+        "WRITE_AUTHORITY_MISMATCH",
+        "writerSystemId " + meta.writerSystemId + " != otoritas terdaftar event " + type + " (" + authority2.writerSystemId + ")"
+      );
+    }
+    if (meta && meta.writeDomains && authority2) {
+      const a = [...authority2.domains].sort().join("|");
+      const b = [...meta.writeDomains].sort().join("|");
+      if (a !== b) {
+        return fail3(
+          "WRITE_AUTHORITY_MISMATCH",
+          "writeDomains untuk event " + type + " harus sama dengan otoritas terdaftar [" + authority2.domains.join(", ") + "]"
+        );
+      }
+    }
+    if (meta && meta.writeAuthorities && typeof meta.writeAuthorities === "object") {
+      const domains = meta.writeDomains;
+      if (!Array.isArray(domains) || domains.length === 0) {
+        return fail3("WRITE_AUTHORITY_MISSING", "meta.writeAuthorities wajib disertai writeDomains tidak kosong");
+      }
+      if (new Set(domains).size !== domains.length) {
+        return fail3("WRITE_AUTHORITY_MISMATCH", "writeDomains mengandung domain duplikat");
+      }
+      for (const domainId of domains) {
+        const writer = meta.writeAuthorities[domainId];
+        if (!writer) {
+          return fail3("WRITE_AUTHORITY_MISSING", "domain " + domainId + " tidak mempunyai writer pada meta.writeAuthorities");
+        }
+        try {
+          this.registry.assertCanWrite(writer, domainId);
+        } catch (err32) {
+          return fail3(err32.code || "WRITE_AUTHORITY_MISMATCH", String(err32.message ?? err32));
+        }
+      }
+      return null;
+    }
+    if (!writerSystemId || !writeDomains || Array.isArray(writeDomains) && writeDomains.length === 0) {
+      return fail3(
+        "WRITE_AUTHORITY_MISSING",
+        "dispatch event " + String(type) + " wajib writerSystemId + writeDomains eksplisit (meta pemanggil atau EVENT_WRITE_AUTHORITY)"
+      );
+    }
+    if (!Array.isArray(writeDomains) || writeDomains.some((d) => typeof d !== "string" || d.length === 0)) {
+      return fail3("WRITE_AUTHORITY_MISSING", "writeDomains wajib array string tidak kosong");
+    }
+    if (new Set(writeDomains).size !== writeDomains.length) {
+      return fail3("WRITE_AUTHORITY_MISMATCH", "writeDomains mengandung domain duplikat");
+    }
+    for (const domainId of writeDomains) {
+      try {
+        this.registry.assertCanWrite(writerSystemId, domainId);
+      } catch (err32) {
+        return fail3(err32.code || "WRITE_AUTHORITY_MISMATCH", String(err32.message ?? err32));
+      }
+    }
+    return null;
+  }
+  /**
    * Commit satu event lewat TransactionManager; bila sukses, terbitkan ke EventBus.
    * @param {Object} event event lengkap (atau hasil createEvent)
    * @param {(draft: Object, event: Object) => void} [mutator]
+   * @param {Object} [meta] konfirmasi otoritas {writerSystemId, writeDomains} (Tahap A)
    */
-  dispatch(event, mutator) {
+  dispatch(event, mutator, meta = null) {
+    if (this._proposalPhase && !this._runtimeCommit) {
+      return {
+        ok: false,
+        errors: ["RUNTIME_PROPOSAL_PHASE: mutasi dilarang selama handler menyusun proposal"],
+        errorDetails: [{ code: "RUNTIME_PROPOSAL_PHASE", component: "world-manager", operation: "dispatch", message: "mutasi dilarang selama fase proposal" }],
+        event: event ? canonicalClone(event) : null,
+        state: this.getState()
+      };
+    }
+    const authorityFailure = this._validateWriteAuthority(event, meta);
+    if (authorityFailure) return authorityFailure;
     const usesGeneratedId = !!(event && event.id === this._nextEventId());
     const wrappedMutator = usesGeneratedId ? (draft, ev2) => {
       draft.nextEventSeq += 1;
@@ -16487,16 +17961,27 @@ var WorldManager = class _WorldManager {
   }
   /** Seperti dispatch, tapi event+id dibuatkan otomatis. @returns hasil dispatch */
   dispatchNew(input2, mutator) {
-    return this.dispatch(this.createEvent(input2), mutator);
+    const meta = input2 && (input2.writerSystemId !== void 0 || input2.writeDomains !== void 0 || input2.writeAuthorities !== void 0) ? { writerSystemId: input2.writerSystemId, writeDomains: input2.writeDomains, writeAuthorities: input2.writeAuthorities } : null;
+    return this.dispatch(this.createEvent(input2), mutator, meta);
   }
   /**
    * B1 (§74.3): commit satu TransactionPlan multi-event via executePlan.
    * RNG disimpan & dipulihkan bila gagal (pola dispatch). Event sukses
    * diterbitkan ke EventBus berurutan SETELAH commit atomik.
    */
-  dispatchPlan(plan, registry2 = null) {
+  dispatchPlan(plan, registry3 = null) {
+    if (this._proposalPhase && !this._runtimeCommit) {
+      return {
+        ok: false,
+        errors: ["RUNTIME_PROPOSAL_PHASE: commit dilarang selama handler menyusun proposal"],
+        errorDetails: [{ code: "RUNTIME_PROPOSAL_PHASE", component: "world-manager", operation: "dispatchPlan", message: "commit dilarang selama fase proposal" }],
+        events: [],
+        event: null,
+        state: this.getState()
+      };
+    }
     const rngBefore = this.rng.getState();
-    const result = this.transactions.executePlan(this._state, plan, registry2);
+    const result = this.transactions.executePlan(this._state, plan, registry3);
     if (!result.ok) {
       this.rng.setState(rngBefore);
       return {
@@ -16524,8 +18009,8 @@ var WorldManager = class _WorldManager {
    * handler dijalankan; idempotencyKey mencegah eksekusi ganda.
    * @see executeCommand di transaction-context.js
    */
-  dispatchCommand(command, context, handler, registry2) {
-    return executeCommand(this, registry2, command, context, handler);
+  dispatchCommand(command, context, handler, registry3) {
+    return executeCommand(this, registry3, command, context, handler);
   }
   _findCommandResult(idempotencyKey) {
     return this._commandResults.get(idempotencyKey) || null;
@@ -16549,6 +18034,8 @@ var WorldManager = class _WorldManager {
     return this.dispatchNew(
       {
         type: "TIME_ADVANCED",
+        writerSystemId: "world-core",
+        writeDomains: ["world.time"],
         timestamp: to,
         causeType,
         causeEventIds,
@@ -16631,7 +18118,7 @@ var WorldManager = class _WorldManager {
       state = applyEmotionMigration(state);
     }
     const clock = new WorldClock(state.calendar);
-    const manager14 = new _WorldManager({
+    const manager15 = new _WorldManager({
       worldId: state.worldId,
       seed: state.seed ?? 1,
       rulesetVersion: state.rulesetVersion ?? 1,
@@ -16640,9 +18127,9 @@ var WorldManager = class _WorldManager {
       transactionManager,
       characterRules: effectiveRules
     });
-    manager14._state = canonicalClone(state);
-    if (snapshot.rngState) manager14.rng = SeededRNG.fromState(snapshot.rngState);
-    return manager14;
+    manager15._state = canonicalClone(state);
+    if (snapshot.rngState) manager15.rng = SeededRNG.fromState(snapshot.rngState);
+    return manager15;
   }
   /**
    * Restore-and-continue (M0.1.2): nama eksplisit untuk restore(snapshot) —
@@ -16704,14 +18191,14 @@ var EMOTION_STIMULUS_PAYLOAD_FIELDS = Object.freeze([
   "arousalDelta",
   "sourceCharacterId"
 ]);
-function isPlainObject43(v) {
+function isPlainObject44(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function clampEmotionValue(value) {
   return Math.max(0, Math.min(100, value));
 }
-function assertManager26(manager14, fnName) {
-  if (!manager14 || typeof manager14.dispatchNew !== "function" || typeof manager14.getState !== "function" || !manager14.clock || !manager14.clock.calendar || !Number.isInteger(manager14.clock.calendar.minutesPerHour)) {
+function assertManager26(manager15, fnName) {
+  if (!manager15 || typeof manager15.dispatchNew !== "function" || typeof manager15.getState !== "function" || !manager15.clock || !manager15.clock.calendar || !Number.isInteger(manager15.clock.calendar.minutesPerHour)) {
     throw new TypeError(fnName + ": manager wajib WorldManager (dengan dispatchNew/getState/clock)");
   }
 }
@@ -16727,7 +18214,7 @@ function assertTargetTick(targetTick, fnName) {
 }
 function computeDecayedEmotion(entry, targetTick, minutesPerHour) {
   const fn = "computeDecayedEmotion";
-  if (!isPlainObject43(entry)) throw new TypeError(fn + ": entry wajib objek emosi");
+  if (!isPlainObject44(entry)) throw new TypeError(fn + ": entry wajib objek emosi");
   assertTargetTick(targetTick, fn);
   assertMinutesPerHour(minutesPerHour, fn);
   const out = canonicalClone(entry);
@@ -16756,7 +18243,7 @@ function computeStimulusEmotion(existingEntry, stimulus, targetTick, minutesPerH
   };
 }
 function validateStimulusFields(stimulus, fnName) {
-  if (!isPlainObject43(stimulus)) throw new TypeError(fnName + ": stimulus wajib objek {characterId, stimulusType, valenceDelta, arousalDelta, sourceEventId?, sourceCharacterId?}");
+  if (!isPlainObject44(stimulus)) throw new TypeError(fnName + ": stimulus wajib objek {characterId, stimulusType, valenceDelta, arousalDelta, sourceEventId?, sourceCharacterId?}");
   for (const key of Object.keys(stimulus)) {
     if (!EMOTION_STIMULUS_FIELDS.includes(key)) {
       throw new TypeError(fnName + ": field stimulus tidak dikenal: " + key + " (field diizinkan: " + EMOTION_STIMULUS_FIELDS.join(", ") + ")");
@@ -16816,11 +18303,11 @@ function applyEmotionDecayToDraft(draft, targetTick, minutesPerHour) {
   });
   return changed;
 }
-function applyEmotionStimulus(manager14, stimulus) {
+function applyEmotionStimulus(manager15, stimulus) {
   const fn = "applyEmotionStimulus";
-  assertManager26(manager14, fn);
+  assertManager26(manager15, fn);
   validateStimulusFields(stimulus, fn);
-  const state = manager14.getState();
+  const state = manager15.getState();
   const knownIds = new Set(state.characters.map((c) => c && c.identity && c.identity.id).filter((x) => typeof x === "string"));
   if (!knownIds.has(stimulus.characterId)) {
     throw new Error("EMOTION_CHARACTER_NOT_FOUND: karakter tidak terdaftar: " + stimulus.characterId);
@@ -16829,7 +18316,7 @@ function applyEmotionStimulus(manager14, stimulus) {
     throw new Error("EMOTION_SOURCE_CHARACTER_NOT_FOUND: sourceCharacterId tidak merujuk karakter terdaftar: " + stimulus.sourceCharacterId);
   }
   const targetTick = state.currentTime.tick;
-  const minutesPerHour = manager14.clock.calendar.minutesPerHour;
+  const minutesPerHour = manager15.clock.calendar.minutesPerHour;
   const payload = {
     characterId: stimulus.characterId,
     stimulusType: stimulus.stimulusType,
@@ -16837,7 +18324,7 @@ function applyEmotionStimulus(manager14, stimulus) {
     arousalDelta: stimulus.arousalDelta,
     ...stimulus.sourceCharacterId !== void 0 ? { sourceCharacterId: stimulus.sourceCharacterId } : {}
   };
-  return manager14.dispatchNew(
+  return manager15.dispatchNew(
     {
       type: "EMOTION_STIMULUS_APPLIED",
       targetIds: [stimulus.characterId],
@@ -16851,12 +18338,12 @@ function applyEmotionStimulus(manager14, stimulus) {
     }
   );
 }
-function advanceEmotionDecay(manager14) {
+function advanceEmotionDecay(manager15) {
   const fn = "advanceEmotionDecay";
-  assertManager26(manager14, fn);
-  const targetTick = manager14.currentTime.tick;
-  const minutesPerHour = manager14.clock.calendar.minutesPerHour;
-  const probe = manager14.getState();
+  assertManager26(manager15, fn);
+  const targetTick = manager15.currentTime.tick;
+  const minutesPerHour = manager15.clock.calendar.minutesPerHour;
+  const probe = manager15.getState();
   const probeChanged = (() => {
     const draft = canonicalClone(probe);
     return applyEmotionDecayToDraft(draft, targetTick, minutesPerHour);
@@ -16864,7 +18351,7 @@ function advanceEmotionDecay(manager14) {
   if (probeChanged.length === 0) {
     return { ok: true, errors: [], errorDetails: [], event: null, state: probe, changedCharacterIds: [] };
   }
-  const result = manager14.dispatchNew(
+  const result = manager15.dispatchNew(
     {
       type: "EMOTION_DECAY_APPLIED",
       targetIds: probeChanged,
@@ -16898,7 +18385,7 @@ var SCHEDULED_TASK_FIELDS = Object.freeze([
 ]);
 var SCHEDULED_TASK_STATUSES = Object.freeze(["pending", "claimed", "cancelled"]);
 var SCHEDULER_DEFAULT_RETRY_BACKOFF_TICKS = 60;
-function isPlainObject44(v) {
+function isPlainObject45(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString37(v) {
@@ -16915,7 +18402,7 @@ function createScheduledTaskId(worldId, taskKey, dueTick, sequence, taskType) {
 function validateScheduledTask(task, path = "task") {
   const errors = [];
   const err32 = (code, p, expected, actual) => errors.push({ code, path: p, expected, actual });
-  if (!isPlainObject44(task)) {
+  if (!isPlainObject45(task)) {
     err32("SCHEDULED_TASK_INVALID", path, "objek ScheduledTask", task);
     return { valid: false, errors };
   }
@@ -16948,7 +18435,7 @@ function validateScheduledTask(task, path = "task") {
   if (!Number.isSafeInteger(task.priority)) {
     err32("SCHEDULED_TASK_INVALID", path + ".priority", "integer (boleh negatif)", task.priority);
   }
-  if (!isPlainObject44(task.payload)) {
+  if (!isPlainObject45(task.payload)) {
     err32("SCHEDULED_TASK_INVALID", path + ".payload", "objek JSON payload", task.payload);
   }
   if (!SCHEDULED_TASK_STATUSES.includes(task.status)) {
@@ -17041,25 +18528,38 @@ var SCHEDULE_TASK_INPUT_FIELDS = Object.freeze([
   "expectedTaskId"
 ]);
 var CANCEL_TASK_INPUT_FIELDS = Object.freeze(["taskId", "taskKey", "reason"]);
-function isPlainObject45(v) {
+function isPlainObject46(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString38(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError33(code, message) {
+function codedError34(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
 }
-function assertManager27(manager14, fnName) {
-  if (!manager14 || typeof manager14.dispatchNew !== "function" || typeof manager14.createEvent !== "function" || typeof manager14.getState !== "function" || !manager14.currentTime) {
+function assertManager27(manager15, fnName) {
+  if (!manager15 || typeof manager15.dispatchNew !== "function" || typeof manager15.createEvent !== "function" || typeof manager15.getState !== "function" || !manager15.currentTime) {
     throw new TypeError(fnName + ": manager wajib WorldManager (dengan createEvent/dispatchNew/getState)");
   }
 }
+function schedulerView(manager15) {
+  const { view, revision } = createManagerReadView(manager15, "world-orchestrator");
+  const sched = view.read("world.scheduler");
+  return {
+    state: {
+      scheduledTasks: sched.scheduledTasks,
+      schedulerMeta: sched.schedulerMeta,
+      worldId: view.read("world.identity").worldId,
+      currentTime: view.read("world.time").currentTime
+    },
+    revision
+  };
+}
 function ensureSchedulerArrays(draft) {
   if (!Array.isArray(draft.scheduledTasks)) draft.scheduledTasks = [];
-  if (!isPlainObject45(draft.schedulerMeta)) draft.schedulerMeta = { nextSequence: 1 };
+  if (!isPlainObject46(draft.schedulerMeta)) draft.schedulerMeta = { nextSequence: 1 };
   if (!Number.isSafeInteger(draft.schedulerMeta.nextSequence) || draft.schedulerMeta.nextSequence < 1) {
     draft.schedulerMeta.nextSequence = 1;
   }
@@ -17068,25 +18568,25 @@ function activeTasks(draft) {
   return (Array.isArray(draft.scheduledTasks) ? draft.scheduledTasks : []).filter((t) => t && t.status === "pending");
 }
 function applyScheduledToDraft(draft, payload) {
-  if (!isPlainObject45(payload)) throw codedError33("SCHEDULED_TASK_INVALID", "payload wajib objek {task, replacedTaskId?}");
+  if (!isPlainObject46(payload)) throw codedError34("SCHEDULED_TASK_INVALID", "payload wajib objek {task, replacedTaskId?}");
   const check = validateScheduledTask(payload.task, "task");
   if (!check.valid) {
-    throw codedError33("SCHEDULED_TASK_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError34("SCHEDULED_TASK_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   ensureSchedulerArrays(draft);
   const task = canonicalClone(payload.task);
   if (draft.scheduledTasks.some((t) => t.taskId === task.taskId)) {
-    throw codedError33("SCHEDULED_TASK_DUPLICATE", "taskId sudah ada: " + task.taskId);
+    throw codedError34("SCHEDULED_TASK_DUPLICATE", "taskId sudah ada: " + task.taskId);
   }
   const replacedId = payload.replacedTaskId ?? null;
   const clash = activeTasks(draft).find((t) => t.taskKey === task.taskKey && t.taskId !== replacedId);
   if (clash) {
-    throw codedError33("SCHEDULED_TASK_DUPLICATE", "taskKey aktif sudah ada: " + task.taskKey + " (" + clash.taskId + ")");
+    throw codedError34("SCHEDULED_TASK_DUPLICATE", "taskKey aktif sudah ada: " + task.taskKey + " (" + clash.taskId + ")");
   }
   if (replacedId !== null) {
     const old = draft.scheduledTasks.find((t) => t.taskId === replacedId);
     if (!old || old.status !== "pending") {
-      throw codedError33("SCHEDULED_TASK_NOT_FOUND", "task yang digantikan tidak ditemukan/aktif: " + replacedId);
+      throw codedError34("SCHEDULED_TASK_NOT_FOUND", "task yang digantikan tidak ditemukan/aktif: " + replacedId);
     }
     old.status = "cancelled";
   }
@@ -17095,48 +18595,48 @@ function applyScheduledToDraft(draft, payload) {
   return canonicalClone(task);
 }
 function applyCompletedToDraft(draft, payload) {
-  if (!isPlainObject45(payload) || !isNonEmptyString38(payload.taskId)) {
-    throw codedError33("SCHEDULED_TASK_INVALID", "payload wajib {taskId, taskKey, outcome}");
+  if (!isPlainObject46(payload) || !isNonEmptyString38(payload.taskId)) {
+    throw codedError34("SCHEDULED_TASK_INVALID", "payload wajib {taskId, taskKey, outcome}");
   }
   if (payload.outcome !== "completed" && payload.outcome !== "rejected") {
-    throw codedError33("SCHEDULED_TASK_INVALID", "outcome terminal harus completed|rejected: " + String(payload.outcome));
+    throw codedError34("SCHEDULED_TASK_INVALID", "outcome terminal harus completed|rejected: " + String(payload.outcome));
   }
   ensureSchedulerArrays(draft);
   const index = draft.scheduledTasks.findIndex((t) => t.taskId === payload.taskId);
   if (index < 0) {
-    throw codedError33("SCHEDULED_TASK_NOT_FOUND", "task tidak ditemukan: " + payload.taskId);
+    throw codedError34("SCHEDULED_TASK_NOT_FOUND", "task tidak ditemukan: " + payload.taskId);
   }
   const task = draft.scheduledTasks[index];
   if (task.status !== "pending") {
-    throw codedError33("SCHEDULED_TASK_INVALID", "task tidak pending: " + payload.taskId);
+    throw codedError34("SCHEDULED_TASK_INVALID", "task tidak pending: " + payload.taskId);
   }
   if (payload.taskKey !== void 0 && payload.taskKey !== task.taskKey) {
-    throw codedError33("SCHEDULED_TASK_INVALID", "taskKey payload tidak cocok dengan task: " + payload.taskId);
+    throw codedError34("SCHEDULED_TASK_INVALID", "taskKey payload tidak cocok dengan task: " + payload.taskId);
   }
   draft.scheduledTasks.splice(index, 1);
   return canonicalClone(task);
 }
 function applyCancelledToDraft(draft, payload) {
-  if (!isPlainObject45(payload) || !isNonEmptyString38(payload.taskId)) {
-    throw codedError33("SCHEDULED_TASK_INVALID", "payload wajib {taskId, taskKey, reason}");
+  if (!isPlainObject46(payload) || !isNonEmptyString38(payload.taskId)) {
+    throw codedError34("SCHEDULED_TASK_INVALID", "payload wajib {taskId, taskKey, reason}");
   }
   ensureSchedulerArrays(draft);
   const task = draft.scheduledTasks.find((t) => t.taskId === payload.taskId);
   if (!task || task.status !== "pending") {
-    throw codedError33("SCHEDULED_TASK_NOT_FOUND", "task aktif tidak ditemukan: " + payload.taskId);
+    throw codedError34("SCHEDULED_TASK_NOT_FOUND", "task aktif tidak ditemukan: " + payload.taskId);
   }
   task.status = "cancelled";
   return canonicalClone(task);
 }
 function applyRescheduledToDraft(draft, payload) {
-  if (!isPlainObject45(payload)) throw codedError33("SCHEDULED_TASK_INVALID", "payload wajib {task}");
+  if (!isPlainObject46(payload)) throw codedError34("SCHEDULED_TASK_INVALID", "payload wajib {task}");
   const check = validateScheduledTask(payload.task, "task");
   if (!check.valid) {
-    throw codedError33("SCHEDULED_TASK_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError34("SCHEDULED_TASK_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   ensureSchedulerArrays(draft);
   const index = draft.scheduledTasks.findIndex((t) => t.taskId === payload.task.taskId);
-  if (index < 0) throw codedError33("SCHEDULED_TASK_NOT_FOUND", "task tidak ditemukan: " + payload.task.taskId);
+  if (index < 0) throw codedError34("SCHEDULED_TASK_NOT_FOUND", "task tidak ditemukan: " + payload.task.taskId);
   draft.scheduledTasks[index] = canonicalClone(payload.task);
   return canonicalClone(payload.task);
 }
@@ -17145,7 +18645,7 @@ function applyTaskOutcomesToDraft(draft, outcomes) {
   const byId = new Map(draft.scheduledTasks.map((t) => [t.taskId, t]));
   for (const outcome of outcomes) {
     if (!byId.has(outcome.taskId)) {
-      throw codedError33("SCHEDULED_TASK_NOT_FOUND", "outcome untuk task tak dikenal: " + outcome.taskId);
+      throw codedError34("SCHEDULED_TASK_NOT_FOUND", "outcome untuk task tak dikenal: " + outcome.taskId);
     }
   }
   const removeIds = /* @__PURE__ */ new Set();
@@ -17160,17 +18660,17 @@ function applyTaskOutcomesToDraft(draft, outcomes) {
       task.retryCount += 1;
       task.status = "pending";
     } else {
-      throw codedError33("SCHEDULED_TASK_INVALID", "outcome tidak dikenal: " + outcome.outcome);
+      throw codedError34("SCHEDULED_TASK_INVALID", "outcome tidak dikenal: " + outcome.outcome);
     }
   }
   if (removeIds.size > 0) {
     draft.scheduledTasks = draft.scheduledTasks.filter((t) => !removeIds.has(t.taskId));
   }
 }
-function scheduleTask(manager14, input2) {
+function scheduleTask(manager15, input2) {
   const fn = "scheduleTask";
-  assertManager27(manager14, fn);
-  if (!isPlainObject45(input2)) throw new TypeError(fn + ": input wajib berupa objek");
+  assertManager27(manager15, fn);
+  if (!isPlainObject46(input2)) throw new TypeError(fn + ": input wajib berupa objek");
   for (const key of Object.keys(input2)) {
     if (!SCHEDULE_TASK_INPUT_FIELDS.includes(key)) {
       throw new TypeError(fn + ": field tidak dikenal: " + key + " (taskId/sequence dibuat service; dilarang dikirim caller)");
@@ -17190,7 +18690,7 @@ function scheduleTask(manager14, input2) {
   if (!Number.isSafeInteger(input2.dueTick) || input2.dueTick < 0) {
     throw new TypeError(fn + ": dueTick wajib integer >= 0");
   }
-  const currentTick = manager14.currentTime.tick;
+  const currentTick = manager15.currentTime.tick;
   if (input2.dueTick < currentTick) {
     throw new RangeError(fn + ": dueTick (" + input2.dueTick + ") tidak boleh di masa lalu (currentTick " + currentTick + ")");
   }
@@ -17204,7 +18704,7 @@ function scheduleTask(manager14, input2) {
   if (!isNonEmptyString38(policyVersion)) throw new TypeError(fn + ": policyVersion wajib string tidak kosong");
   let payload = {};
   if (input2.payload !== void 0) {
-    if (!isPlainObject45(input2.payload)) throw new TypeError(fn + ": payload wajib objek JSON");
+    if (!isPlainObject46(input2.payload)) throw new TypeError(fn + ": payload wajib objek JSON");
     try {
       payload = canonicalClone(input2.payload);
     } catch (err32) {
@@ -17215,19 +18715,19 @@ function scheduleTask(manager14, input2) {
   if (input2.replace !== void 0 && typeof input2.replace !== "boolean") {
     throw new TypeError(fn + ": replace bila tersedia wajib boolean");
   }
-  const state = manager14.getState();
-  const sequence = isPlainObject45(state.schedulerMeta) && Number.isSafeInteger(state.schedulerMeta.nextSequence) ? state.schedulerMeta.nextSequence : 1;
+  const { state, revision } = schedulerView(manager15);
+  const sequence = isPlainObject46(state.schedulerMeta) && Number.isSafeInteger(state.schedulerMeta.nextSequence) ? state.schedulerMeta.nextSequence : 1;
   const existing = activeTasks(state).find((t) => t.taskKey === input2.taskKey) || null;
   let replacedTaskId = null;
   if (existing) {
     if (!replace) {
-      throw codedError33(
+      throw codedError34(
         "SCHEDULED_TASK_DUPLICATE",
         "taskKey aktif sudah ada: " + input2.taskKey + " (" + existing.taskId + "); gunakan replace+expectedTaskId untuk mengganti"
       );
     }
     if (!isNonEmptyString38(input2.expectedTaskId) || input2.expectedTaskId !== existing.taskId) {
-      throw codedError33(
+      throw codedError34(
         "SCHEDULED_TASK_REPLACE_MISMATCH",
         "replace untuk " + input2.taskKey + " memerlukan expectedTaskId cocok dengan task aktif " + existing.taskId
       );
@@ -17252,11 +18752,14 @@ function scheduleTask(manager14, input2) {
   };
   const check = validateScheduledTask(task, "task");
   if (!check.valid) {
-    throw codedError33("SCHEDULED_TASK_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError34("SCHEDULED_TASK_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   const eventPayload = { task: canonicalClone(task), ...replacedTaskId ? { replacedTaskId } : {} };
-  const result = manager14.dispatchNew(
-    {
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "world-orchestrator",
+    reads: ["world.scheduler", "world.identity", "world.time"],
+    expectedRevision: revision,
+    event: {
       type: "SCHEDULED_TASK_SCHEDULED",
       targetIds: task.ownerEntityId ? [task.ownerEntityId] : [],
       causeType: "SYSTEM",
@@ -17266,17 +18769,17 @@ function scheduleTask(manager14, input2) {
         description: "Task " + task.taskKey + " dijadwalkan pada tick " + task.dueTick + " (" + task.taskId + ")"
       }]
     },
-    (draft) => {
+    mutator: (draft) => {
       applyScheduledToDraft(draft, eventPayload);
     }
-  );
+  });
   if (!result.ok) return result;
   return { ...result, task: canonicalClone(task) };
 }
-function cancelTask(manager14, input2) {
+function cancelTask(manager15, input2) {
   const fn = "cancelTask";
-  assertManager27(manager14, fn);
-  if (!isPlainObject45(input2)) throw new TypeError(fn + ": input wajib berupa objek {taskId|taskKey, reason?}");
+  assertManager27(manager15, fn);
+  if (!isPlainObject46(input2)) throw new TypeError(fn + ": input wajib berupa objek {taskId|taskKey, reason?}");
   for (const key of Object.keys(input2)) {
     if (!CANCEL_TASK_INPUT_FIELDS.includes(key)) throw new TypeError(fn + ": field tidak dikenal: " + key);
   }
@@ -17288,50 +18791,54 @@ function cancelTask(manager14, input2) {
   if (input2.reason !== void 0 && input2.reason !== null && typeof input2.reason !== "string") {
     throw new TypeError(fn + ": reason bila tersedia wajib string");
   }
-  const state = manager14.getState();
+  const { state, revision } = schedulerView(manager15);
   const task = activeTasks(state).find((t) => hasId ? t.taskId === input2.taskId : t.taskKey === input2.taskKey);
   if (!task) {
-    throw codedError33(
+    throw codedError34(
       "SCHEDULED_TASK_NOT_FOUND",
       "task aktif tidak ditemukan: " + (hasId ? input2.taskId : input2.taskKey)
     );
   }
   const eventPayload = { taskId: task.taskId, taskKey: task.taskKey, reason: input2.reason ?? null };
-  const result = manager14.dispatchNew(
-    {
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "world-orchestrator",
+    reads: ["world.scheduler"],
+    expectedRevision: revision,
+    event: {
       type: "SCHEDULED_TASK_CANCELLED",
       targetIds: task.ownerEntityId ? [task.ownerEntityId] : [],
       causeType: "SYSTEM",
       payload: eventPayload,
       effects: [{ system: "world-orchestrator", description: "Task " + task.taskKey + " dibatalkan" }]
     },
-    (draft) => {
+    mutator: (draft) => {
       applyCancelledToDraft(draft, eventPayload);
     }
-  );
+  });
   if (!result.ok) return result;
-  return { ...result, task: manager14.getScheduledTask ? manager14.getScheduledTask(task.taskId) : canonicalClone({ ...task, status: "cancelled" }) };
+  const cancelledTask = schedulerView(manager15).state.scheduledTasks.find((t) => t.taskId === task.taskId);
+  return { ...result, task: cancelledTask ? canonicalClone(cancelledTask) : canonicalClone({ ...task, status: "cancelled" }) };
 }
-function getScheduledTasks(manager14, { status = void 0 } = {}) {
-  if (!manager14 || typeof manager14.getState !== "function") {
+function getScheduledTasks(manager15, { status = void 0 } = {}) {
+  if (!manager15 || typeof manager15.getState !== "function") {
     throw new TypeError("getScheduledTasks: manager wajib WorldManager (dengan getState())");
   }
   if (status !== void 0 && !["pending", "claimed", "cancelled"].includes(status)) {
     throw new TypeError("getScheduledTasks: status tidak dikenal: " + String(status));
   }
-  const state = manager14.getState();
+  const { state } = schedulerView(manager15);
   const tasks = (Array.isArray(state.scheduledTasks) ? state.scheduledTasks : []).filter((t) => status === void 0 || t.status === status).map((t) => canonicalClone(t));
   tasks.sort(compareScheduledTasks);
   return tasks;
 }
-function getNextScheduledDueTick(manager14) {
-  if (!manager14 || typeof manager14.getState !== "function") {
+function getNextScheduledDueTick(manager15) {
+  if (!manager15 || typeof manager15.getState !== "function") {
     throw new TypeError("getNextScheduledDueTick: manager wajib WorldManager (dengan getState())");
   }
-  return nextPendingDueTick(manager14.getState());
+  return nextPendingDueTick(schedulerView(manager15).state);
 }
 function validateHandlerDescriptor(handler, fnName) {
-  if (!isPlainObject45(handler)) throw new TypeError(fnName + ": handler wajib berupa objek");
+  if (!isPlainObject46(handler)) throw new TypeError(fnName + ": handler wajib berupa objek");
   const allowed = ["systemId", "taskTypes", "cadence", "executeProposal"];
   for (const key of Object.keys(handler)) {
     if (!allowed.includes(key)) throw new TypeError(fnName + ": field handler tidak dikenal: " + key);
@@ -17349,7 +18856,7 @@ function validateHandlerDescriptor(handler, fnName) {
     }
   }
   if (handler.cadence !== void 0 && handler.cadence !== null) {
-    if (!isPlainObject45(handler.cadence) || !Number.isSafeInteger(handler.cadence.periodTicks) || handler.cadence.periodTicks < 1 || handler.cadence.phaseTick !== void 0 && (!Number.isSafeInteger(handler.cadence.phaseTick) || handler.cadence.phaseTick < 0)) {
+    if (!isPlainObject46(handler.cadence) || !Number.isSafeInteger(handler.cadence.periodTicks) || handler.cadence.periodTicks < 1 || handler.cadence.phaseTick !== void 0 && (!Number.isSafeInteger(handler.cadence.phaseTick) || handler.cadence.phaseTick < 0)) {
       throw new TypeError(fnName + ": handler.cadence wajib {periodTicks integer >=1, phaseTick? integer >=0}");
     }
   }
@@ -17360,7 +18867,7 @@ function createGlobalScheduler({ handlers = [] } = {}) {
     registerHandler(handler) {
       validateHandlerDescriptor(handler, "registerHandler");
       if (bySystem.has(handler.systemId)) {
-        throw codedError33("HANDLER_DUPLICATE", "handler sudah terdaftar untuk sistem: " + handler.systemId);
+        throw codedError34("HANDLER_DUPLICATE", "handler sudah terdaftar untuk sistem: " + handler.systemId);
       }
       bySystem.set(handler.systemId, handler);
       return scheduler;
@@ -17375,10 +18882,10 @@ function createGlobalScheduler({ handlers = [] } = {}) {
     getHandler(systemId) {
       return bySystem.get(systemId) || null;
     },
-    handlersInOrder(registry2 = null) {
+    handlersInOrder(registry3 = null) {
       const all = [...bySystem.values()];
-      if (registry2 && typeof registry2.resolveExecutionOrder === "function") {
-        const order = registry2.resolveExecutionOrder(all.map((h) => h.systemId));
+      if (registry3 && typeof registry3.resolveExecutionOrder === "function") {
+        const order = registry3.resolveExecutionOrder(all.map((h) => h.systemId));
         const rank = new Map(order.map((id, i) => [id, i]));
         all.sort((a, b) => rank.get(a.systemId) - rank.get(b.systemId) || (a.systemId < b.systemId ? -1 : 1));
       } else {
@@ -17398,18 +18905,18 @@ function createGlobalScheduler({ handlers = [] } = {}) {
   return scheduler;
 }
 function reducerFail(code, message) {
-  throw codedError33(code, message);
+  throw codedError34(code, message);
 }
-function scheduledTaskScheduledReducer(draft, event, ctx) {
+function scheduledTaskScheduledReducer(draft, event, ctx2) {
   const payload = event.payload;
-  if (!isPlainObject45(payload) || !isPlainObject45(payload.task)) {
+  if (!isPlainObject46(payload) || !isPlainObject46(payload.task)) {
     reducerFail("SCHEDULED_TASK_INVALID", "payload SCHEDULED_TASK_SCHEDULED wajib {task}");
   }
   const check = validateScheduledTask(payload.task, "task");
   if (!check.valid) {
     reducerFail("SCHEDULED_TASK_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
-  const clock = ctx && ctx.clock;
+  const clock = ctx2 && ctx2.clock;
   if (!clock || !clock.isValidTime(event.timestamp)) {
     reducerFail("SCHEDULED_TASK_INVALID", "timestamp event tidak valid menurut kalender");
   }
@@ -17428,38 +18935,38 @@ function scheduledTaskScheduledReducer(draft, event, ctx) {
   }
   applyScheduledToDraft(draft, payload);
 }
-function scheduledTaskCancelledReducer(draft, event, ctx) {
+function scheduledTaskCancelledReducer(draft, event, ctx2) {
   const payload = event.payload;
-  if (!isPlainObject45(payload) || !isNonEmptyString38(payload.taskId)) {
+  if (!isPlainObject46(payload) || !isNonEmptyString38(payload.taskId)) {
     reducerFail("SCHEDULED_TASK_INVALID", "payload SCHEDULED_TASK_CANCELLED wajib {taskId, taskKey, reason}");
   }
-  const clock = ctx && ctx.clock;
+  const clock = ctx2 && ctx2.clock;
   if (!clock || !clock.isValidTime(event.timestamp)) {
     reducerFail("SCHEDULED_TASK_INVALID", "timestamp event tidak valid menurut kalender");
   }
   applyCancelledToDraft(draft, payload);
 }
-function scheduledTaskRescheduledReducer(draft, event, ctx) {
+function scheduledTaskRescheduledReducer(draft, event, ctx2) {
   const payload = event.payload;
-  if (!isPlainObject45(payload) || !isPlainObject45(payload.task)) {
+  if (!isPlainObject46(payload) || !isPlainObject46(payload.task)) {
     reducerFail("SCHEDULED_TASK_INVALID", "payload SCHEDULED_TASK_RESCHEDULED wajib {task}");
   }
   checkTaskForReschedule(payload.task);
-  const clock = ctx && ctx.clock;
+  const clock = ctx2 && ctx2.clock;
   if (!clock || !clock.isValidTime(event.timestamp)) {
     reducerFail("SCHEDULED_TASK_INVALID", "timestamp event tidak valid menurut kalender");
   }
   applyRescheduledToDraft(draft, payload);
 }
-function scheduledTaskCompletedReducer(draft, event, ctx) {
+function scheduledTaskCompletedReducer(draft, event, ctx2) {
   const payload = event.payload;
-  if (!isPlainObject45(payload) || !isNonEmptyString38(payload.taskId)) {
+  if (!isPlainObject46(payload) || !isNonEmptyString38(payload.taskId)) {
     reducerFail("SCHEDULED_TASK_INVALID", "payload SCHEDULED_TASK_COMPLETED wajib {taskId, taskKey, outcome}");
   }
   if (payload.outcome !== "completed" && payload.outcome !== "rejected") {
     reducerFail("SCHEDULED_TASK_INVALID", "outcome terminal harus completed|rejected: " + String(payload.outcome));
   }
-  const clock = ctx && ctx.clock;
+  const clock = ctx2 && ctx2.clock;
   if (!clock || !clock.isValidTime(event.timestamp)) {
     reducerFail("SCHEDULED_TASK_INVALID", "timestamp event tidak valid menurut kalender");
   }
@@ -17488,29 +18995,45 @@ var BIOLOGY_EVENT_TYPES = Object.freeze([
   "CHARACTER_DIED",
   "LIFECYCLE_ADVANCED"
 ]);
-function isPlainObject46(v) {
+function isPlainObject47(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString39(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError34(code, message) {
+function codedError35(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
 }
-function assertManager28(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager28(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
+function biologyView(manager15, domains = ["character.biology", "character.identity", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "character-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("character.biology")) state.lifeStatesV2 = view.read("character.biology");
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("character.needs")) {
+    const needs = view.read("character.needs");
+    state.lifeStates = needs.lifeStates;
+    state.lifeStatesV2 = needs.lifeStatesV2;
+  }
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
+}
+function freshLifeStateV2(manager15, characterId) {
+  return canonicalClone(findLifeStateV2(biologyView(manager15, ["character.biology"]).state, characterId));
+}
 function resolvePolicy(options2 = {}) {
-  const registry2 = resolveNeedDefinitions(options2.needDefinitions ?? null);
+  const registry3 = resolveNeedDefinitions(options2.needDefinitions ?? null);
   const policyVersion = options2.policyVersion ?? LEGACY_COMPAT_PROFILE_ID;
   if (!isNonEmptyString39(policyVersion)) {
     throw new TypeError("policyVersion wajib string tidak kosong");
   }
-  return { registry: registry2, policyVersion };
+  return { registry: registry3, policyVersion };
 }
 function findLifeStateV2(state, characterId) {
   if (!state || !Array.isArray(state.lifeStatesV2)) return null;
@@ -17519,28 +19042,28 @@ function findLifeStateV2(state, characterId) {
 function requireEntryInDraft(draft, characterId) {
   const entry = findLifeStateV2(draft, characterId);
   if (!entry) {
-    throw codedError34("BIOLOGY_LIFE_STATE_NOT_FOUND", "LifeStateV2 tidak ditemukan untuk karakter: " + characterId);
+    throw codedError35("BIOLOGY_LIFE_STATE_NOT_FOUND", "LifeStateV2 tidak ditemukan untuk karakter: " + characterId);
   }
   return entry;
 }
 function evaluateLifeStateV2(entry, fromTick, toTick, options2 = {}) {
-  if (!isPlainObject46(entry)) throw new TypeError("evaluateLifeStateV2: entry wajib LifeStateV2");
+  if (!isPlainObject47(entry)) throw new TypeError("evaluateLifeStateV2: entry wajib LifeStateV2");
   if (!Number.isSafeInteger(fromTick) || fromTick < 0 || !Number.isSafeInteger(toTick) || toTick < fromTick) {
     throw new RangeError("evaluateLifeStateV2: wajib 0 <= fromTick <= toTick integer");
   }
-  const { registry: registry2 } = resolvePolicy(options2);
-  const check = validateLifeStateV2(entry, { needDefinitions: registry2 });
+  const { registry: registry3 } = resolvePolicy(options2);
+  const check = validateLifeStateV2(entry, { needDefinitions: registry3 });
   if (!check.valid) {
-    throw codedError34("BIOLOGY_LIFE_STATE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError35("BIOLOGY_LIFE_STATE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   if (entry.lastUpdatedTick !== fromTick) {
-    throw codedError34(
+    throw codedError35(
       "BIOLOGY_INTERVAL_MISMATCH",
       "fromTick (" + fromTick + ") wajib sama dengan entry.lastUpdatedTick (" + entry.lastUpdatedTick + ")"
     );
   }
   const needs = {};
-  for (const def of registry2.list()) {
+  for (const def of registry3.list()) {
     const n = entry.needs[def.id];
     needs[def.id] = {
       valueMilli: n.valueMilli,
@@ -17574,7 +19097,7 @@ function evaluateLifeStateV2(entry, fromTick, toTick, options2 = {}) {
   for (const boundary of boundaries) {
     const delta = boundary - cursor;
     if (delta > 0) {
-      for (const def of registry2.list()) {
+      for (const def of registry3.list()) {
         const before = { ...needs[def.id] };
         const drifted = computeDrift(
           before.valueMilli,
@@ -17644,24 +19167,24 @@ function evaluateLifeStateV2(entry, fromTick, toTick, options2 = {}) {
 }
 function evaluateNeeds(characterId, fromTick, toTick, readView4, options2 = {}) {
   if (!isNonEmptyString39(characterId)) throw new TypeError("evaluateNeeds: characterId wajib string tidak kosong");
-  if (!isPlainObject46(readView4)) throw new TypeError("evaluateNeeds: readView wajib objek state");
+  if (!isPlainObject47(readView4)) throw new TypeError("evaluateNeeds: readView wajib objek state");
   const entry = findLifeStateV2(readView4, characterId);
   if (!entry) {
-    throw codedError34("BIOLOGY_LIFE_STATE_NOT_FOUND", "LifeStateV2 tidak ditemukan untuk karakter: " + characterId);
+    throw codedError35("BIOLOGY_LIFE_STATE_NOT_FOUND", "LifeStateV2 tidak ditemukan untuk karakter: " + characterId);
   }
   const projection = evaluateLifeStateV2(entry, fromTick, toTick, options2);
   return { characterId, fromTick, toTick, ...projection };
 }
 function applyNeedDriftToDraft(draft, payload) {
-  if (!isPlainObject46(payload) || !isNonEmptyString39(payload.characterId)) {
-    throw codedError34("BIOLOGY_INVALID", "payload NEED_DRIFT_APPLIED wajib {characterId, needsAfter, ...}");
+  if (!isPlainObject47(payload) || !isNonEmptyString39(payload.characterId)) {
+    throw codedError35("BIOLOGY_INVALID", "payload NEED_DRIFT_APPLIED wajib {characterId, needsAfter, ...}");
   }
   const entry = requireEntryInDraft(draft, payload.characterId);
   if (entry.status === "deceased") {
-    throw codedError34("LIFE_STATE_DECEASED", "drift pada karakter deceased ditolak (terminal): " + payload.characterId);
+    throw codedError35("LIFE_STATE_DECEASED", "drift pada karakter deceased ditolak (terminal): " + payload.characterId);
   }
-  if (!isPlainObject46(payload.needsAfter)) {
-    throw codedError34("BIOLOGY_INVALID", "payload.needsAfter wajib objek");
+  if (!isPlainObject47(payload.needsAfter)) {
+    throw codedError35("BIOLOGY_INVALID", "payload.needsAfter wajib objek");
   }
   entry.needs = canonicalClone(payload.needsAfter);
   if (Number.isSafeInteger(payload.healthMilliAfter)) entry.healthMilli = payload.healthMilliAfter;
@@ -17670,35 +19193,35 @@ function applyNeedDriftToDraft(draft, payload) {
   return canonicalClone(entry);
 }
 function applyThresholdCrossedToDraft(draft, payload) {
-  if (!isPlainObject46(payload) || !isNonEmptyString39(payload.characterId) || !isNonEmptyString39(payload.needId) || !isNonEmptyString39(payload.effectId)) {
-    throw codedError34("BIOLOGY_INVALID", "payload NEED_THRESHOLD_CROSSED wajib {characterId, needId, effectId, ...}");
+  if (!isPlainObject47(payload) || !isNonEmptyString39(payload.characterId) || !isNonEmptyString39(payload.needId) || !isNonEmptyString39(payload.effectId)) {
+    throw codedError35("BIOLOGY_INVALID", "payload NEED_THRESHOLD_CROSSED wajib {characterId, needId, effectId, ...}");
   }
   const entry = requireEntryInDraft(draft, payload.characterId);
   const need = entry.needs[payload.needId];
   if (!need) {
-    throw codedError34("BIOLOGY_NEED_NOT_FOUND", "need tidak ditemukan: " + payload.needId);
+    throw codedError35("BIOLOGY_NEED_NOT_FOUND", "need tidak ditemukan: " + payload.needId);
   }
   need.thresholdFlags[payload.effectId] = true;
   return canonicalClone(entry);
 }
 function applyHealthToDraft(draft, payload) {
-  if (!isPlainObject46(payload) || !isNonEmptyString39(payload.characterId) || !Number.isSafeInteger(payload.healthMilliAfter)) {
-    throw codedError34("BIOLOGY_INVALID", "payload wajib {characterId, healthMilliAfter integer}");
+  if (!isPlainObject47(payload) || !isNonEmptyString39(payload.characterId) || !Number.isSafeInteger(payload.healthMilliAfter)) {
+    throw codedError35("BIOLOGY_INVALID", "payload wajib {characterId, healthMilliAfter integer}");
   }
   if (payload.healthMilliAfter < 0 || payload.healthMilliAfter > MAX_NEED_MILLI) {
-    throw codedError34("BIOLOGY_INVALID", "healthMilliAfter wajib 0..100000");
+    throw codedError35("BIOLOGY_INVALID", "healthMilliAfter wajib 0..100000");
   }
   const entry = requireEntryInDraft(draft, payload.characterId);
   if (entry.status === "deceased" && payload.statusAfter !== "deceased") {
-    throw codedError34("LIFE_STATE_DECEASED", "perubahan kesehatan pada deceased ditolak (terminal): " + payload.characterId);
+    throw codedError35("LIFE_STATE_DECEASED", "perubahan kesehatan pada deceased ditolak (terminal): " + payload.characterId);
   }
   entry.healthMilli = payload.healthMilliAfter;
   if (isNonEmptyString39(payload.statusAfter)) entry.status = payload.statusAfter;
   return canonicalClone(entry);
 }
 function applyLifecycleToDraft(draft, payload) {
-  if (!isPlainObject46(payload) || !isNonEmptyString39(payload.characterId) || !Number.isSafeInteger(payload.ageTicksAfter) || payload.ageTicksAfter < 0) {
-    throw codedError34("BIOLOGY_INVALID", "payload LIFECYCLE_ADVANCED wajib {characterId, ageTicksAfter >= 0}");
+  if (!isPlainObject47(payload) || !isNonEmptyString39(payload.characterId) || !Number.isSafeInteger(payload.ageTicksAfter) || payload.ageTicksAfter < 0) {
+    throw codedError35("BIOLOGY_INVALID", "payload LIFECYCLE_ADVANCED wajib {characterId, ageTicksAfter >= 0}");
   }
   const entry = requireEntryInDraft(draft, payload.characterId);
   entry.ageTicks = payload.ageTicksAfter;
@@ -17709,7 +19232,7 @@ function applyLifecycleToDraft(draft, payload) {
   return canonicalClone(entry);
 }
 function applyNeedDrift(draft, characterId, fromTick, toTick, policy2 = {}) {
-  if (!isPlainObject46(draft)) throw new TypeError("applyNeedDrift: draft wajib objek state");
+  if (!isPlainObject47(draft)) throw new TypeError("applyNeedDrift: draft wajib objek state");
   const entry = requireEntryInDraft(draft, characterId);
   const projection = evaluateLifeStateV2(entry, fromTick, toTick, policy2);
   if (projection.skipped === "deceased") return projection;
@@ -17726,13 +19249,13 @@ function applyNeedDrift(draft, characterId, fromTick, toTick, policy2 = {}) {
   return projection;
 }
 function advanceAge(draft, characterId, deltaTicks) {
-  if (!isPlainObject46(draft)) throw new TypeError("advanceAge: draft wajib objek state");
+  if (!isPlainObject47(draft)) throw new TypeError("advanceAge: draft wajib objek state");
   if (!Number.isSafeInteger(deltaTicks) || deltaTicks < 0) {
     throw new RangeError("advanceAge: deltaTicks wajib integer >= 0");
   }
   const character = (Array.isArray(draft.characters) ? draft.characters : []).find((c) => c && c.identity && c.identity.id === characterId);
   if (!character || !character.biological || !Number.isSafeInteger(character.biological.ageTicks)) {
-    throw codedError34("BIOLOGY_CHARACTER_NOT_FOUND", "karakter/biological tidak ditemukan: " + characterId);
+    throw codedError35("BIOLOGY_CHARACTER_NOT_FOUND", "karakter/biological tidak ditemukan: " + characterId);
   }
   const entry = findLifeStateV2(draft, characterId);
   const characterAgeTicksAfter = character.biological.ageTicks + deltaTicks;
@@ -17755,8 +19278,8 @@ function healthChangedReducer(draft, event) {
 }
 function characterIncapacitatedReducer(draft, event) {
   const payload = event.payload;
-  if (!isPlainObject46(payload) || payload.statusAfter !== "incapacitated") {
-    throw codedError34("BIOLOGY_INVALID", 'payload CHARACTER_INCAPACITATED wajib {characterId, statusAfter:"incapacitated"}');
+  if (!isPlainObject47(payload) || payload.statusAfter !== "incapacitated") {
+    throw codedError35("BIOLOGY_INVALID", 'payload CHARACTER_INCAPACITATED wajib {characterId, statusAfter:"incapacitated"}');
   }
   applyHealthToDraft(draft, {
     characterId: payload.characterId,
@@ -17766,8 +19289,8 @@ function characterIncapacitatedReducer(draft, event) {
 }
 function characterDiedReducer(draft, event) {
   const payload = event.payload;
-  if (!isPlainObject46(payload) || !isNonEmptyString39(payload.characterId)) {
-    throw codedError34("BIOLOGY_INVALID", "payload CHARACTER_DIED wajib {characterId, tick, cause}");
+  if (!isPlainObject47(payload) || !isNonEmptyString39(payload.characterId)) {
+    throw codedError35("BIOLOGY_INVALID", "payload CHARACTER_DIED wajib {characterId, tick, cause}");
   }
   applyHealthToDraft(draft, {
     characterId: payload.characterId,
@@ -17778,35 +19301,39 @@ function characterDiedReducer(draft, event) {
 function lifecycleAdvancedReducer(draft, event) {
   applyLifecycleToDraft(draft, event.payload);
 }
-function dispatchBiologyEvents(manager14, characterId, steps) {
+function dispatchBiologyEvents(manager15, characterId, steps, reads = ["character.biology", "world.time"]) {
   const events = [];
   for (const step of steps) {
-    const result = manager14.dispatchNew(
-      {
+    const { revision } = biologyView(manager15, reads);
+    const result = dispatchSystemCommand(manager15, {
+      systemId: "character-engine",
+      reads,
+      expectedRevision: revision,
+      event: {
         type: step.type,
         targetIds: [characterId],
         causeType: "SYSTEM",
         payload: step.payload,
         effects: [{ system: "character-engine", description: step.description }]
       },
-      (draft) => {
+      mutator: (draft) => {
         step.apply(draft, step.payload);
       }
-    );
+    });
     if (!result.ok) return { ok: false, failedEventType: step.type, result, events };
     events.push(result.event);
   }
   return { ok: true, events };
 }
-function applyBiologyAdvance(manager14, characterId, toTick, options2 = {}) {
+function applyBiologyAdvance(manager15, characterId, toTick, options2 = {}) {
   const fn = "applyBiologyAdvance";
-  assertManager28(manager14, fn);
+  assertManager28(manager15, fn);
   if (!isNonEmptyString39(characterId)) throw new TypeError(fn + ": characterId wajib string tidak kosong");
   if (!Number.isSafeInteger(toTick) || toTick < 0) throw new RangeError(fn + ": toTick wajib integer >= 0");
-  const { registry: registry2, policyVersion } = resolvePolicy(options2);
-  const state = manager14.getState();
+  const { registry: registry3, policyVersion } = resolvePolicy(options2);
+  const { state } = biologyView(manager15);
   const entry = findLifeStateV2(state, characterId);
-  if (!entry) throw codedError34("BIOLOGY_LIFE_STATE_NOT_FOUND", "LifeStateV2 tidak ditemukan untuk karakter: " + characterId);
+  if (!entry) throw codedError35("BIOLOGY_LIFE_STATE_NOT_FOUND", "LifeStateV2 tidak ditemukan untuk karakter: " + characterId);
   if (entry.status === "deceased") {
     return { ok: true, changed: false, skipped: "deceased", entry: canonicalClone(entry), events: [] };
   }
@@ -17820,9 +19347,9 @@ function applyBiologyAdvance(manager14, characterId, toTick, options2 = {}) {
   if (toTick === fromTick) {
     return { ok: true, changed: false, entry: canonicalClone(entry), events: [] };
   }
-  const projection = evaluateLifeStateV2(entry, fromTick, toTick, { needDefinitions: registry2 });
+  const projection = evaluateLifeStateV2(entry, fromTick, toTick, { needDefinitions: registry3 });
   const needsBefore = {};
-  for (const def of registry2.list()) {
+  for (const def of registry3.list()) {
     const n = entry.needs[def.id];
     needsBefore[def.id] = {
       valueMilli: n.valueMilli,
@@ -17884,21 +19411,21 @@ function applyBiologyAdvance(manager14, characterId, toTick, options2 = {}) {
       }
     });
   }
-  const dispatched = dispatchBiologyEvents(manager14, characterId, steps);
-  if (!dispatched.ok) return { ok: false, changed: false, ...dispatched, entry: canonicalClone(findLifeStateV2(manager14.getState(), characterId)) };
+  const dispatched = dispatchBiologyEvents(manager15, characterId, steps);
+  if (!dispatched.ok) return { ok: false, changed: false, ...dispatched, entry: freshLifeStateV2(manager15, characterId) };
   return {
     ok: true,
     changed: true,
     events: dispatched.events,
     crossings: projection.crossings,
     healthPenalties: projection.healthPenalties,
-    entry: canonicalClone(findLifeStateV2(manager14.getState(), characterId))
+    entry: freshLifeStateV2(manager15, characterId)
   };
 }
-function applyHealthEffect(manager14, command) {
+function applyHealthEffect(manager15, command) {
   const fn = "applyHealthEffect";
-  assertManager28(manager14, fn);
-  if (!isPlainObject46(command)) throw new TypeError(fn + ": command wajib objek {characterId, deltaMilli, reason?, targetStatus?}");
+  assertManager28(manager15, fn);
+  if (!isPlainObject47(command)) throw new TypeError(fn + ": command wajib objek {characterId, deltaMilli, reason?, targetStatus?}");
   for (const key of Object.keys(command)) {
     if (!["characterId", "deltaMilli", "reason", "targetStatus"].includes(key)) {
       throw new TypeError(fn + ": field tidak dikenal: " + key);
@@ -17914,15 +19441,15 @@ function applyHealthEffect(manager14, command) {
   if (command.targetStatus !== void 0 && !["incapacitated", "active", "missing"].includes(command.targetStatus)) {
     throw new RangeError(fn + ": targetStatus harus incapacitated|active|missing");
   }
-  const state = manager14.getState();
+  const { state } = biologyView(manager15);
   const entry = findLifeStateV2(state, command.characterId);
-  if (!entry) throw codedError34("BIOLOGY_LIFE_STATE_NOT_FOUND", "LifeStateV2 tidak ditemukan untuk karakter: " + command.characterId);
+  if (!entry) throw codedError35("BIOLOGY_LIFE_STATE_NOT_FOUND", "LifeStateV2 tidak ditemukan untuk karakter: " + command.characterId);
   if (entry.status === "deceased") {
-    throw codedError34("LIFE_STATE_DECEASED", "efek kesehatan pada deceased ditolak (terminal): " + command.characterId);
+    throw codedError35("LIFE_STATE_DECEASED", "efek kesehatan pada deceased ditolak (terminal): " + command.characterId);
   }
   const recoveringMissing = entry.status === "missing" && command.targetStatus === "active" && command.deltaMilli >= 0;
   if (entry.status === "missing" && !recoveringMissing) {
-    throw codedError34("LIFE_STATE_MISSING", "karakter missing hanya pulih lewat perintah pemulihan eksplisit: " + command.characterId);
+    throw codedError35("LIFE_STATE_MISSING", "karakter missing hanya pulih lewat perintah pemulihan eksplisit: " + command.characterId);
   }
   if (command.deltaMilli === 0 && command.targetStatus === void 0) {
     return { ok: true, changed: false, entry: canonicalClone(entry), events: [] };
@@ -17971,26 +19498,26 @@ function applyHealthEffect(manager14, command) {
       }
     });
   }
-  const dispatched = dispatchBiologyEvents(manager14, command.characterId, steps);
+  const dispatched = dispatchBiologyEvents(manager15, command.characterId, steps);
   if (!dispatched.ok) return { ok: false, changed: false, ...dispatched };
-  return { ok: true, changed: steps.length > 0, events: dispatched.events, entry: canonicalClone(findLifeStateV2(manager14.getState(), command.characterId)) };
+  return { ok: true, changed: steps.length > 0, events: dispatched.events, entry: freshLifeStateV2(manager15, command.characterId) };
 }
-function recoverMissingCharacter(manager14, characterId) {
-  return applyHealthEffect(manager14, { characterId, deltaMilli: 0, targetStatus: "active", reason: "missing-recovery" });
+function recoverMissingCharacter(manager15, characterId) {
+  return applyHealthEffect(manager15, { characterId, deltaMilli: 0, targetStatus: "active", reason: "missing-recovery" });
 }
-function advanceCharacterAge(manager14, characterId, deltaTicks) {
+function advanceCharacterAge(manager15, characterId, deltaTicks) {
   const fn = "advanceCharacterAge";
-  assertManager28(manager14, fn);
+  assertManager28(manager15, fn);
   if (!isNonEmptyString39(characterId)) throw new TypeError(fn + ": characterId wajib string tidak kosong");
   if (!Number.isSafeInteger(deltaTicks) || deltaTicks < 1) {
     throw new RangeError(fn + ": deltaTicks wajib integer >= 1");
   }
-  const state = manager14.getState();
+  const { state } = biologyView(manager15);
   const entry = findLifeStateV2(state, characterId);
-  if (!entry) throw codedError34("BIOLOGY_LIFE_STATE_NOT_FOUND", "LifeStateV2 tidak ditemukan untuk karakter: " + characterId);
+  if (!entry) throw codedError35("BIOLOGY_LIFE_STATE_NOT_FOUND", "LifeStateV2 tidak ditemukan untuk karakter: " + characterId);
   const character = (Array.isArray(state.characters) ? state.characters : []).find((c) => c && c.identity && c.identity.id === characterId);
   if (!character || !character.biological || !Number.isSafeInteger(character.biological.ageTicks)) {
-    throw codedError34("BIOLOGY_CHARACTER_NOT_FOUND", "karakter/biological tidak ditemukan: " + characterId);
+    throw codedError35("BIOLOGY_CHARACTER_NOT_FOUND", "karakter/biological tidak ditemukan: " + characterId);
   }
   const payload = {
     characterId,
@@ -17999,81 +19526,91 @@ function advanceCharacterAge(manager14, characterId, deltaTicks) {
     ageTicksAfter: entry.ageTicks + deltaTicks,
     characterAgeTicksAfter: character.biological.ageTicks + deltaTicks
   };
-  const dispatched = dispatchBiologyEvents(manager14, characterId, [{
+  const dispatched = dispatchBiologyEvents(manager15, characterId, [{
     type: "LIFECYCLE_ADVANCED",
     description: "Umur " + characterId + " maju " + deltaTicks + " tick",
     payload,
     apply: applyLifecycleToDraft
-  }]);
+  }], ["character.biology", "character.identity", "world.time"]);
   if (!dispatched.ok) return { ok: false, changed: false, ...dispatched };
-  return { ok: true, changed: true, events: dispatched.events, entry: canonicalClone(findLifeStateV2(manager14.getState(), characterId)) };
+  return { ok: true, changed: true, events: dispatched.events, entry: freshLifeStateV2(manager15, characterId) };
 }
 
 // living-world/character/life-state-migration.js
-function isPlainObject47(v) {
+function isPlainObject48(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString40(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError35(code, message) {
+function codedError36(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
 }
-function assertManager29(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager29(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
 }
+function migrationView(manager15, domains = ["character.biology", "character.needs", "character.identity", "world.locations", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "character-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("character.biology")) state.lifeStatesV2 = view.read("character.biology");
+  if (domains.includes("character.needs")) state.lifeStates = view.read("character.needs").lifeStates;
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("world.locations")) state.locations = view.read("world.locations");
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
+}
 function worldTickOf(worldTime) {
   if (Number.isSafeInteger(worldTime) && worldTime >= 0) return worldTime;
-  if (isPlainObject47(worldTime) && Number.isSafeInteger(worldTime.tick) && worldTime.tick >= 0) {
+  if (isPlainObject48(worldTime) && Number.isSafeInteger(worldTime.tick) && worldTime.tick >= 0) {
     return worldTime.tick;
   }
   throw new TypeError("migrateLifeStateV1ToV2: worldTime wajib {tick} atau integer >= 0");
 }
 function migrateLifeStateV1ToV2(oldLifeState, character, worldTime, ruleset = {}) {
-  if (!isPlainObject47(oldLifeState)) throw new TypeError("migrateLifeStateV1ToV2: oldLifeState wajib objek V1");
-  if (!isPlainObject47(character) || !isPlainObject47(character.identity) || !isNonEmptyString40(character.identity.id)) {
+  if (!isPlainObject48(oldLifeState)) throw new TypeError("migrateLifeStateV1ToV2: oldLifeState wajib objek V1");
+  if (!isPlainObject48(character) || !isPlainObject48(character.identity) || !isNonEmptyString40(character.identity.id)) {
     throw new TypeError("migrateLifeStateV1ToV2: character wajib memiliki identity.id");
   }
   if (oldLifeState.characterId !== character.identity.id) {
-    throw codedError35(
+    throw codedError36(
       "MIGRATION_CHARACTER_MISMATCH",
       "characterId V1 (" + String(oldLifeState.characterId) + ") != character.identity.id (" + character.identity.id + ")"
     );
   }
   const rules = ruleset ?? {};
-  const registry2 = resolveNeedDefinitions(rules.needDefinitions ?? null);
+  const registry3 = resolveNeedDefinitions(rules.needDefinitions ?? null);
   const policyVersion = rules.policyVersion ?? LEGACY_COMPAT_PROFILE_ID;
   const currentTick = worldTickOf(worldTime);
   const diagnostics = [];
-  if (!isPlainObject47(oldLifeState.needs)) {
-    throw codedError35("MIGRATION_INVALID", "lifeState V1.needs wajib objek");
+  if (!isPlainObject48(oldLifeState.needs)) {
+    throw codedError36("MIGRATION_INVALID", "lifeState V1.needs wajib objek");
   }
   for (const key of Object.keys(oldLifeState.needs)) {
-    if (!registry2.has(key)) {
-      throw codedError35("MIGRATION_UNKNOWN_NEED", "need tidak terdaftar pada definisi: " + key);
+    if (!registry3.has(key)) {
+      throw codedError36("MIGRATION_UNKNOWN_NEED", "need tidak terdaftar pada definisi: " + key);
     }
   }
   const needs = {};
-  for (const def of registry2.list()) {
+  for (const def of registry3.list()) {
     let milli;
     if (Object.prototype.hasOwnProperty.call(oldLifeState.needs, def.id)) {
       const value = oldLifeState.needs[def.id];
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) {
-        throw codedError35("MIGRATION_INVALID", "needs." + def.id + " V1 wajib finite 0..100: " + String(value));
+        throw codedError36("MIGRATION_INVALID", "needs." + def.id + " V1 wajib finite 0..100: " + String(value));
       }
       milli = Math.round(value * 1e3);
     } else if (Object.prototype.hasOwnProperty.call(LEGACY_NEED_DEFAULTS, def.id)) {
       milli = LEGACY_NEED_DEFAULTS[def.id] * 1e3;
       diagnostics.push({ code: "NEED_DEFAULTED", needId: def.id, defaultValue: LEGACY_NEED_DEFAULTS[def.id] });
     } else {
-      throw codedError35("MIGRATION_UNKNOWN_NEED", "need terdaftar hilang tanpa default legacy: " + def.id);
+      throw codedError36("MIGRATION_UNKNOWN_NEED", "need terdaftar hilang tanpa default legacy: " + def.id);
     }
     if (milli < 0 || milli > MAX_NEED_MILLI) {
-      throw codedError35("MIGRATION_INVALID", "needs." + def.id + " hasil migrasi di luar 0..100000");
+      throw codedError36("MIGRATION_INVALID", "needs." + def.id + " hasil migrasi di luar 0..100000");
     }
     needs[def.id] = {
       valueMilli: milli,
@@ -18083,22 +19620,22 @@ function migrateLifeStateV1ToV2(oldLifeState, character, worldTime, ruleset = {}
     };
   }
   if (typeof oldLifeState.health !== "number" || !Number.isFinite(oldLifeState.health) || oldLifeState.health < 0 || oldLifeState.health > 100) {
-    throw codedError35("MIGRATION_INVALID", "health V1 wajib finite 0..100: " + String(oldLifeState.health));
+    throw codedError36("MIGRATION_INVALID", "health V1 wajib finite 0..100: " + String(oldLifeState.health));
   }
   const healthMilli = Math.round(oldLifeState.health * 1e3);
   if (!["active", "deceased"].includes(oldLifeState.status)) {
-    throw codedError35("MIGRATION_INVALID", "status V1 harus active|deceased: " + String(oldLifeState.status));
+    throw codedError36("MIGRATION_INVALID", "status V1 harus active|deceased: " + String(oldLifeState.status));
   }
-  const activity = isPlainObject47(oldLifeState.activity) ? oldLifeState.activity : null;
+  const activity = isPlainObject48(oldLifeState.activity) ? oldLifeState.activity : null;
   if (!activity || !isNonEmptyString40(activity.id) || !Number.isSafeInteger(activity.startedTick) || activity.startedTick < 0 || !Number.isSafeInteger(activity.lastTick) || activity.lastTick < activity.startedTick) {
-    throw codedError35("MIGRATION_INVALID", "activity V1 tidak valid");
+    throw codedError36("MIGRATION_INVALID", "activity V1 tidak valid");
   }
-  if (!isPlainObject47(oldLifeState.inventory)) {
-    throw codedError35("MIGRATION_INVENTORY_MISSING", "inventory V1 wajib ada untuk dipetakan ke legacy-inventory");
+  if (!isPlainObject48(oldLifeState.inventory)) {
+    throw codedError36("MIGRATION_INVENTORY_MISSING", "inventory V1 wajib ada untuk dipetakan ke legacy-inventory");
   }
   for (const key of ["foodUnits", "waterUnits"]) {
     if (!Number.isSafeInteger(oldLifeState.inventory[key]) || oldLifeState.inventory[key] < 0) {
-      throw codedError35("MIGRATION_INVALID", "inventory." + key + " wajib integer >= 0");
+      throw codedError36("MIGRATION_INVALID", "inventory." + key + " wajib integer >= 0");
     }
   }
   const legacyInventory = {
@@ -18111,13 +19648,13 @@ function migrateLifeStateV1ToV2(oldLifeState, character, worldTime, ruleset = {}
   if (rules.knownLocationIds !== void 0 && rules.knownLocationIds !== null) {
     const known = rules.knownLocationIds instanceof Set ? rules.knownLocationIds : new Set(rules.knownLocationIds);
     if (locationId !== null && !known.has(locationId)) {
-      throw codedError35("MIGRATION_LOCATION_UNKNOWN", "locationId tidak dikenal ruleset: " + locationId);
+      throw codedError36("MIGRATION_LOCATION_UNKNOWN", "locationId tidak dikenal ruleset: " + locationId);
     }
   }
   if (Array.isArray(rules.occupancyClaims)) {
     for (const claim of rules.occupancyClaims) {
-      if (isPlainObject47(claim) && claim.occupancyKey === locationId && claim.characterId !== character.identity.id) {
-        throw codedError35(
+      if (isPlainObject48(claim) && claim.occupancyKey === locationId && claim.characterId !== character.identity.id) {
+        throw codedError36(
           "MIGRATION_OCCUPANCY_CONFLICT",
           "occupancy " + String(locationId) + " sudah diklaim " + String(claim.characterId) + "; migrasi gagal seluruhnya (NPC tidak dipindah diam-diam)"
         );
@@ -18125,14 +19662,14 @@ function migrateLifeStateV1ToV2(oldLifeState, character, worldTime, ruleset = {}
     }
   }
   const bio = character.biological;
-  if (!isPlainObject47(bio) || !Number.isSafeInteger(bio.ageTicks) || bio.ageTicks < 0) {
-    throw codedError35("MIGRATION_INVALID", "character.biological.ageTicks wajib integer >= 0");
+  if (!isPlainObject48(bio) || !Number.isSafeInteger(bio.ageTicks) || bio.ageTicks < 0) {
+    throw codedError36("MIGRATION_INVALID", "character.biological.ageTicks wajib integer >= 0");
   }
   if (!Number.isSafeInteger(oldLifeState.lastUpdatedTick) || oldLifeState.lastUpdatedTick < 0) {
-    throw codedError35("MIGRATION_INVALID", "lastUpdatedTick V1 wajib integer >= 0");
+    throw codedError36("MIGRATION_INVALID", "lastUpdatedTick V1 wajib integer >= 0");
   }
   if (oldLifeState.lastUpdatedTick > currentTick) {
-    throw codedError35("MIGRATION_INVALID", "lastUpdatedTick V1 melebihi worldTime.tick");
+    throw codedError36("MIGRATION_INVALID", "lastUpdatedTick V1 melebihi worldTime.tick");
   }
   const lifeStateV2 = {
     schemaVersion: 2,
@@ -18154,9 +19691,9 @@ function migrateLifeStateV1ToV2(oldLifeState, character, worldTime, ruleset = {}
     lastUpdatedTick: oldLifeState.lastUpdatedTick,
     ageTicks: bio.ageTicks
   };
-  const check = validateLifeStateV2(lifeStateV2, { needDefinitions: registry2, currentTick });
+  const check = validateLifeStateV2(lifeStateV2, { needDefinitions: registry3, currentTick });
   if (!check.valid) {
-    throw codedError35(
+    throw codedError36(
       "MIGRATION_INVALID",
       "hasil V2 tidak valid: " + check.errors.map((e) => e.path + " (" + e.expected + ")").join("; ")
     );
@@ -18174,8 +19711,8 @@ function migrateLifeStateV1ToV2(oldLifeState, character, worldTime, ruleset = {}
   };
 }
 function applyMigratedToDraft(draft, payload) {
-  if (!isPlainObject47(payload) || !isPlainObject47(payload.lifeStateV2) || !isPlainObject47(payload.legacyInventory)) {
-    throw codedError35("MIGRATION_INVALID", "payload LIFE_STATE_MIGRATED wajib {lifeStateV2, legacyInventory, ...}");
+  if (!isPlainObject48(payload) || !isPlainObject48(payload.lifeStateV2) || !isPlainObject48(payload.legacyInventory)) {
+    throw codedError36("MIGRATION_INVALID", "payload LIFE_STATE_MIGRATED wajib {lifeStateV2, legacyInventory, ...}");
   }
   if (!Array.isArray(draft.lifeStatesV2)) draft.lifeStatesV2 = [];
   const v2 = canonicalClone(payload.lifeStateV2);
@@ -18192,22 +19729,22 @@ function applyMigratedToDraft(draft, payload) {
 function lifeStateMigratedReducer(draft, event) {
   applyMigratedToDraft(draft, event.payload);
 }
-function migrateCharacterLifeState(manager14, characterId, ruleset = {}) {
+function migrateCharacterLifeState(manager15, characterId, ruleset = {}) {
   const fn = "migrateCharacterLifeState";
-  assertManager29(manager14, fn);
+  assertManager29(manager15, fn);
   if (!isNonEmptyString40(characterId)) throw new TypeError(fn + ": characterId wajib string tidak kosong");
-  const state = manager14.getState();
+  const { state, revision } = migrationView(manager15);
   const existing = findLifeStateV2(state, characterId);
   if (existing) {
     return { ok: true, alreadyMigrated: true, changed: false, entry: canonicalClone(existing), events: [] };
   }
   const oldLifeState = (Array.isArray(state.lifeStates) ? state.lifeStates : []).find((e) => e && e.characterId === characterId);
   if (!oldLifeState) {
-    throw codedError35("MIGRATION_SOURCE_NOT_FOUND", "LifeState V1 tidak ditemukan untuk karakter: " + characterId);
+    throw codedError36("MIGRATION_SOURCE_NOT_FOUND", "LifeState V1 tidak ditemukan untuk karakter: " + characterId);
   }
   const character = (Array.isArray(state.characters) ? state.characters : []).find((c) => c && c.identity && c.identity.id === characterId);
   if (!character) {
-    throw codedError35("MIGRATION_SOURCE_NOT_FOUND", "Character tidak ditemukan: " + characterId);
+    throw codedError36("MIGRATION_SOURCE_NOT_FOUND", "Character tidak ditemukan: " + characterId);
   }
   const rules = {
     knownLocationIds: (Array.isArray(state.locations) ? state.locations : []).map((l) => l && l.id),
@@ -18223,37 +19760,40 @@ function migrateCharacterLifeState(manager14, characterId, ruleset = {}) {
     diagnostics: migrated.diagnostics,
     policyVersion: migrated.policyVersion
   };
-  const result = manager14.dispatchNew(
-    {
+  const result = dispatchSystemCommand(manager15, {
+    systemId: "character-engine",
+    reads: ["character.biology", "character.needs", "character.identity", "world.locations", "world.time"],
+    expectedRevision: revision,
+    event: {
       type: "LIFE_STATE_MIGRATED",
       targetIds: [characterId],
       causeType: "SYSTEM",
       payload,
       effects: [{ system: "character-engine", description: "LifeState " + characterId + " dimigrasi M1.1 \u2192 V2" }]
     },
-    (draft) => {
+    mutator: (draft) => {
       applyMigratedToDraft(draft, payload);
     }
-  );
+  });
   if (!result.ok) return { ok: false, changed: false, result };
   return {
     ok: true,
     changed: true,
     events: [result.event],
-    entry: canonicalClone(findLifeStateV2(manager14.getState(), characterId)),
+    entry: canonicalClone(findLifeStateV2(migrationView(manager15, ["character.biology"]).state, characterId)),
     legacyInventory: migrated.legacyInventory,
     diagnostics: migrated.diagnostics
   };
 }
-function migrateAllLifeStates(manager14, ruleset = {}) {
+function migrateAllLifeStates(manager15, ruleset = {}) {
   const fn = "migrateAllLifeStates";
-  assertManager29(manager14, fn);
-  const state = manager14.getState();
+  assertManager29(manager15, fn);
+  const { state } = migrationView(manager15, ["character.needs"]);
   const migratedIds = [];
   const skippedIds = [];
   for (const entry of Array.isArray(state.lifeStates) ? state.lifeStates : []) {
     if (!entry || !isNonEmptyString40(entry.characterId)) continue;
-    const result = migrateCharacterLifeState(manager14, entry.characterId, ruleset);
+    const result = migrateCharacterLifeState(manager15, entry.characterId, ruleset);
     if (result.alreadyMigrated) skippedIds.push(entry.characterId);
     else migratedIds.push(entry.characterId);
   }
@@ -18274,8 +19814,8 @@ function failure2(applied, state, firstFailure) {
     firstDifference: null
   };
 }
-function timeAdvancedReducer(draft, event, ctx) {
-  const clock = ctx && ctx.clock;
+function timeAdvancedReducer(draft, event, ctx2) {
+  const clock = ctx2 && ctx2.clock;
   const payload = event.payload;
   if (!isObject2(payload) || !isObject2(payload.toTime)) {
     throw new Error("TIME_ADVANCED: payload.toTime wajib berupa objek WorldTime");
@@ -18583,8 +20123,8 @@ function npcPopulationCreatedReducer(draft, event) {
   for (const entry of personalities) draft.personalities.push(canonicalClone(entry));
   if (hasEmotions) for (const entry of emotions) draft.emotions.push(canonicalClone(entry));
 }
-function emotionStimulusAppliedReducer(draft, event, ctx) {
-  const clock = ctx && ctx.clock;
+function emotionStimulusAppliedReducer(draft, event, ctx2) {
+  const clock = ctx2 && ctx2.clock;
   const payload = event.payload;
   const fail3 = (code, message) => {
     throw new Error(code + ": " + message);
@@ -18631,8 +20171,8 @@ function emotionStimulusAppliedReducer(draft, event, ctx) {
   }
   applyEmotionStimulusToDraft(draft, payload, targetTick, clock.calendar.minutesPerHour);
 }
-function emotionDecayAppliedReducer(draft, event, ctx) {
-  const clock = ctx && ctx.clock;
+function emotionDecayAppliedReducer(draft, event, ctx2) {
+  const clock = ctx2 && ctx2.clock;
   const payload = event.payload;
   const fail3 = (code, message) => {
     throw new Error(code + ": " + message);
@@ -18664,11 +20204,11 @@ function emotionDecayAppliedReducer(draft, event, ctx) {
   if (!anyChange) fail3("EMOTION_DECAY_NOOP", "event decay tidak mengubah entri mana pun; event no-op tidak boleh diterbitkan");
   draft.emotions = planned;
 }
-function memoryStoredReducer(draft, event, ctx) {
+function memoryStoredReducer(draft, event, ctx2) {
   const fail3 = (code, message) => {
     throw new Error(code + ": " + message);
   };
-  const clock = ctx && ctx.clock;
+  const clock = ctx2 && ctx2.clock;
   const record = event.payload;
   if (!isObject2(record)) fail3("MEMORY_RECORD_INVALID", "payload MEMORY_STORED wajib MemoryRecord lengkap");
   const shape = validateMemoryRecord(record, "memory");
@@ -18724,11 +20264,11 @@ function memoryStoredReducer(draft, event, ctx) {
   }
   applyMemoryStoredToDraft(draft, record);
 }
-function workingMemoryUpdatedReducer(draft, event, ctx) {
+function workingMemoryUpdatedReducer(draft, event, ctx2) {
   const fail3 = (code, message) => {
     throw new Error(code + ": " + message);
   };
-  const clock = ctx && ctx.clock;
+  const clock = ctx2 && ctx2.clock;
   const payload = event.payload;
   if (!isObject2(payload)) fail3("WORKING_MEMORY_PAYLOAD_INVALID", "payload WORKING_MEMORY_UPDATED wajib objek {ownerId, memoryIds}");
   for (const key of Object.keys(payload)) {
@@ -18802,7 +20342,7 @@ function firstStateDifference(actual, expected) {
 }
 function replayEvents(initialSnapshot, events, options2 = {}) {
   if (!Array.isArray(events)) throw new TypeError("replayEvents: events harus berupa array");
-  const registry2 = { ...DEFAULT_REPLAY_REDUCERS, ...options2.reducers || {} };
+  const registry3 = { ...DEFAULT_REPLAY_REDUCERS, ...options2.reducers || {} };
   const tx = new TransactionManager(null);
   let snapshot = initialSnapshot;
   if (snapshot && typeof snapshot === "object" && typeof snapshot.snapshot === "function" && typeof snapshot.getState === "function") {
@@ -18844,9 +20384,9 @@ function replayEvents(initialSnapshot, events, options2 = {}) {
     }
     const contractErrors = tx.validate(normalized, draft);
     if (contractErrors.length > 0) return fail3("REPLAY_INVALID_EVENT", contractErrors.join("; "));
-    const reducer = registry2[normalized.type];
+    const reducer = registry3[normalized.type];
     if (typeof reducer !== "function") {
-      return fail3("REPLAY_UNSUPPORTED", 'tipe event "' + String(normalized.type) + '" tidak didukung registry replay (didukung: ' + Object.keys(registry2).join(", ") + "); replay dinyatakan gagal secara jujur, bukan pura-pura berhasil");
+      return fail3("REPLAY_UNSUPPORTED", 'tipe event "' + String(normalized.type) + '" tidak didukung registry replay (didukung: ' + Object.keys(registry3).join(", ") + "); replay dinyatakan gagal secara jujur, bukan pura-pura berhasil");
     }
     const candidate2 = canonicalClone(draft);
     try {
@@ -18880,7 +20420,7 @@ function replayEvents(initialSnapshot, events, options2 = {}) {
 }
 function replaySegments(initialSnapshot, segments, options2 = {}) {
   if (!Array.isArray(segments)) throw new TypeError("replaySegments: segments harus berupa array");
-  const registry2 = { ...DEFAULT_REPLAY_REDUCERS, ...options2.reducers || {} };
+  const registry3 = { ...DEFAULT_REPLAY_REDUCERS, ...options2.reducers || {} };
   const tx = new TransactionManager(null);
   let snapshot = initialSnapshot;
   if (snapshot && typeof snapshot === "object" && typeof snapshot.snapshot === "function" && typeof snapshot.getState === "function") {
@@ -18950,9 +20490,9 @@ function replaySegments(initialSnapshot, segments, options2 = {}) {
         groupFailed = fail3("REPLAY_INVALID_EVENT", contractErrors.join("; "), reportId);
         break;
       }
-      const reducer = registry2[normalized.type];
+      const reducer = registry3[normalized.type];
       if (typeof reducer !== "function") {
-        groupFailed = fail3("REPLAY_UNSUPPORTED", 'tipe event "' + String(normalized.type) + '" tidak didukung registry replay (didukung: ' + Object.keys(registry2).join(", ") + "); replay dinyatakan gagal secara jujur, bukan pura-pura berhasil", reportId);
+        groupFailed = fail3("REPLAY_UNSUPPORTED", 'tipe event "' + String(normalized.type) + '" tidak didukung registry replay (didukung: ' + Object.keys(registry3).join(", ") + "); replay dinyatakan gagal secara jujur, bukan pura-pura berhasil", reportId);
         break;
       }
       try {
@@ -19178,7 +20718,7 @@ var MEMORY_RETRIEVAL_QUERY_FIELDS = Object.freeze([
   "sort",
   "limit"
 ]);
-function isPlainObject48(v) {
+function isPlainObject49(v) {
   if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
   const proto = Object.getPrototypeOf(v);
   return proto === Object.prototype || proto === null;
@@ -19186,8 +20726,8 @@ function isPlainObject48(v) {
 function isNonEmptyString41(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function assertManager30(manager14, fnName) {
-  if (!manager14 || typeof manager14.getState !== "function") {
+function assertManager30(manager15, fnName) {
+  if (!manager15 || typeof manager15.getState !== "function") {
     throw new TypeError(fnName + ": manager wajib WorldManager (dengan getState())");
   }
 }
@@ -19265,10 +20805,10 @@ var COMPARATORS = Object.freeze({
   // timestamp.tick asc, lalu importance desc, confidence desc, ID asc.
   oldest: (a, b) => tickOf(a) - tickOf(b) || b.importance - a.importance || b.confidence - a.confidence || compareIdAsc(a.id, b.id)
 });
-function retrieveMemories(manager14, query) {
+function retrieveMemories(manager15, query) {
   const fn = "retrieveMemories";
-  assertManager30(manager14, fn);
-  if (!isPlainObject48(query)) {
+  assertManager30(manager15, fn);
+  if (!isPlainObject49(query)) {
     throw new TypeError(fn + ": query wajib plain object {ownerId, ...}");
   }
   for (const key of Object.keys(query)) {
@@ -19280,9 +20820,15 @@ function retrieveMemories(manager14, query) {
     throw new TypeError(fn + ": ownerId wajib string tidak kosong");
   }
   const ownerId = query.ownerId;
-  const state = manager14.getState();
+  const { view } = createManagerReadView(manager15, "memory-engine");
+  const state = {
+    memories: view.read("memory.longTerm"),
+    characters: view.read("character.identity"),
+    locations: view.read("world.locations"),
+    currentTime: view.read("world.time").currentTime
+  };
   if (!state || typeof state !== "object") {
-    throw new TypeError(fn + ": manager.getState() tidak mengembalikan state dunia");
+    throw new TypeError(fn + ": read view tidak mengembalikan state dunia");
   }
   const currentTick = state.currentTime ? state.currentTime.tick : void 0;
   if (!Number.isInteger(currentTick) || currentTick < 0) {
@@ -19466,26 +21012,45 @@ var EMOTION_V2_FIELDS = Object.freeze([
   "lastUpdatedTick",
   "lastStimulusType"
 ]);
-function isPlainObject49(v) {
+function isPlainObject50(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString42(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError36(code, message) {
+function codedError37(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
 }
-function assertManager31(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager31(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function psychologyView(manager15, domains = ["psychology.motivation", "psychology.conflict", "character.identity", "character.needs", "knowledge.beliefs", "society.relationships", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "psychology-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("psychology.personality")) state.personalities = view.read("psychology.personality");
+  if (domains.includes("psychology.emotion")) state.emotions = view.read("psychology.emotion");
+  if (domains.includes("psychology.motivation")) state.motivations = view.read("psychology.motivation");
+  if (domains.includes("psychology.conflict")) state.internalConflicts = view.read("psychology.conflict");
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("character.needs")) {
+    const needs = view.read("character.needs");
+    state.lifeStates = needs.lifeStates;
+    state.lifeStatesV2 = needs.lifeStatesV2;
+  }
+  if (domains.includes("knowledge.beliefs")) Object.assign(state, view.read("knowledge.beliefs"));
+  if (domains.includes("society.relationships")) state.relationships = view.read("society.relationships");
+  if (domains.includes("world.events")) state.eventLog = view.read("world.events");
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function validateEmotionStateV2(entry, path = "emotionV2") {
   const errors = [];
   const err32 = (p, expected, actual) => errors.push({ path: p, expected, actual });
-  if (!isPlainObject49(entry)) {
+  if (!isPlainObject50(entry)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: entry === null ? "null" : typeof entry }] };
   }
   for (const key of Object.keys(entry)) {
@@ -19518,7 +21083,7 @@ function createEmotionStateV2(characterId, { tick = 0, valence = 50, arousal = 2
   return entry;
 }
 function adaptEmotionV1ToV2(entryV1) {
-  if (!isPlainObject49(entryV1)) throw new TypeError("adaptEmotionV1ToV2: entryV1 wajib objek emosi");
+  if (!isPlainObject50(entryV1)) throw new TypeError("adaptEmotionV1ToV2: entryV1 wajib objek emosi");
   return createEmotionStateV2(entryV1.characterId, {
     tick: entryV1.lastUpdatedTick,
     valence: entryV1.valence,
@@ -19540,7 +21105,7 @@ var EMOTION_STIMULUS_RULE_FIELDS = Object.freeze([
 function validateEmotionRule(rule4, path) {
   const errors = [];
   const err32 = (p, expected, actual) => errors.push({ path: p, expected, actual });
-  if (!isPlainObject49(rule4)) return [{ path, expected: "plain object", actual: typeof rule4 }];
+  if (!isPlainObject50(rule4)) return [{ path, expected: "plain object", actual: typeof rule4 }];
   for (const key of Object.keys(rule4)) {
     if (!EMOTION_STIMULUS_RULE_FIELDS.includes(key)) err32(path + "." + key, "tidak ada (schema tertutup)", "field asing");
   }
@@ -19563,8 +21128,8 @@ function validateEmotionRule(rule4, path) {
 }
 function evaluateEmotionStimulus(readView4, stimulus, policy2 = {}) {
   const fn = "evaluateEmotionStimulus";
-  if (!isPlainObject49(readView4)) throw new TypeError(fn + ": readView wajib objek state");
-  if (!isPlainObject49(stimulus)) throw new TypeError(fn + ": stimulus wajib objek StimulusContext");
+  if (!isPlainObject50(readView4)) throw new TypeError(fn + ": readView wajib objek state");
+  if (!isPlainObject50(stimulus)) throw new TypeError(fn + ": stimulus wajib objek StimulusContext");
   for (const key of Object.keys(stimulus)) {
     if (!["eventId", "eventType", "characterId", "appraisalTags", "valenceDelta", "arousalDelta", "stimulusType", "tick"].includes(key)) {
       throw new TypeError(fn + ": field stimulus tidak dikenal: " + key);
@@ -19592,14 +21157,14 @@ function evaluateEmotionStimulus(readView4, stimulus, policy2 = {}) {
   rules.forEach((rule4, i) => {
     const ruleErrors = validateEmotionRule(rule4, "policy.rules[" + i + "]");
     if (ruleErrors.length > 0) {
-      throw codedError36("EMOTION_RULE_INVALID", ruleErrors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+      throw codedError37("EMOTION_RULE_INVALID", ruleErrors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     }
     if (seenRuleIds.has(rule4.ruleId)) {
-      throw codedError36("EMOTION_RULE_DUPLICATE", "ruleId duplikat: " + rule4.ruleId);
+      throw codedError37("EMOTION_RULE_DUPLICATE", "ruleId duplikat: " + rule4.ruleId);
     }
     seenRuleIds.add(rule4.ruleId);
   });
-  const targetTick = stimulus.tick ?? (isPlainObject49(readView4.currentTime) ? readView4.currentTime.tick : void 0);
+  const targetTick = stimulus.tick ?? (isPlainObject50(readView4.currentTime) ? readView4.currentTime.tick : void 0);
   if (!Number.isSafeInteger(targetTick) || targetTick < 0) {
     throw new TypeError(fn + ": tick stimulus/readView.currentTime.tick wajib integer >= 0");
   }
@@ -19643,7 +21208,7 @@ function evaluateEmotionStimulus(readView4, stimulus, policy2 = {}) {
   };
 }
 function advanceEmotionDecayOnDraft(draft, fromTick, toTick, policy2 = {}) {
-  if (!isPlainObject49(draft)) throw new TypeError("advanceEmotionDecay: draft wajib objek state");
+  if (!isPlainObject50(draft)) throw new TypeError("advanceEmotionDecay: draft wajib objek state");
   if (!Number.isSafeInteger(fromTick) || !Number.isSafeInteger(toTick) || toTick < fromTick || fromTick < 0) {
     throw new RangeError("advanceEmotionDecay: wajib 0 <= fromTick <= toTick integer");
   }
@@ -19654,7 +21219,7 @@ function getPsychologySnapshot(characterId, readView4) {
   if (!isNonEmptyString42(characterId)) {
     throw new TypeError("getPsychologySnapshot: characterId wajib string tidak kosong");
   }
-  if (!isPlainObject49(readView4)) throw new TypeError("getPsychologySnapshot: readView wajib objek state");
+  if (!isPlainObject50(readView4)) throw new TypeError("getPsychologySnapshot: readView wajib objek state");
   if (Array.isArray(readView4.characters)) {
     const known = readView4.characters.some((c) => c && c.identity && c.identity.id === characterId);
     if (!known) return null;
@@ -19672,30 +21237,34 @@ function getPsychologySnapshot(characterId, readView4) {
     internalConflicts
   };
 }
-function dispatchPsychologyEvents(manager14, steps) {
+function dispatchPsychologyEvents(manager15, steps, reads) {
   const events = [];
   for (const step of steps) {
-    const result = manager14.dispatchNew(
-      {
+    const { revision } = psychologyView(manager15, reads);
+    const result = dispatchSystemCommand(manager15, {
+      systemId: "psychology-engine",
+      reads,
+      expectedRevision: revision,
+      event: {
         type: step.type,
         targetIds: step.targetIds,
         causeType: "SYSTEM",
         payload: step.payload,
         effects: [{ system: "character-engine", description: step.description }]
       },
-      (draft) => {
+      mutator: (draft) => {
         step.apply(draft, step.payload);
       }
-    );
+    });
     if (!result.ok) return { ok: false, failedEventType: step.type, result, events };
     events.push(result.event);
   }
   return { ok: true, events };
 }
-function applyMotivationEvaluation(manager14, event, options2 = {}) {
+function applyMotivationEvaluation(manager15, event, options2 = {}) {
   const fn = "applyMotivationEvaluation";
-  assertManager31(manager14, fn);
-  const state = manager14.getState();
+  assertManager31(manager15, fn);
+  const { state } = psychologyView(manager15);
   const candidates = evaluateMotivationTriggers(state, event, options2);
   if (candidates.length === 0) return { ok: true, candidates, events: [] };
   const steps = [];
@@ -19725,40 +21294,44 @@ function applyMotivationEvaluation(manager14, event, options2 = {}) {
       });
     }
   }
-  const dispatched = dispatchPsychologyEvents(manager14, steps);
+  const dispatched = dispatchPsychologyEvents(
+    manager15,
+    steps,
+    ["psychology.motivation", "psychology.conflict", "character.identity", "character.needs", "knowledge.beliefs", "society.relationships", "world.time"]
+  );
   if (!dispatched.ok) return { ok: false, candidates, ...dispatched };
   return { ok: true, candidates, events: dispatched.events };
 }
-function applyInternalConflictEvaluation(manager14, characterId, options2 = {}) {
+function applyInternalConflictEvaluation(manager15, characterId, options2 = {}) {
   const fn = "applyInternalConflictEvaluation";
-  assertManager31(manager14, fn);
-  const state = manager14.getState();
+  assertManager31(manager15, fn);
+  const { state } = psychologyView(manager15, ["psychology.motivation", "psychology.conflict"]);
   const evaluation = evaluateInternalConflicts(characterId, state, options2);
   if (!evaluation.conflict || evaluation.alreadyExists) {
     return { ok: true, created: false, evaluation, events: [] };
   }
-  const dispatched = dispatchPsychologyEvents(manager14, [{
+  const dispatched = dispatchPsychologyEvents(manager15, [{
     type: "INTERNAL_CONFLICT_CREATED",
     targetIds: [characterId],
     description: "Konflik internal " + characterId + " terdeteksi (tension " + evaluation.conflict.tensionMilli + ")",
     payload: { conflict: evaluation.conflict, pairs: evaluation.pairs },
     apply: applyInternalConflictCreatedToDraft
-  }]);
+  }], ["psychology.motivation", "psychology.conflict"]);
   if (!dispatched.ok) return { ok: false, created: false, evaluation, ...dispatched };
   return { ok: true, created: true, evaluation, events: dispatched.events };
 }
-function updateMotivationStatus(manager14, motivationId, statusAfter) {
+function updateMotivationStatus(manager15, motivationId, statusAfter) {
   const fn = "updateMotivationStatus";
-  assertManager31(manager14, fn);
+  assertManager31(manager15, fn);
   if (!isNonEmptyString42(motivationId)) throw new TypeError(fn + ": motivationId wajib string tidak kosong");
   if (!["satisfied", "suppressed", "active"].includes(statusAfter)) {
     throw new RangeError(fn + ": statusAfter harus satisfied|suppressed|active (expired lewat expireMotivations)");
   }
-  const state = manager14.getState();
+  const { state } = psychologyView(manager15, ["psychology.motivation", "world.time"]);
   const existing = (state.motivations ?? []).find((m) => m && m.id === motivationId);
-  if (!existing) throw codedError36("MOTIVATION_NOT_FOUND", "motivasi tidak ditemukan: " + motivationId);
+  if (!existing) throw codedError37("MOTIVATION_NOT_FOUND", "motivasi tidak ditemukan: " + motivationId);
   if (existing.status === "expired") {
-    throw codedError36("MOTIVATION_INVALID", "motivasi expired bersifat terminal: " + motivationId);
+    throw codedError37("MOTIVATION_INVALID", "motivasi expired bersifat terminal: " + motivationId);
   }
   if (existing.status === statusAfter) {
     return { ok: true, changed: false, motivation: canonicalClone(existing), events: [] };
@@ -19768,20 +21341,20 @@ function updateMotivationStatus(manager14, motivationId, statusAfter) {
     status: statusAfter,
     updatedTick: state.currentTime.tick
   };
-  const dispatched = dispatchPsychologyEvents(manager14, [{
+  const dispatched = dispatchPsychologyEvents(manager15, [{
     type: "MOTIVATION_UPDATED",
     targetIds: [existing.characterId],
     description: "Status motivasi " + motivationId + " \u2192 " + statusAfter,
     payload: { motivation: after, reason: "explicit-status" },
     apply: applyMotivationUpdatedToDraft
-  }]);
+  }], ["psychology.motivation", "world.time"]);
   if (!dispatched.ok) return { ok: false, changed: false, ...dispatched };
   return { ok: true, changed: true, motivation: after, events: dispatched.events };
 }
-function expireMotivations(manager14) {
+function expireMotivations(manager15) {
   const fn = "expireMotivations";
-  assertManager31(manager14, fn);
-  const state = manager14.getState();
+  assertManager31(manager15, fn);
+  const { state } = psychologyView(manager15, ["psychology.motivation", "psychology.conflict", "world.time"]);
   const nowTick2 = state.currentTime.tick;
   const expiring = (state.motivations ?? []).filter((m) => m && m.status === "active" && m.expiresTick !== null && m.expiresTick <= nowTick2).sort((a, b) => a.id < b.id ? -1 : 1);
   if (expiring.length === 0) return { ok: true, expiredIds: [], resolvedConflictIds: [], events: [] };
@@ -19796,9 +21369,9 @@ function expireMotivations(manager14) {
       applyMotivationUpdatedToDraft(draft, payload);
     }
   }));
-  const dispatched = dispatchPsychologyEvents(manager14, steps);
+  const dispatched = dispatchPsychologyEvents(manager15, steps, ["psychology.motivation", "world.time"]);
   if (!dispatched.ok) return { ok: false, expiredIds, resolvedConflictIds: [], ...dispatched };
-  const afterState = manager14.getState();
+  const { state: afterState } = psychologyView(manager15, ["psychology.conflict", "world.time"]);
   const affected = (afterState.internalConflicts ?? []).filter((c) => c && c.status === "active" && c.motiveIds.some((id) => expiredIds.includes(id))).sort((a, b) => a.id < b.id ? -1 : 1);
   const resolveSteps = affected.map((c) => ({
     type: "INTERNAL_CONFLICT_RESOLVED",
@@ -19812,7 +21385,7 @@ function expireMotivations(manager14) {
     },
     apply: applyInternalConflictResolvedToDraft
   }));
-  const resolved = dispatchPsychologyEvents(manager14, resolveSteps);
+  const resolved = dispatchPsychologyEvents(manager15, resolveSteps, ["psychology.conflict", "world.time"]);
   if (!resolved.ok) return { ok: false, expiredIds, resolvedConflictIds: [], events: dispatched.events, ...resolved };
   return {
     ok: true,
@@ -19821,18 +21394,18 @@ function expireMotivations(manager14) {
     events: [...dispatched.events, ...resolved.events]
   };
 }
-function resolveInternalConflict(manager14, conflictId, resolutionId) {
+function resolveInternalConflict(manager15, conflictId, resolutionId) {
   const fn = "resolveInternalConflict";
-  assertManager31(manager14, fn);
+  assertManager31(manager15, fn);
   if (!isNonEmptyString42(conflictId)) throw new TypeError(fn + ": conflictId wajib string tidak kosong");
   if (!isNonEmptyString42(resolutionId)) throw new TypeError(fn + ": resolutionId wajib string tidak kosong");
-  const state = manager14.getState();
+  const { state } = psychologyView(manager15, ["psychology.conflict", "world.time"]);
   const conflict = (state.internalConflicts ?? []).find((c) => c && c.id === conflictId);
-  if (!conflict) throw codedError36("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
+  if (!conflict) throw codedError37("CONFLICT_NOT_FOUND", "konflik tidak ditemukan: " + conflictId);
   if (conflict.status !== "active") {
-    throw codedError36("CONFLICT_INVALID", "konflik tidak berstatus active: " + conflictId);
+    throw codedError37("CONFLICT_INVALID", "konflik tidak berstatus active: " + conflictId);
   }
-  const dispatched = dispatchPsychologyEvents(manager14, [{
+  const dispatched = dispatchPsychologyEvents(manager15, [{
     type: "INTERNAL_CONFLICT_RESOLVED",
     targetIds: [conflict.characterId],
     description: "Konflik " + conflictId + " ter-resolve: " + resolutionId,
@@ -19843,33 +21416,43 @@ function resolveInternalConflict(manager14, conflictId, resolutionId) {
       resolvedTick: state.currentTime.tick
     },
     apply: applyInternalConflictResolvedToDraft
-  }]);
+  }], ["psychology.conflict", "world.time"]);
   if (!dispatched.ok) return { ok: false, ...dispatched };
   return { ok: true, events: dispatched.events };
 }
 
 // living-world/perception/perception-engine.js
-function isPlainObject50(v) {
+function isPlainObject51(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString43(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError37(code, message) {
+function codedError38(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
 }
-function assertManager32(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager32(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function perceptionView(manager15, domains = ["knowledge.observations", "knowledge.beliefs", "knowledge.factsKnown", "character.identity", "world.time"]) {
+  const { view, revision } = createManagerReadView(manager15, "perception-engine");
+  const state = { currentTime: { tick: 0 } };
+  if (domains.includes("knowledge.observations")) state.observations = view.read("knowledge.observations");
+  if (domains.includes("knowledge.beliefs")) Object.assign(state, view.read("knowledge.beliefs"));
+  if (domains.includes("knowledge.factsKnown")) state.knowledgeFacts = view.read("knowledge.factsKnown");
+  if (domains.includes("character.identity")) state.characters = view.read("character.identity");
+  if (domains.includes("world.time")) state.currentTime = view.read("world.time").currentTime;
+  return { state, revision };
 }
 function knownCharacterIds2(state) {
   return new Set((Array.isArray(state.characters) ? state.characters : []).map((c) => c && c.identity && c.identity.id).filter(isNonEmptyString43));
 }
 function getBelief(readView4, ownerId, beliefId) {
-  if (!isPlainObject50(readView4)) throw new TypeError("getBelief: readView wajib objek state");
+  if (!isPlainObject51(readView4)) throw new TypeError("getBelief: readView wajib objek state");
   if (!isNonEmptyString43(ownerId) || !isNonEmptyString43(beliefId)) {
     throw new TypeError("getBelief: ownerId/beliefId wajib string tidak kosong");
   }
@@ -19878,9 +21461,9 @@ function getBelief(readView4, ownerId, beliefId) {
   return canonicalClone(belief);
 }
 function getKnownFacts(readView4, ownerId, filter = {}) {
-  if (!isPlainObject50(readView4)) throw new TypeError("getKnownFacts: readView wajib objek state");
+  if (!isPlainObject51(readView4)) throw new TypeError("getKnownFacts: readView wajib objek state");
   if (!isNonEmptyString43(ownerId)) throw new TypeError("getKnownFacts: ownerId wajib string tidak kosong");
-  if (!isPlainObject50(filter)) throw new TypeError("getKnownFacts: filter wajib objek");
+  if (!isPlainObject51(filter)) throw new TypeError("getKnownFacts: filter wajib objek");
   for (const key of Object.keys(filter)) {
     if (!["accessLevel", "propositionKey"].includes(key)) {
       throw new TypeError("getKnownFacts: field filter tidak dikenal: " + key);
@@ -19888,21 +21471,25 @@ function getKnownFacts(readView4, ownerId, filter = {}) {
   }
   return (Array.isArray(readView4.knowledgeFacts) ? readView4.knowledgeFacts : []).filter((f) => f && f.ownerId === ownerId && (filter.accessLevel === void 0 || f.accessLevel === filter.accessLevel) && (filter.propositionKey === void 0 || f.propositionKey === filter.propositionKey)).map((f) => canonicalClone(f)).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
-function dispatchSteps(manager14, steps) {
+function dispatchSteps(manager15, steps, reads) {
   const events = [];
   for (const step of steps) {
-    const result = manager14.dispatchNew(
-      {
+    const { revision } = perceptionView(manager15, reads);
+    const result = dispatchSystemCommand(manager15, {
+      systemId: "perception-engine",
+      reads,
+      expectedRevision: revision,
+      event: {
         type: step.type,
         targetIds: step.targetIds,
         causeType: "SYSTEM",
         payload: step.payload,
         effects: [{ system: "character-engine", description: step.description }]
       },
-      (draft) => {
+      mutator: (draft) => {
         step.apply(draft, step.payload);
       }
-    );
+    });
     if (!result.ok) return { ok: false, failedEventType: step.type, result, events };
     events.push(result.event);
   }
@@ -19911,21 +21498,21 @@ function dispatchSteps(manager14, steps) {
 function beliefForProposition(state, ownerId, propositionKey) {
   return (Array.isArray(state.beliefs) ? state.beliefs : []).find((b) => b && b.ownerId === ownerId && b.status !== "retracted" && createPropositionKey(b.subjectRef, b.predicate, b.value) === propositionKey) ?? null;
 }
-function ingestObservation(manager14, inputOrRecord, options2 = {}) {
+function ingestObservation(manager15, inputOrRecord, options2 = {}) {
   const fn = "ingestObservation";
-  assertManager32(manager14, fn);
-  if (!isPlainObject50(inputOrRecord)) throw new TypeError(fn + ": input wajib objek observasi/record");
-  const state = manager14.getState();
+  assertManager32(manager15, fn);
+  if (!isPlainObject51(inputOrRecord)) throw new TypeError(fn + ": input wajib objek observasi/record");
+  const { state } = perceptionView(manager15);
   const known = knownCharacterIds2(state);
   const currentTick = state.currentTime.tick;
   let record;
   if (isNonEmptyString43(inputOrRecord.id) && Object.prototype.hasOwnProperty.call(inputOrRecord, "visibilityPolicyVersion")) {
     const check = validateObservationRecord(inputOrRecord);
     if (!check.valid) {
-      throw codedError37("OBSERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+      throw codedError38("OBSERVATION_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     }
     if (!known.has(inputOrRecord.observerId)) {
-      throw codedError37("OBSERVATION_OBSERVER_UNKNOWN", "observer tidak terdaftar: " + inputOrRecord.observerId);
+      throw codedError38("OBSERVATION_OBSERVER_UNKNOWN", "observer tidak terdaftar: " + inputOrRecord.observerId);
     }
     validateObservationValue(inputOrRecord.predicate, inputOrRecord.value, options2.predicateRegistry ?? null);
     record = canonicalClone(inputOrRecord);
@@ -19966,7 +21553,7 @@ function ingestObservation(manager14, inputOrRecord, options2 = {}) {
     payload: { observation: record },
     apply: applyObservationRecordedToDraft
   }];
-  const sim = canonicalClone(manager14.getState());
+  const sim = canonicalClone(state);
   applyObservationRecordedToDraft(sim, { observation: record });
   let belief = beliefForProposition(sim, record.observerId, propositionKey);
   let createdBelief = false;
@@ -20031,7 +21618,7 @@ function ingestObservation(manager14, inputOrRecord, options2 = {}) {
     };
     const factCheck = validateKnowledgeFact(knowledgeFact);
     if (!factCheck.valid) {
-      throw codedError37("KNOWLEDGE_INVALID", factCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+      throw codedError38("KNOWLEDGE_INVALID", factCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     }
     steps.push({
       type: "KNOWLEDGE_ACQUIRED",
@@ -20041,7 +21628,11 @@ function ingestObservation(manager14, inputOrRecord, options2 = {}) {
       apply: applyKnowledgeAcquiredToDraft
     });
   }
-  const dispatched = dispatchSteps(manager14, steps);
+  const dispatched = dispatchSteps(
+    manager15,
+    steps,
+    ["knowledge.observations", "knowledge.beliefs", "knowledge.factsKnown", "character.identity", "world.time"]
+  );
   if (!dispatched.ok) return { ok: false, duplicate: false, ...dispatched };
   return {
     ok: true,
@@ -20053,13 +21644,13 @@ function ingestObservation(manager14, inputOrRecord, options2 = {}) {
     events: dispatched.events
   };
 }
-function updateBeliefFromEvidence(manager14, beliefId, input2) {
+function updateBeliefFromEvidence(manager15, beliefId, input2) {
   const fn = "updateBeliefFromEvidence";
-  assertManager32(manager14, fn);
+  assertManager32(manager15, fn);
   if (!isNonEmptyString43(beliefId)) throw new TypeError(fn + ": beliefId wajib string tidak kosong");
-  const state = manager14.getState();
+  const { state } = perceptionView(manager15, ["knowledge.observations", "knowledge.beliefs", "knowledge.factsKnown", "world.time"]);
   const beliefBefore = findBelief(state, beliefId);
-  if (!beliefBefore) throw codedError37("BELIEF_NOT_FOUND", "belief tidak ditemukan: " + beliefId);
+  if (!beliefBefore) throw codedError38("BELIEF_NOT_FOUND", "belief tidak ditemukan: " + beliefId);
   const sim = canonicalClone(state);
   const simulated = applyEvidenceToDraft(sim, beliefId, input2);
   if (!simulated.added) {
@@ -20111,7 +21702,11 @@ function updateBeliefFromEvidence(manager14, beliefId, input2) {
       });
     }
   }
-  const dispatched = dispatchSteps(manager14, steps);
+  const dispatched = dispatchSteps(
+    manager15,
+    steps,
+    ["knowledge.observations", "knowledge.beliefs", "knowledge.factsKnown", "world.time"]
+  );
   if (!dispatched.ok) return { ok: false, duplicate: false, changed: false, ...dispatched };
   return {
     ok: true,
@@ -20123,13 +21718,13 @@ function updateBeliefFromEvidence(manager14, beliefId, input2) {
     events: dispatched.events
   };
 }
-function retractBelief(manager14, beliefId) {
+function retractBelief(manager15, beliefId) {
   const fn = "retractBelief";
-  assertManager32(manager14, fn);
+  assertManager32(manager15, fn);
   if (!isNonEmptyString43(beliefId)) throw new TypeError(fn + ": beliefId wajib string tidak kosong");
-  const state = manager14.getState();
+  const { state } = perceptionView(manager15, ["knowledge.beliefs", "world.time"]);
   const belief = findBelief(state, beliefId);
-  if (!belief) throw codedError37("BELIEF_NOT_FOUND", "belief tidak ditemukan: " + beliefId);
+  if (!belief) throw codedError38("BELIEF_NOT_FOUND", "belief tidak ditemukan: " + beliefId);
   if (belief.status === "retracted") {
     return { ok: true, changed: false, belief: canonicalClone(belief), events: [] };
   }
@@ -20138,13 +21733,13 @@ function retractBelief(manager14, beliefId) {
     status: "retracted",
     updatedTick: state.currentTime.tick
   };
-  const dispatched = dispatchSteps(manager14, [{
+  const dispatched = dispatchSteps(manager15, [{
     type: "BELIEF_RETRACTED",
     targetIds: [belief.ownerId],
     description: "Belief " + beliefId + " diretraksi eksplisit",
     payload: { belief: after },
     apply: applyBeliefUpdatedToDraft
-  }]);
+  }], ["knowledge.beliefs", "world.time"]);
   if (!dispatched.ok) return { ok: false, changed: false, ...dispatched };
   return { ok: true, changed: true, belief: after, events: dispatched.events };
 }
@@ -20154,10 +21749,25 @@ var COGNITION_COOLDOWN_TICKS = 15;
 function isNonEmptyString44(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function assertManager33(manager14, fn) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchNew !== "function") {
+function assertManager33(manager15, fn) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchNew !== "function") {
     throw new TypeError(fn + ": manager wajib WorldManager (dengan getState/dispatchNew)");
   }
+}
+function cognitionState(manager15) {
+  const { view } = createManagerReadView(manager15, "cognition-engine");
+  const state = {};
+  state.goals = view.read("cognition.goals");
+  Object.assign(state, view.read("cognition.plans"));
+  state.decisionRecords = view.read("cognition.decisions");
+  state.characters = view.read("character.identity");
+  const needs = view.read("character.needs");
+  state.lifeStates = needs.lifeStates;
+  state.lifeStatesV2 = needs.lifeStatesV2;
+  state.motivations = view.read("psychology.motivation");
+  Object.assign(state, view.read("knowledge.beliefs"));
+  state.currentTime = view.read("world.time").currentTime;
+  return state;
 }
 function getLastDecisionTick(state, ownerId) {
   let last = null;
@@ -20168,13 +21778,13 @@ function getLastDecisionTick(state, ownerId) {
   }
   return last;
 }
-function runCognitionCycle(manager14, ownerId, options2 = {}) {
+function runCognitionCycle(manager15, ownerId, options2 = {}) {
   const fn = "runCognitionCycle";
-  assertManager33(manager14, fn);
+  assertManager33(manager15, fn);
   if (!isNonEmptyString44(ownerId)) throw new TypeError(fn + ": ownerId wajib string tidak kosong");
-  const sweep = sweepGoalDeadlines(manager14);
+  const sweep = sweepGoalDeadlines(manager15);
   if (!sweep.ok) return { ok: false, ownerId, stage: "sweepGoalDeadlines", sweep, events: sweep.events ?? [] };
-  const stateAfterSweep = manager14.getState();
+  const stateAfterSweep = cognitionState(manager15);
   const tick = options2.tick ?? stateAfterSweep.currentTime.tick;
   if (!Number.isSafeInteger(tick) || tick < 0) throw new RangeError(fn + ": tick wajib integer >= 0");
   const events = [...sweep.events ?? []];
@@ -20201,7 +21811,7 @@ function runCognitionCycle(manager14, ownerId, options2 = {}) {
       };
     }
   }
-  const upserted = upsertGoals(manager14, ownerId, {
+  const upserted = upsertGoals(manager15, ownerId, {
     rules: options2.rules ?? null,
     tick,
     targets: options2.targets,
@@ -20214,7 +21824,7 @@ function runCognitionCycle(manager14, ownerId, options2 = {}) {
     else if (candidate2.decision === "update") summary.goalsUpdated += 1;
   }
   events.push(...upserted.events.map((e) => e.type ? e : e));
-  const stateNow = manager14.getState();
+  const stateNow = cognitionState(manager15);
   const activeGoalIds = (Array.isArray(stateNow.goals) ? stateNow.goals : []).filter((g) => g && g.ownerId === ownerId && g.status === "active").map((g) => g.id).sort();
   const evaluation = evaluateActionCandidates(ownerId, activeGoalIds, canonicalClone(stateNow), {
     actions: options2.actions ?? [],
@@ -20222,17 +21832,17 @@ function runCognitionCycle(manager14, ownerId, options2 = {}) {
     policyVersion: options2.policyVersion
   });
   summary.evaluation = evaluation;
-  const recorded = recordDecisions(manager14, evaluation, { tick });
+  const recorded = recordDecisions(manager15, evaluation, { tick });
   if (!recorded.ok) return { ...summary, ok: false, stage: "recordDecisions", recorded };
   summary.decisionsRecorded = recorded.events.length;
   events.push(...recorded.events);
   const selected = evaluation.candidates.find((c) => c.selected) ?? null;
   if (Array.isArray(options2.plannerActions) && selected) {
-    const existing = (Array.isArray(manager14.getState().plans) ? manager14.getState().plans : []).some((p) => p && p.goalId === selected.goalId && (p.status === "proposed" || p.status === "active" || p.status === "blocked"));
+    const existing = (Array.isArray(cognitionState(manager15).plans) ? cognitionState(manager15).plans : []).some((p) => p && p.goalId === selected.goalId && (p.status === "proposed" || p.status === "active" || p.status === "blocked"));
     if (existing) {
       summary.planSkippedReason = "PLAN_ALREADY_EXISTS";
     } else {
-      const planned = createPlan(manager14, selected.goalId, {
+      const planned = createPlan(manager15, selected.goalId, {
         actions: options2.plannerActions,
         initialFacts: options2.initialFacts ?? options2.facts ?? [],
         goalEffectId: options2.goalEffectId,
@@ -20419,7 +22029,7 @@ function isRouteCurrent(routeResult, map) {
 // living-world/presentation/world-read-model.js
 var READ_MODEL_KIND = "world-read-model";
 var READ_MODEL_SCHEMA_VERSION = 1;
-function isPlainObject51(v) {
+function isPlainObject52(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function deepFreeze(value) {
@@ -20427,7 +22037,7 @@ function deepFreeze(value) {
     for (const item of value) deepFreeze(item);
     return Object.freeze(value);
   }
-  if (isPlainObject51(value)) {
+  if (isPlainObject52(value)) {
     for (const item of Object.values(value)) deepFreeze(item);
     return Object.freeze(value);
   }
@@ -20456,7 +22066,7 @@ function pickSorted(state, field) {
   return canonicalClone(Array.isArray(state[field]) ? state[field] : []);
 }
 function buildWorldReadModel(state, options2 = {}) {
-  if (!isPlainObject51(state)) throw new TypeError("buildWorldReadModel: state wajib plain object");
+  if (!isPlainObject52(state)) throw new TypeError("buildWorldReadModel: state wajib plain object");
   const model = {
     kind: READ_MODEL_KIND,
     schemaVersion: READ_MODEL_SCHEMA_VERSION,
@@ -20470,12 +22080,15 @@ function buildWorldReadModel(state, options2 = {}) {
     wars: pickSorted(state, "wars"),
     weatherStates: pickSorted(state, "weatherStates"),
     worldFlags: pickSorted(state, "worldFlags"),
-    occupancies: pickSorted(state, "occupancies")
+    occupancies: pickSorted(state, "occupancies"),
+    // Koreksi Tahap E: peta dunia (termasuk tiles) agar presentasi Pixel2D
+    // menampilkan data dunia aktual dari committed state, bukan grid khayalan.
+    maps: pickSorted(state, "maps")
   };
   return deepFreeze(model);
 }
 function assertReadModelFresh(model, state) {
-  if (!isPlainObject51(model) || model.kind !== READ_MODEL_KIND) {
+  if (!isPlainObject52(model) || model.kind !== READ_MODEL_KIND) {
     throw new TypeError("assertReadModelFresh: model wajib WorldReadModel");
   }
   const currentRevision = Number.isSafeInteger(state?.revision) ? state.revision : 0;
@@ -20487,19 +22100,19 @@ function assertReadModelFresh(model, state) {
   return true;
 }
 function getCharacterView(model, characterId) {
-  if (!isPlainObject51(model) || !Array.isArray(model.characters)) return null;
+  if (!isPlainObject52(model) || !Array.isArray(model.characters)) return null;
   const found = model.characters.find((c) => c && c.characterId === characterId);
   return found ?? null;
 }
-function createWorldReadModelStore(manager14, options2 = {}) {
-  if (!manager14 || typeof manager14.getState !== "function") {
+function createWorldReadModelStore(manager15, options2 = {}) {
+  if (!manager15 || typeof manager15.getState !== "function") {
     throw new TypeError("createWorldReadModelStore: manager wajib menyediakan getState()");
   }
-  let current = buildWorldReadModel(manager14.getState(), options2);
+  let current = buildWorldReadModel(manager15.getState(), options2);
   const pending = /* @__PURE__ */ new Map();
   const store = {
     update() {
-      const state = manager14.getState();
+      const state = manager15.getState();
       const revision = Number.isSafeInteger(state.revision) ? state.revision : 0;
       if (revision === current.revision) return current;
       current = buildWorldReadModel(state, options2);
@@ -20539,13 +22152,13 @@ function createWorldReadModelStore(manager14, options2 = {}) {
 var ASSET_ENTRY_FIELDS = Object.freeze(["entityType", "state", "direction", "assetId"]);
 var ASSET_DIRECTIONS = Object.freeze(["north", "south", "east", "west"]);
 var FALLBACK_ASSET_ID = "asset:fallback-placeholder";
-function isPlainObject52(v) {
+function isPlainObject53(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString45(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError38(code, message) {
+function codedError39(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -20555,7 +22168,7 @@ function assetKey(entityType, state, direction) {
 }
 function validateAssetEntry(entry, path = "assetEntry") {
   const errors = [];
-  if (!isPlainObject52(entry)) {
+  if (!isPlainObject53(entry)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: entry === null ? "null" : typeof entry }] };
   }
   for (const key of Object.keys(entry)) {
@@ -20579,10 +22192,10 @@ function createAssetManifest(entries = [], options2 = {}) {
   for (const entry of entries) {
     const check = validateAssetEntry(entry);
     if (!check.valid) {
-      throw codedError38("ASSET_MANIFEST_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+      throw codedError39("ASSET_MANIFEST_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     }
     const key = assetKey(entry.entityType, entry.state, entry.direction);
-    if (byKey.has(key)) throw codedError38("ASSET_DUPLICATE", "entri manifest duplikat: " + key);
+    if (byKey.has(key)) throw codedError39("ASSET_DUPLICATE", "entri manifest duplikat: " + key);
     byKey.set(key, Object.freeze({ ...entry }));
   }
   const fallbackAssetId = isNonEmptyString45(options2.fallbackAssetId) ? options2.fallbackAssetId : FALLBACK_ASSET_ID;
@@ -20599,15 +22212,15 @@ function createAssetManifest(entries = [], options2 = {}) {
     }
   });
 }
-function resolveAsset(manifest4, visual) {
-  if (!manifest4 || typeof manifest4.get !== "function") {
+function resolveAsset(manifest6, visual) {
+  if (!manifest6 || typeof manifest6.get !== "function") {
     throw new TypeError("resolveAsset: manifest wajib dari createAssetManifest");
   }
-  if (!isPlainObject52(visual)) throw new TypeError("resolveAsset: visual wajib {entityType, state, direction}");
+  if (!isPlainObject53(visual)) throw new TypeError("resolveAsset: visual wajib {entityType, state, direction}");
   const direction = ASSET_DIRECTIONS.includes(visual.direction) ? visual.direction : "south";
-  const entry = manifest4.get(visual.entityType, visual.state, direction) ?? manifest4.get(visual.entityType, visual.state, "south");
+  const entry = manifest6.get(visual.entityType, visual.state, direction) ?? manifest6.get(visual.entityType, visual.state, "south");
   if (entry) return Object.freeze({ assetId: entry.assetId, fallback: false });
-  return Object.freeze({ assetId: manifest4.fallbackAssetId ?? FALLBACK_ASSET_ID, fallback: true });
+  return Object.freeze({ assetId: manifest6.fallbackAssetId ?? FALLBACK_ASSET_ID, fallback: true });
 }
 
 // living-world/perchance/pixel2d/input-adapter.js
@@ -20633,7 +22246,7 @@ var WASD_ALTERNATES = Object.freeze({
   moveWest: "a",
   moveEast: "d"
 });
-function isPlainObject53(v) {
+function isPlainObject54(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString46(v) {
@@ -20645,13 +22258,13 @@ function keyMatches(eventKey, mappedKey) {
   return eventKey.toLowerCase() === mappedKey.toLowerCase();
 }
 function createPixel2DInputAdapter(options2 = {}) {
-  if (!isPlainObject53(options2) || !isNonEmptyString46(options2.playerId)) {
+  if (!isPlainObject54(options2) || !isNonEmptyString46(options2.playerId)) {
     throw new TypeError("createPixel2DInputAdapter: options.playerId wajib string tidak kosong");
   }
-  const customActions = new Set(isPlainObject53(options2.keymap) ? Object.keys(options2.keymap) : []);
+  const customActions = new Set(isPlainObject54(options2.keymap) ? Object.keys(options2.keymap) : []);
   const keymap = {
     ...DEFAULT_KEYMAP,
-    ...isPlainObject53(options2.keymap) ? options2.keymap : {}
+    ...isPlainObject54(options2.keymap) ? options2.keymap : {}
   };
   let nextSeq = 1;
   const adapter = {
@@ -20662,13 +22275,13 @@ function createPixel2DInputAdapter(options2 = {}) {
       return Object.freeze({ ...keymap });
     },
     handleKey(eventLike, context = {}) {
-      if (!isPlainObject53(eventLike) || typeof eventLike.key !== "string") return null;
+      if (!isPlainObject54(eventLike) || typeof eventLike.key !== "string") return null;
       if (eventLike.ctrlKey || eventLike.metaKey || eventLike.altKey) return null;
       if (!Number.isSafeInteger(context.issuedAtTick) || context.issuedAtTick < 0) {
         throw new TypeError("handleKey: context.issuedAtTick wajib integer >= 0 dari read model dunia");
       }
       let intentType = null;
-      let parameters = canonicalClone(isPlainObject53(context.parameters) ? context.parameters : {});
+      let parameters = canonicalClone(isPlainObject54(context.parameters) ? context.parameters : {});
       for (const [action, direction] of Object.entries(DIRECTION_KEYS)) {
         const matchesMapped = keyMatches(eventLike.key, keymap[action]);
         const matchesWasd = !customActions.has(action) && typeof WASD_ALTERNATES[action] === "string" && eventLike.key.toLowerCase() === WASD_ALTERNATES[action];
@@ -20716,7 +22329,7 @@ function createPixel2DInputAdapter(options2 = {}) {
         issuedAtTick: context.issuedAtTick,
         intentType: allowed[action],
         targetRef: context.targetRef ?? null,
-        parameters: canonicalClone(isPlainObject53(context.parameters) ? context.parameters : {}),
+        parameters: canonicalClone(isPlainObject54(context.parameters) ? context.parameters : {}),
         clientContextVersion: options2.clientContextVersion ?? "pixel2d-v1"
       });
       nextSeq += 1;
@@ -20725,14 +22338,75 @@ function createPixel2DInputAdapter(options2 = {}) {
   };
   return Object.freeze(adapter);
 }
+var STEP_MOVE_DELTAS = Object.freeze({
+  north: Object.freeze([0, -1]),
+  south: Object.freeze([0, 1]),
+  west: Object.freeze([-1, 0]),
+  east: Object.freeze([1, 0])
+});
+function createStepMoveExecutor(options2 = {}) {
+  if (!isPlainObject54(options2)) {
+    throw new TypeError("createStepMoveExecutor: options wajib plain object");
+  }
+  if (options2.speedMmPerTick !== void 0 && (!Number.isSafeInteger(options2.speedMmPerTick) || options2.speedMmPerTick < 1)) {
+    throw new RangeError("createStepMoveExecutor: speedMmPerTick wajib integer >= 1");
+  }
+  return function pixelStepMoveExecutor(manager15, intent2) {
+    const direction = intent2?.parameters?.direction;
+    const delta = STEP_MOVE_DELTAS[direction];
+    if (!delta || intent2.intentType !== "move-to") {
+      return { ok: false, reason: "NOT_A_MOVE_INTENT" };
+    }
+    const { view } = createManagerReadView(manager15, "player-engine");
+    const routes = view.read("spatial.routes");
+    const state = {
+      maps: view.read("spatial.maps"),
+      occupancies: view.read("spatial.occupancy"),
+      movements: routes.movements,
+      currentTime: view.read("world.time").currentTime
+    };
+    const pos = findEntityPosition(state, intent2.playerId);
+    if (!pos) return { ok: false, reason: "PLAYER_NOT_PLACED" };
+    const map = findMap(state, pos.mapId);
+    if (!map) return { ok: false, reason: "MAP_NOT_FOUND" };
+    const dest = { x: pos.x + delta[0], y: pos.y + delta[1] };
+    const speed = options2.speedMmPerTick ?? map.tileSizeMm;
+    let label = state.currentTime.tick;
+    while (findMovement(state, createMovementId(intent2.playerId, label))) label += 1;
+    const started = startMovement(
+      manager15,
+      intent2.playerId,
+      [{ x: pos.x, y: pos.y }, dest],
+      { speedMmPerTick: speed, tick: label }
+    );
+    if (!started.ok) return { ok: false, reason: started.reason };
+    const advanced = advanceMovement(
+      manager15,
+      intent2.playerId,
+      stepDurationTicks(map.tileSizeMm, speed),
+      { tick: label }
+    );
+    if (!advanced.ok) {
+      try {
+        cancelMovement(manager15, intent2.playerId);
+      } catch {
+      }
+      return { ok: false, reason: advanced.reason, detail: { blockedAt: dest } };
+    }
+    return {
+      ok: true,
+      detail: { to: { mapId: pos.mapId, x: dest.x, y: dest.y }, movementId: advanced.movement?.id ?? null }
+    };
+  };
+}
 
 // living-world/perchance/pixel2d/ui-time-controls.js
 var TIME_CONTROL_BUTTONS = Object.freeze(["play", "pause", "resume", "sleep"]);
-function isPlainObject54(v) {
+function isPlainObject55(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function describeTimeControls(input2 = {}) {
-  const status = isPlainObject54(input2) && typeof input2.sessionStatus === "string" ? input2.sessionStatus : "STOPPED";
+  const status = isPlainObject55(input2) && typeof input2.sessionStatus === "string" ? input2.sessionStatus : "STOPPED";
   const enabled = {
     play: status === "STOPPED",
     pause: status === "ACTIVE",
@@ -20746,7 +22420,7 @@ function describeTimeControls(input2 = {}) {
   })));
 }
 function createTimeControls(options2 = {}) {
-  const driver = isPlainObject54(options2) ? options2.sessionDriver : null;
+  const driver = isPlainObject55(options2) ? options2.sessionDriver : null;
   const hasDriver = !!driver && typeof driver.getStatus === "function" && typeof driver.start === "function" && typeof driver.pause === "function" && typeof driver.resume === "function" && typeof driver.advancePlayerActivity === "function";
   let sleepSeq = 0;
   const missing = () => ({ ok: false, reason: "SESSION_DRIVER_MISSING" });
@@ -20784,7 +22458,7 @@ function createTimeControls(options2 = {}) {
 var DEFAULT_CAMERA = Object.freeze({ x: 0, y: 0 });
 var DEFAULT_VIEWPORT = Object.freeze({ widthTiles: 16, heightTiles: 12 });
 var DEFAULT_ENTITY_TYPE = "character";
-function isPlainObject55(v) {
+function isPlainObject56(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function intOr(value, fallback) {
@@ -20799,7 +22473,7 @@ function interpolateSpritePosition(from, to, alphaMilli) {
   });
 }
 function buildFrame(readModel, options2 = {}) {
-  if (!isPlainObject55(readModel) || readModel.kind !== "world-read-model") {
+  if (!isPlainObject56(readModel) || readModel.kind !== "world-read-model") {
     throw new TypeError("buildFrame: readModel wajib WorldReadModel dari buildWorldReadModel");
   }
   const camera = {
@@ -20811,8 +22485,8 @@ function buildFrame(readModel, options2 = {}) {
     heightTiles: Math.max(1, intOr(options2.viewport?.heightTiles, DEFAULT_VIEWPORT.heightTiles))
   };
   const entityType = typeof options2.entityType === "string" && options2.entityType.trim().length > 0 ? options2.entityType : DEFAULT_ENTITY_TYPE;
-  const visuals = isPlainObject55(options2.entityVisuals) ? options2.entityVisuals : {};
-  const manifest4 = options2.manifest && typeof options2.manifest.get === "function" ? options2.manifest : null;
+  const visuals = isPlainObject56(options2.entityVisuals) ? options2.entityVisuals : {};
+  const manifest6 = options2.manifest && typeof options2.manifest.get === "function" ? options2.manifest : null;
   const mapIdFilter = typeof options2.mapId === "string" && options2.mapId.trim().length > 0 ? options2.mapId : null;
   const occupantsByCoord = /* @__PURE__ */ new Map();
   for (const occupancy of Array.isArray(readModel.occupancies) ? readModel.occupancies : []) {
@@ -20843,7 +22517,7 @@ function buildFrame(readModel, options2 = {}) {
     const visual = visuals[character.characterId] ?? {};
     const state = typeof visual.state === "string" && visual.state.trim().length > 0 ? visual.state : character.status ?? "unknown";
     const direction = typeof visual.direction === "string" && visual.direction.trim().length > 0 ? visual.direction : "south";
-    const resolved = manifest4 ? resolveAsset(manifest4, { entityType, state, direction }) : { assetId: FALLBACK_ASSET_ID, fallback: true };
+    const resolved = manifest6 ? resolveAsset(manifest6, { entityType, state, direction }) : { assetId: FALLBACK_ASSET_ID, fallback: true };
     const { x, y } = character.position;
     sprites.push(Object.freeze({
       entityId: character.characterId,
@@ -20870,22 +22544,22 @@ function buildFrame(readModel, options2 = {}) {
     unpositionedEntityIds: Object.freeze(unpositionedEntityIds.sort())
   });
 }
-function drawFrame(ctx, frame, options2 = {}) {
-  if (!ctx || typeof ctx.fillRect !== "function") {
+function drawFrame(ctx2, frame, options2 = {}) {
+  if (!ctx2 || typeof ctx2.fillRect !== "function") {
     throw new TypeError("drawFrame: ctx wajib menyediakan fillRect (canvas 2d-like)");
   }
-  if (!isPlainObject55(frame) || !Array.isArray(frame.tiles) || !Array.isArray(frame.sprites)) {
+  if (!isPlainObject56(frame) || !Array.isArray(frame.tiles) || !Array.isArray(frame.sprites)) {
     throw new TypeError("drawFrame: frame wajib hasil buildFrame");
   }
   const tileSize = Math.max(1, intOr(options2.tileSize, 32));
   for (const tile of frame.tiles) {
-    ctx.fillStyle = tile.occupantIds.length > 0 ? "#8a7a5a" : "#33475b";
-    ctx.fillRect(tile.screenX * tileSize, tile.screenY * tileSize, tileSize, tileSize);
+    ctx2.fillStyle = tile.occupantIds.length > 0 ? "#8a7a5a" : "#33475b";
+    ctx2.fillRect(tile.screenX * tileSize, tile.screenY * tileSize, tileSize, tileSize);
   }
   for (const sprite of frame.sprites) {
     if (!sprite.visible) continue;
-    ctx.fillStyle = sprite.fallback ? "#ff00ff" : "#e8d8a0";
-    ctx.fillRect(sprite.screenX * tileSize, sprite.screenY * tileSize, tileSize, tileSize);
+    ctx2.fillStyle = sprite.fallback ? "#ff00ff" : "#e8d8a0";
+    ctx2.fillRect(sprite.screenX * tileSize, sprite.screenY * tileSize, tileSize, tileSize);
   }
   return canonicalClone({ drawnTiles: frame.tiles.length, drawnSprites: frame.sprites.filter((s) => s.visible).length });
 }
@@ -20914,13 +22588,13 @@ var SNAPSHOT_ENVELOPE_V2_FIELDS = Object.freeze([
 ]);
 var SESSION_STATE_FIELDS = Object.freeze(["status", "remainderNumerator"]);
 var SESSION_LIFECYCLE_STATUSES = Object.freeze(["STOPPED", "ACTIVE", "PAUSED"]);
-function isPlainObject56(v) {
+function isPlainObject57(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString47(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError39(code, message) {
+function codedError40(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -20930,7 +22604,7 @@ function err31(errors, path, expected, actual) {
 }
 function validateSessionState(sessionState, path = "sessionState") {
   const errors = [];
-  if (!isPlainObject56(sessionState)) {
+  if (!isPlainObject57(sessionState)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: sessionState === null ? "null" : typeof sessionState }] };
   }
   for (const key of Object.keys(sessionState)) {
@@ -20962,23 +22636,23 @@ function resolveV1Snapshot(input2) {
   if (input2 && typeof input2.snapshot === "function" && typeof input2.getState === "function") {
     return input2.snapshot();
   }
-  if (isPlainObject56(input2) && isPlainObject56(input2.state)) return canonicalClone(input2);
+  if (isPlainObject57(input2) && isPlainObject57(input2.state)) return canonicalClone(input2);
   throw new TypeError("createSnapshotEnvelopeV2: input wajib snapshot v1 atau WorldManager");
 }
 function createSnapshotEnvelopeV2(input2, options2 = {}) {
   const snapshot = resolveV1Snapshot(input2);
   const state = snapshot.state;
-  if (!isPlainObject56(state)) {
-    throw codedError39("ENVELOPE_INVALID", "snapshot.state wajib plain object");
+  if (!isPlainObject57(state)) {
+    throw codedError40("ENVELOPE_INVALID", "snapshot.state wajib plain object");
   }
   const sessionState = options2.sessionState ?? { status: "STOPPED", remainderNumerator: 0 };
   const sessionCheck = validateSessionState(sessionState);
   if (!sessionCheck.valid) {
-    throw codedError39("ENVELOPE_INVALID", sessionCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    throw codedError40("ENVELOPE_INVALID", sessionCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
   const policyVersions = options2.policyVersions ?? {};
-  if (!isPlainObject56(policyVersions) || Object.values(policyVersions).some((v) => !isNonEmptyString47(v))) {
-    throw codedError39("ENVELOPE_INVALID", "policyVersions wajib Record<string,string tidak kosong>");
+  if (!isPlainObject57(policyVersions) || Object.values(policyVersions).some((v) => !isNonEmptyString47(v))) {
+    throw codedError40("ENVELOPE_INVALID", "policyVersions wajib Record<string,string tidak kosong>");
   }
   const nextEventSeq = Number.isSafeInteger(state.nextEventSeq) ? state.nextEventSeq : Array.isArray(state.eventLog) ? state.eventLog.length + 1 : 1;
   const body = {
@@ -21002,7 +22676,7 @@ function createSnapshotEnvelopeV2(input2, options2 = {}) {
 }
 function validateSnapshotEnvelopeV2(envelope, path = "envelope") {
   const errors = [];
-  if (!isPlainObject56(envelope)) {
+  if (!isPlainObject57(envelope)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: envelope === null ? "null" : typeof envelope }] };
   }
   for (const key of Object.keys(envelope)) {
@@ -21031,12 +22705,12 @@ function validateSnapshotEnvelopeV2(envelope, path = "envelope") {
   for (const field of ["engineVersion", "worldId", "rulesetHash", "manifestHash", "stateHash", "envelopeHash"]) {
     if (!isNonEmptyString47(envelope[field])) err31(errors, path + "." + field, "string tidak kosong", envelope[field]);
   }
-  if (!isPlainObject56(envelope.policyVersions) || Object.values(envelope.policyVersions ?? {}).some((v) => !isNonEmptyString47(v))) {
+  if (!isPlainObject57(envelope.policyVersions) || Object.values(envelope.policyVersions ?? {}).some((v) => !isNonEmptyString47(v))) {
     err31(errors, path + ".policyVersions", "Record<string,string tidak kosong>", typeof envelope.policyVersions);
   }
   const sessionCheck = validateSessionState(envelope.sessionState, path + ".sessionState");
   for (const e of sessionCheck.errors) errors.push(e);
-  if (!isPlainObject56(envelope.state)) {
+  if (!isPlainObject57(envelope.state)) {
     err31(errors, path + ".state", "plain object WorldState", typeof envelope.state);
     return { valid: false, errors };
   }
@@ -21070,22 +22744,22 @@ function validateSnapshotEnvelopeV2(envelope, path = "envelope") {
   return { valid: errors.length === 0, errors };
 }
 function isSnapshotEnvelopeV2(value) {
-  return isPlainObject56(value) && value.kind === SNAPSHOT_ENVELOPE_V2_KIND && value.schemaVersion === SNAPSHOT_ENVELOPE_V2_SCHEMA_VERSION && Object.prototype.hasOwnProperty.call(value, "envelopeHash");
+  return isPlainObject57(value) && value.kind === SNAPSHOT_ENVELOPE_V2_KIND && value.schemaVersion === SNAPSHOT_ENVELOPE_V2_SCHEMA_VERSION && Object.prototype.hasOwnProperty.call(value, "envelopeHash");
 }
 function detectSnapshotSchemaVersion(value) {
-  if (!isPlainObject56(value)) return null;
+  if (!isPlainObject57(value)) return null;
   if (isSnapshotEnvelopeV2(value)) return 2;
-  if (value.kind === SNAPSHOT_ENVELOPE_V2_KIND && (value.schemaVersion === 1 || value.version === 1) && isPlainObject56(value.state)) return 1;
+  if (value.kind === SNAPSHOT_ENVELOPE_V2_KIND && (value.schemaVersion === 1 || value.version === 1) && isPlainObject57(value.state)) return 1;
   return null;
 }
 function assertSupportedSnapshotSchema(value) {
   const version = detectSnapshotSchemaVersion(value);
   if (version === 2) return 2;
   if (version === 1) return 1;
-  if (isPlainObject56(value) && Number.isSafeInteger(value.schemaVersion) && value.schemaVersion > 2) {
-    throw codedError39("FUTURE_SCHEMA_VERSION", "schema snapshot masa depan tidak didukung: " + value.schemaVersion);
+  if (isPlainObject57(value) && Number.isSafeInteger(value.schemaVersion) && value.schemaVersion > 2) {
+    throw codedError40("FUTURE_SCHEMA_VERSION", "schema snapshot masa depan tidak didukung: " + value.schemaVersion);
   }
-  throw codedError39("SNAPSHOT_SCHEMA_UNKNOWN", "format snapshot tidak dikenal");
+  throw codedError40("SNAPSHOT_SCHEMA_UNKNOWN", "format snapshot tidak dikenal");
 }
 function envelopeToV1Snapshot(envelope) {
   return {
@@ -21106,31 +22780,31 @@ function loadSnapshotEnvelopeV2(envelope, options2 = {}) {
   if (!check.valid) {
     const future = check.errors.find((e) => String(e.expected).startsWith("FUTURE_SCHEMA_VERSION"));
     const unknownAlgo = check.errors.find((e) => String(e.expected).startsWith("UNKNOWN_HASH_ALGORITHM"));
-    if (future) throw codedError39("FUTURE_SCHEMA_VERSION", future.expected);
-    if (unknownAlgo) throw codedError39("UNKNOWN_HASH_ALGORITHM", unknownAlgo.expected);
-    throw codedError39("ENVELOPE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+    if (future) throw codedError40("FUTURE_SCHEMA_VERSION", future.expected);
+    if (unknownAlgo) throw codedError40("UNKNOWN_HASH_ALGORITHM", unknownAlgo.expected);
+    throw codedError40("ENVELOPE_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
   }
-  const manager14 = WorldManager.restore(envelopeToV1Snapshot(envelope), options2);
+  const manager15 = WorldManager.restore(envelopeToV1Snapshot(envelope), options2);
   return Object.freeze({
     ok: true,
-    manager: manager14,
+    manager: manager15,
     envelope: canonicalClone(envelope),
     snapshot: envelopeToV1Snapshot(envelope)
   });
 }
-function restoreEnvelopeIntoManager(manager14, envelope, options2 = {}) {
-  if (!manager14 || typeof manager14.loadSnapshot !== "function") {
+function restoreEnvelopeIntoManager(manager15, envelope, options2 = {}) {
+  if (!manager15 || typeof manager15.loadSnapshot !== "function") {
     throw new TypeError("restoreEnvelopeIntoManager: manager wajib WorldManager");
   }
   const candidate2 = loadSnapshotEnvelopeV2(envelope, options2);
-  manager14.loadSnapshot(candidate2.snapshot, options2);
-  return Object.freeze({ ok: true, manager: manager14, envelope: candidate2.envelope });
+  manager15.loadSnapshot(candidate2.snapshot, options2);
+  return Object.freeze({ ok: true, manager: manager15, envelope: candidate2.envelope });
 }
-function envelopeFromManager(manager14, options2 = {}) {
-  if (!manager14 || typeof manager14.snapshot !== "function") {
+function envelopeFromManager(manager15, options2 = {}) {
+  if (!manager15 || typeof manager15.snapshot !== "function") {
     throw new TypeError("envelopeFromManager: manager wajib menyediakan snapshot()");
   }
-  return createSnapshotEnvelopeV2(manager14.snapshot(), options2);
+  return createSnapshotEnvelopeV2(manager15.snapshot(), options2);
 }
 
 // living-world/persistence/migration-registry.js
@@ -21142,13 +22816,13 @@ var MIGRATION_STEP_FIELDS = Object.freeze([
   "validateBefore",
   "validateAfter"
 ]);
-function isPlainObject57(v) {
+function isPlainObject58(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString48(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError40(code, message) {
+function codedError41(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -21156,8 +22830,8 @@ function codedError40(code, message) {
 function runValidator(validator, snapshot, migrationId, phase) {
   if (typeof validator !== "function") return;
   const verdict = validator(canonicalClone(snapshot));
-  if (verdict === false || isPlainObject57(verdict) && verdict.valid === false) {
-    throw codedError40(
+  if (verdict === false || isPlainObject58(verdict) && verdict.valid === false) {
+    throw codedError41(
       "MIGRATION_VALIDATION_FAILED",
       migrationId + " " + phase + " validation failed: " + (verdict?.errors?.map((e) => e.path + " (" + e.expected + ")").join("; ") ?? "false")
     );
@@ -21165,7 +22839,7 @@ function runValidator(validator, snapshot, migrationId, phase) {
 }
 function validateMigrationStep(step, path = "migrationStep") {
   const errors = [];
-  if (!isPlainObject57(step)) {
+  if (!isPlainObject58(step)) {
     return { valid: false, errors: [{ path, expected: "plain object", actual: step === null ? "null" : typeof step }] };
   }
   for (const key of Object.keys(step)) {
@@ -21199,14 +22873,14 @@ function createMigrationRegistry(steps = []) {
   for (const step of steps) {
     const check = validateMigrationStep(step);
     if (!check.valid) {
-      throw codedError40("MIGRATION_STEP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+      throw codedError41("MIGRATION_STEP_INVALID", check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
     }
     if (ids.has(step.migrationId)) {
-      throw codedError40("MIGRATION_DUPLICATE", "migrationId duplikat: " + step.migrationId);
+      throw codedError41("MIGRATION_DUPLICATE", "migrationId duplikat: " + step.migrationId);
     }
     ids.add(step.migrationId);
     if (byFrom.has(step.fromVersion)) {
-      throw codedError40("MIGRATION_DUPLICATE", "step dari versi " + step.fromVersion + " sudah ada");
+      throw codedError41("MIGRATION_DUPLICATE", "step dari versi " + step.fromVersion + " sudah ada");
     }
     byFrom.set(step.fromVersion, Object.freeze({ ...step }));
   }
@@ -21219,33 +22893,33 @@ function createMigrationRegistry(steps = []) {
     }
   });
 }
-function resolveMigrationPath(registry2, fromVersion, toVersion) {
-  if (!registry2 || typeof registry2.getStep !== "function") {
+function resolveMigrationPath(registry3, fromVersion, toVersion) {
+  if (!registry3 || typeof registry3.getStep !== "function") {
     throw new TypeError("resolveMigrationPath: registry wajib dari createMigrationRegistry");
   }
   if (!Number.isSafeInteger(fromVersion) || !Number.isSafeInteger(toVersion)) {
     throw new TypeError("resolveMigrationPath: versi wajib integer");
   }
   if (toVersion < fromVersion) {
-    throw codedError40(
+    throw codedError41(
       "MIGRATION_UNSUPPORTED_DIRECTION",
       "migrasi mundur tidak didukung (rollback = re-point slot, bukan migrasi balik)"
     );
   }
   const path = [];
   for (let version = fromVersion; version < toVersion; version += 1) {
-    const step = registry2.getStep(version);
+    const step = registry3.getStep(version);
     if (!step) {
-      throw codedError40("MIGRATION_GAP", "tidak ada step migrasi dari versi " + version + " ke " + (version + 1));
+      throw codedError41("MIGRATION_GAP", "tidak ada step migrasi dari versi " + version + " ke " + (version + 1));
     }
     path.push(step);
   }
   return Object.freeze(path);
 }
 function validateSnapshotV1ForMigration(snapshot) {
-  if (!isPlainObject57(snapshot) || snapshot.kind !== SNAPSHOT_ENVELOPE_V2_KIND) return false;
+  if (!isPlainObject58(snapshot) || snapshot.kind !== SNAPSHOT_ENVELOPE_V2_KIND) return false;
   if (snapshot.schemaVersion !== 1 && snapshot.version !== 1) return false;
-  if (!isPlainObject57(snapshot.state)) return false;
+  if (!isPlainObject58(snapshot.state)) return false;
   return typeof snapshot.stateHash === "string" && computeHash(snapshot.state) === snapshot.stateHash;
 }
 var SNAPSHOT_V1_TO_V2_MIGRATION = Object.freeze({
@@ -21264,23 +22938,23 @@ var SNAPSHOT_V1_TO_V2_MIGRATION = Object.freeze({
 });
 var DEFAULT_MIGRATION_REGISTRY = createMigrationRegistry([SNAPSHOT_V1_TO_V2_MIGRATION]);
 function migrateSnapshot(snapshot, targetVersion, options2 = {}) {
-  if (!isPlainObject57(snapshot)) throw new TypeError("migrateSnapshot: snapshot wajib plain object");
+  if (!isPlainObject58(snapshot)) throw new TypeError("migrateSnapshot: snapshot wajib plain object");
   const fromVersion = snapshot.schemaVersion;
   if (!Number.isSafeInteger(fromVersion)) {
-    throw codedError40("MIGRATION_SOURCE_INVALID", "snapshot.schemaVersion wajib integer");
+    throw codedError41("MIGRATION_SOURCE_INVALID", "snapshot.schemaVersion wajib integer");
   }
-  const registry2 = options2.registry ?? DEFAULT_MIGRATION_REGISTRY;
-  const path = resolveMigrationPath(registry2, fromVersion, targetVersion);
+  const registry3 = options2.registry ?? DEFAULT_MIGRATION_REGISTRY;
+  const path = resolveMigrationPath(registry3, fromVersion, targetVersion);
   let working = canonicalClone(snapshot);
   const report = [];
   for (const step of path) {
     runValidator(step.validateBefore, working, step.migrationId, "before");
     const migrated = step.migrate(canonicalClone(working));
-    if (!isPlainObject57(migrated)) {
-      throw codedError40("MIGRATION_INVALID_RESULT", step.migrationId + ": migrate wajib mengembalikan plain object");
+    if (!isPlainObject58(migrated)) {
+      throw codedError41("MIGRATION_INVALID_RESULT", step.migrationId + ": migrate wajib mengembalikan plain object");
     }
     if (migrated.schemaVersion !== step.toVersion) {
-      throw codedError40(
+      throw codedError41(
         "MIGRATION_INVALID_RESULT",
         step.migrationId + ": hasil schemaVersion " + String(migrated.schemaVersion) + " \u2260 toVersion " + step.toVersion
       );
@@ -21299,7 +22973,7 @@ function migrateSnapshot(snapshot, targetVersion, options2 = {}) {
 // living-world/persistence/recovery.js
 var ACTIVE_POINTER_KIND = "living-world-active-pointer";
 var ACTIVE_POINTER_FIELDS = Object.freeze(["kind", "worldId", "generation", "slotKey", "envelopeHash"]);
-function isPlainObject58(v) {
+function isPlainObject59(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString49(v) {
@@ -21312,7 +22986,7 @@ function pointerKeyFor(worldId) {
   return worldId + ":activePointer";
 }
 function validatePointer(pointer, worldId) {
-  if (!isPlainObject58(pointer)) return false;
+  if (!isPlainObject59(pointer)) return false;
   if (pointer.kind !== ACTIVE_POINTER_KIND || pointer.worldId !== worldId) return false;
   if (!Number.isSafeInteger(pointer.generation) || pointer.generation < 0) return false;
   if (pointer.slotKey !== slotKeyFor(worldId, pointer.generation)) return false;
@@ -21321,6 +22995,9 @@ function validatePointer(pointer, worldId) {
 function envelopeMatchesPointer(envelope, pointer) {
   const check = validateSnapshotEnvelopeV2(envelope);
   return check.valid && envelope.envelopeHash === pointer.envelopeHash;
+}
+function pointerMatches(actual, intended, worldId) {
+  return validatePointer(actual, worldId) && actual.generation === intended.generation && actual.slotKey === intended.slotKey && actual.envelopeHash === intended.envelopeHash;
 }
 function createTwoSlotJournal(adapter) {
   if (!adapter || typeof adapter.get !== "function" || typeof adapter.set !== "function") {
@@ -21365,15 +23042,55 @@ function createTwoSlotJournal(adapter) {
             errors: check.errors.map((e) => e.path + " (" + e.expected + ")")
           };
         }
-        let generation = options2.generation;
-        if (generation === void 0) {
-          const pointer2 = await readPointer(worldId);
-          generation = pointer2 ? pointer2.generation + 1 : 0;
+        let activePointer = null;
+        try {
+          activePointer = await readPointer(worldId);
+        } catch (pointerReadError) {
+          return { ok: false, reason: "POINTER_READ_FAILED", detail: String(pointerReadError?.message ?? pointerReadError) };
         }
-        if (!Number.isSafeInteger(generation) || generation < 0) {
-          return { ok: false, reason: "GENERATION_INVALID" };
+        let generation = options2.generation;
+        if (generation !== void 0) {
+          if (!Number.isSafeInteger(generation) || generation < 0) {
+            return { ok: false, reason: "GENERATION_INVALID" };
+          }
+          if (activePointer && generation <= activePointer.generation) {
+            return {
+              ok: false,
+              reason: "GENERATION_UNSAFE",
+              generation,
+              detail: "generation eksplisit harus lebih tinggi dari generation aktif " + activePointer.generation
+            };
+          }
+        } else {
+          generation = activePointer ? activePointer.generation + 1 : 0;
+          for (let attempts = 0; attempts < 1e4; attempts++) {
+            let existing = null;
+            try {
+              existing = await adapterGet(slotKeyFor(worldId, generation));
+            } catch {
+              break;
+            }
+            if (!existing || existing.envelopeHash === envelope.envelopeHash) break;
+            generation += 1;
+          }
         }
         const slotKey = slotKeyFor(worldId, generation);
+        if (options2.generation !== void 0 && !options2.allowOverwriteUsedGeneration) {
+          let existing = null;
+          try {
+            existing = await adapterGet(slotKey);
+          } catch {
+            existing = null;
+          }
+          if (existing && existing.envelopeHash !== envelope.envelopeHash) {
+            return {
+              ok: false,
+              reason: "GENERATION_UNSAFE",
+              generation,
+              detail: "generation " + generation + " sudah digunakan envelope berbeda"
+            };
+          }
+        }
         try {
           await adapterSet(slotKey, envelope);
         } catch (writeError) {
@@ -21395,12 +23112,60 @@ function createTwoSlotJournal(adapter) {
           slotKey,
           envelopeHash: envelope.envelopeHash
         };
+        const classifyActualPointer = async (actual) => {
+          if (pointerMatches(actual, pointer, worldId)) {
+            let slot = null;
+            try {
+              slot = await adapterGet(slotKey);
+            } catch {
+              slot = null;
+            }
+            if (slot && envelopeMatchesPointer(slot, pointer)) {
+              return { ok: true, generation, slotKey, pointer: canonicalClone(pointer) };
+            }
+            return { ok: false, reason: "POINTER_COMMIT_UNKNOWN", generation, detail: "pointer menunjuk tujuan tetapi slot tujuan tidak terverifikasi" };
+          }
+          if (activePointer && pointerMatches(actual, activePointer, worldId)) {
+            return { ok: false, reason: "POINTER_WRITE_FAILED", generation, pointerUnchanged: true };
+          }
+          if (!activePointer && actual === null) {
+            return { ok: false, reason: "POINTER_WRITE_FAILED", generation, pointerUnchanged: true };
+          }
+          return { ok: false, reason: "POINTER_COMMIT_UNKNOWN", generation, detail: "pointer aktual tidak cocok tujuan maupun pointer lama" };
+        };
         try {
           await adapterSet(pointerKeyFor(worldId), pointer);
         } catch (pointerError) {
-          return { ok: false, reason: "POINTER_WRITE_FAILED", generation, detail: String(pointerError?.message ?? pointerError) };
+          let actual = null;
+          let readFailed = false;
+          try {
+            actual = await adapterGet(pointerKeyFor(worldId));
+          } catch {
+            readFailed = true;
+          }
+          if (readFailed) {
+            return {
+              ok: false,
+              reason: "POINTER_COMMIT_UNKNOWN",
+              generation,
+              detail: "tulis pointer melempar error dan read-back pointer juga gagal: " + String(pointerError?.message ?? pointerError)
+            };
+          }
+          const classified = await classifyActualPointer(actual);
+          if (classified.ok) {
+            return { ...classified, ambiguousCommitRecovered: true, detail: String(pointerError?.message ?? pointerError) };
+          }
+          return classified;
         }
-        return { ok: true, generation, slotKey };
+        let verified = null;
+        try {
+          verified = await adapterGet(pointerKeyFor(worldId));
+        } catch (verifyError) {
+          return { ok: false, reason: "POINTER_COMMIT_UNKNOWN", generation, detail: "read-back pointer setelah tulis sukses gagal: " + String(verifyError?.message ?? verifyError) };
+        }
+        const verifiedResult = await classifyActualPointer(verified);
+        if (verifiedResult.ok) return verifiedResult;
+        return verifiedResult;
       });
     },
     /** loadActiveEnvelope(worldId): envelope pada pointer aktif, terverifikasi hash. */
@@ -21445,12 +23210,41 @@ function createTwoSlotJournal(adapter) {
             slotKey,
             envelopeHash: envelope.envelopeHash
           };
+          const classifyRollback = async (actual) => {
+            if (pointerMatches(actual, newPointer, worldId)) {
+              return { ok: true, generation, envelope, pointer: newPointer };
+            }
+            if (pointerMatches(actual, pointer, worldId)) {
+              return { ok: false, reason: "POINTER_WRITE_FAILED", generation, pointerUnchanged: true };
+            }
+            return { ok: false, reason: "POINTER_COMMIT_UNKNOWN", generation };
+          };
           try {
             await adapterSet(pointerKeyFor(worldId), newPointer);
           } catch (pointerError) {
-            return { ok: false, reason: "POINTER_WRITE_FAILED", generation, detail: String(pointerError?.message ?? pointerError) };
+            let actual = null;
+            let readFailed = false;
+            try {
+              actual = await adapterGet(pointerKeyFor(worldId));
+            } catch {
+              readFailed = true;
+            }
+            if (readFailed) {
+              return { ok: false, reason: "POINTER_COMMIT_UNKNOWN", generation, detail: String(pointerError?.message ?? pointerError) };
+            }
+            const classified = await classifyRollback(actual);
+            if (classified.ok) {
+              return { ...classified, ambiguousCommitRecovered: true };
+            }
+            return classified;
           }
-          return { ok: true, generation, envelope, pointer: newPointer };
+          let verified = null;
+          try {
+            verified = await adapterGet(pointerKeyFor(worldId));
+          } catch (verifyError) {
+            return { ok: false, reason: "POINTER_COMMIT_UNKNOWN", generation, detail: String(verifyError?.message ?? verifyError) };
+          }
+          return classifyRollback(verified);
         }
         return { ok: false, reason: "NO_PREVIOUS_SLOT" };
       });
@@ -21496,24 +23290,24 @@ var LOD_POLICY_FIELDS = Object.freeze([
   "allowAggregated",
   "allowDormant"
 ]);
-function isPlainObject59(v) {
+function isPlainObject60(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString50(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError41(code, message) {
+function codedError42(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
 }
 function createLodPolicy(config = {}) {
-  if (!isPlainObject59(config) || !isNonEmptyString50(config.policyVersion)) {
+  if (!isPlainObject60(config) || !isNonEmptyString50(config.policyVersion)) {
     throw new TypeError("createLodPolicy: config.policyVersion wajib string tidak kosong");
   }
   const defaultClass = config.defaultClass ?? "FULL";
   if (defaultClass !== "FULL") {
-    throw codedError41(
+    throw codedError42(
       "LOD_DEFAULT_NOT_FULL",
       "defaultClass rilis ini wajib FULL (ekuivalensi agregasi belum terbukti): " + String(defaultClass)
     );
@@ -21527,13 +23321,13 @@ function createLodPolicy(config = {}) {
 }
 var DEFAULT_LOD_POLICY = createLodPolicy({ policyVersion: "lod-v1" });
 function isCritical(entity) {
-  if (!isPlainObject59(entity)) return false;
+  if (!isPlainObject60(entity)) return false;
   if (entity.critical === true) return true;
   const kinds = Array.isArray(entity.criticalKinds) ? entity.criticalKinds : [];
   return kinds.some((kind) => CRITICAL_KINDS.includes(kind));
 }
 function explainLodDecision(policy2, entity = {}) {
-  const effective = isPlainObject59(policy2) ? policy2 : DEFAULT_LOD_POLICY;
+  const effective = isPlainObject60(policy2) ? policy2 : DEFAULT_LOD_POLICY;
   if (isCritical(entity)) {
     return Object.freeze({ lodClass: "FULL", reason: "critical-entity" });
   }
@@ -21552,7 +23346,7 @@ function isLodEnabled(policy2) {
   return !!policy2 && (policy2.allowAggregated === true || policy2.allowDormant === true);
 }
 function compareFullVsAggregate(options2 = {}) {
-  if (!isPlainObject59(options2) || typeof options2.fullRunner !== "function" || typeof options2.aggregateRunner !== "function" || !Array.isArray(options2.cases)) {
+  if (!isPlainObject60(options2) || typeof options2.fullRunner !== "function" || typeof options2.aggregateRunner !== "function" || !Array.isArray(options2.cases)) {
     throw new TypeError("compareFullVsAggregate: wajib {fullRunner, aggregateRunner, cases[]}");
   }
   const results = options2.cases.map((testCase) => {
@@ -21592,19 +23386,19 @@ function peakMemoryBytes() {
   return null;
 }
 function summarizeProfileResults(results) {
-  const list = Array.isArray(results) ? results : [];
-  const elapsed = list.map((r) => r.elapsedMs).filter(Number.isFinite).sort((a, b) => a - b);
+  const list2 = Array.isArray(results) ? results : [];
+  const elapsed = list2.map((r) => r.elapsedMs).filter(Number.isFinite).sort((a, b) => a - b);
   const medianMs = elapsed.length === 0 ? null : elapsed.length % 2 === 1 ? elapsed[(elapsed.length - 1) / 2] : (elapsed[elapsed.length / 2 - 1] + elapsed[elapsed.length / 2]) / 2;
-  const hashes = list.map((r) => r.hash ?? null);
+  const hashes = list2.map((r) => r.hash ?? null);
   return Object.freeze({
-    repetitions: list.length,
-    runs: Object.freeze(list.map((r) => Object.freeze({ ...canonicalClone(r) }))),
+    repetitions: list2.length,
+    runs: Object.freeze(list2.map((r) => Object.freeze({ ...canonicalClone(r) }))),
     medianMs,
     minMs: elapsed.length ? elapsed[0] : null,
     maxMs: elapsed.length ? elapsed[elapsed.length - 1] : null,
     hashesIdentical: hashes.every((h) => h === hashes[0]),
-    allOk: list.every((r) => r.ok !== false),
-    peakMemoryBytes: list.reduce(
+    allOk: list2.every((r) => r.ok !== false),
+    peakMemoryBytes: list2.reduce(
       (peak, r) => typeof r.memoryBytes === "number" && Number.isFinite(r.memoryBytes) ? Math.max(peak ?? 0, r.memoryBytes) : peak,
       null
     )
@@ -21674,11 +23468,11 @@ function rulesEqual(a, b) {
     return false;
   }
 }
-function registerCharacter(manager14, character, worldRules = null) {
-  if (!manager14 || typeof manager14.dispatchNew !== "function" || typeof manager14.getState !== "function") {
+function registerCharacter(manager15, character, worldRules = null) {
+  if (!manager15 || typeof manager15.dispatchNew !== "function" || typeof manager15.getState !== "function") {
     throw new TypeError("registerCharacter: manager wajib WorldManager (dengan dispatchNew/getState)");
   }
-  const managerRules = manager14.characterRules ?? null;
+  const managerRules = manager15.characterRules ?? null;
   if (worldRules !== null && worldRules !== void 0 && managerRules !== null && !rulesEqual(worldRules, managerRules)) {
     throw new CharacterValidationError([
       characterError("CHARACTER_INVALID", "worldRules", "sama persis dengan characterRules milik WorldManager (satu sumber aturan per manager)", worldRules)
@@ -21688,10 +23482,10 @@ function registerCharacter(manager14, character, worldRules = null) {
   if (managerRules === null && effectiveRules !== null) {
     const norm = normalizeWorldRules(effectiveRules);
     if (norm.errors.length > 0) throw new CharacterValidationError(norm.errors);
-    const existing = manager14.getState().characters;
+    const existing = manager15.getState().characters;
     const adoptionErrors = [];
     existing.forEach((entry, i) => {
-      const res = validateCharacter(entry, effectiveRules, { expectedWorldId: manager14.worldId });
+      const res = validateCharacter(entry, effectiveRules, { expectedWorldId: manager15.worldId });
       if (res.valid) return;
       const cid = entry && entry.identity && typeof entry.identity.id === "string" ? entry.identity.id : entry && typeof entry.id === "string" ? entry.id : null;
       for (const e of res.errors) {
@@ -21705,18 +23499,18 @@ function registerCharacter(manager14, character, worldRules = null) {
     });
     if (adoptionErrors.length > 0) throw new CharacterValidationError(adoptionErrors);
   }
-  const result = validateCharacter(character, effectiveRules, { expectedWorldId: manager14.worldId });
+  const result = validateCharacter(character, effectiveRules, { expectedWorldId: manager15.worldId });
   if (!result.valid) throw new CharacterValidationError(result.errors);
   const stored = canonicalClone(character);
   const id = stored.identity.id;
   const resolveId = (entry) => entry && entry.identity && typeof entry.identity.id === "string" ? entry.identity.id : entry && entry.id;
-  const currentIds = manager14.getState().characters.map(resolveId);
+  const currentIds = manager15.getState().characters.map(resolveId);
   if (currentIds.includes(id)) {
     throw new CharacterValidationError([
       characterError("CHARACTER_ID_INVALID", "identity.id", "id unik dalam world (sudah terdaftar)", id)
     ]);
   }
-  const dispatchResult = manager14.dispatchNew(
+  const dispatchResult = manager15.dispatchNew(
     { type: "CHARACTER_CREATED", targetIds: [id], payload: { characterId: id } },
     (draft) => {
       if (draft.characters.some((c) => resolveId(c) === id)) throw new Error("CHARACTER_ID_INVALID: id sudah terdaftar di draft: " + id);
@@ -21726,8 +23520,8 @@ function registerCharacter(manager14, character, worldRules = null) {
     }
   );
   if (dispatchResult.ok && managerRules === null && effectiveRules !== null) {
-    manager14.characterRules = effectiveRules;
-    if (manager14.transactions) manager14.transactions.characterRules = effectiveRules;
+    manager15.characterRules = effectiveRules;
+    if (manager15.transactions) manager15.transactions.characterRules = effectiveRules;
   }
   return dispatchResult;
 }
@@ -21825,9 +23619,9 @@ var WorldRepository = class {
     return keys.filter((k) => typeof k === "string" && k.startsWith(SNAPSHOT_KEY_PREFIX)).map((k) => k.slice(SNAPSHOT_KEY_PREFIX.length)).sort();
   }
   /** Simpan manager apa adanya (snapshot saat ini). */
-  async saveWorld(manager14) {
-    if (!manager14 || typeof manager14.snapshot !== "function") throw new TypeError("WorldRepository.saveWorld: butuh WorldManager");
-    return this.saveSnapshot(manager14.worldId, manager14.snapshot());
+  async saveWorld(manager15) {
+    if (!manager15 || typeof manager15.snapshot !== "function") throw new TypeError("WorldRepository.saveWorld: butuh WorldManager");
+    return this.saveSnapshot(manager15.worldId, manager15.snapshot());
   }
   /** @returns {Promise<WorldManager|null>} manager hasil restore, atau null bila tidak ada simpanan */
   async loadWorld(worldId, options2) {
@@ -21915,7 +23709,7 @@ var SESSION_DEFAULT_DENOMINATOR = 5e3;
 var SESSION_DEFAULT_MAX_FRAME_DELTA_MS = 1e3;
 var SESSION_MAX_DIAGNOSTICS = 1e4;
 var SESSION_STATUSES = Object.freeze(["STOPPED", "ACTIVE", "PAUSED"]);
-function isPlainObject60(v) {
+function isPlainObject61(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString51(v) {
@@ -21959,7 +23753,7 @@ function invalidTransition(from, action) {
 }
 function createSessionDriver(options2 = {}) {
   const fn = "createSessionDriver";
-  if (!isPlainObject60(options2)) throw new TypeError(fn + ": options wajib berupa objek");
+  if (!isPlainObject61(options2)) throw new TypeError(fn + ": options wajib berupa objek");
   const {
     runtime,
     hostClock,
@@ -21978,10 +23772,14 @@ function createSessionDriver(options2 = {}) {
   assertPositiveSafeInt(worldMinutesPerRealMsDenominator, "worldMinutesPerRealMsDenominator", fn);
   assertPositiveSafeInt(maxFrameDeltaMs, "maxFrameDeltaMs", fn);
   let remainderNumerator = 0;
+  let pendingWorldMinutes = 0;
+  let pendingRequestId = null;
+  let pendingAttemptSeq = 0;
+  let pendingLastCommittedTick = null;
   if (initialState !== null && initialState !== void 0) {
-    if (!isPlainObject60(initialState)) throw new TypeError(fn + ": initialState wajib berupa objek {remainderNumerator}");
+    if (!isPlainObject61(initialState)) throw new TypeError(fn + ": initialState wajib berupa objek {remainderNumerator, pendingWorldMinutes?, pendingRequestId?}");
     for (const key of Object.keys(initialState)) {
-      if (key !== "remainderNumerator") throw new TypeError(fn + ": field initialState tidak dikenal: " + key);
+      if (!["remainderNumerator", "pendingWorldMinutes", "pendingRequestId"].includes(key)) throw new TypeError(fn + ": field initialState tidak dikenal: " + key);
     }
     if (initialState.remainderNumerator !== void 0) {
       const r = initialState.remainderNumerator;
@@ -21989,6 +23787,19 @@ function createSessionDriver(options2 = {}) {
         throw new RangeError(fn + ": initialState.remainderNumerator harus integer 0 <= r < denominator");
       }
       remainderNumerator = r;
+    }
+    if (initialState.pendingWorldMinutes !== void 0) {
+      const p = initialState.pendingWorldMinutes;
+      if (!Number.isSafeInteger(p) || p < 0) {
+        throw new RangeError(fn + ": initialState.pendingWorldMinutes harus integer >= 0");
+      }
+      pendingWorldMinutes = p;
+    }
+    if (initialState.pendingRequestId !== void 0) {
+      if (initialState.pendingRequestId !== null && !isNonEmptyString51(initialState.pendingRequestId)) {
+        throw new TypeError(fn + ": initialState.pendingRequestId wajib string tidak kosong atau null");
+      }
+      pendingRequestId = initialState.pendingRequestId;
     }
   }
   let status = "STOPPED";
@@ -22001,6 +23812,58 @@ function createSessionDriver(options2 = {}) {
       throw new TypeError(fn + ": hostClock.nowMs() wajib mengembalikan safe integer (monotonic)");
     }
     return now;
+  }
+  function committedMinutesFromResult(result, requestedMinutes) {
+    if (!result) return 0;
+    if (result.ok === true) return requestedMinutes;
+    const from = result.requestedFromTick;
+    const through = result.committedThroughTick;
+    if (Number.isSafeInteger(from) && Number.isSafeInteger(through)) {
+      return Math.max(0, Math.min(requestedMinutes, through - from));
+    }
+    return 0;
+  }
+  function attemptPending(cause, activityId = void 0) {
+    const requestedMinutes = pendingWorldMinutes;
+    const attemptKey = pendingAttemptSeq === 0 ? pendingRequestId : pendingRequestId + ":retry" + pendingAttemptSeq + ":dari-" + (pendingLastCommittedTick ?? "awal") + ":sisa-" + requestedMinutes;
+    let result = null;
+    try {
+      const request = {
+        minutes: requestedMinutes,
+        cause,
+        idempotencyKey: attemptKey
+      };
+      if (activityId !== void 0) request.activityId = activityId;
+      result = runtime.advanceWorld(request);
+    } catch (err32) {
+      pendingAttemptSeq += 1;
+      return {
+        ok: false,
+        result: null,
+        committedMinutes: 0,
+        error: { code: err32 && err32.code || "RUNTIME_EXCEPTION", message: String((err32 && err32.message) ?? err32) }
+      };
+    }
+    const committedMinutes = committedMinutesFromResult(result, requestedMinutes);
+    const remaining = requestedMinutes - committedMinutes;
+    if (result && result.ok === true && remaining === 0) {
+      pendingWorldMinutes = 0;
+      pendingRequestId = null;
+      pendingAttemptSeq = 0;
+      pendingLastCommittedTick = null;
+      return { ok: true, result, committedMinutes, error: null };
+    }
+    pendingWorldMinutes = remaining;
+    if (result && Number.isSafeInteger(result.committedThroughTick)) {
+      pendingLastCommittedTick = result.committedThroughTick;
+    }
+    pendingAttemptSeq += 1;
+    return {
+      ok: false,
+      result,
+      committedMinutes,
+      error: result && result.error || { code: "RUNTIME_INCOMPLETE", message: "runtime tidak mengonfirmasi commit penuh" }
+    };
   }
   const driver = {
     /** STOPPED -> ACTIVE; baseline frame diambil sekarang. */
@@ -22059,22 +23922,26 @@ function createSessionDriver(options2 = {}) {
         });
         if (diagnostics.length > SESSION_MAX_DIAGNOSTICS) diagnostics.shift();
       }
-      let result = null;
-      if (frame.deltaMinutes > 0) {
-        frameSeq += 1;
-        result = runtime.advanceWorld({
-          minutes: frame.deltaMinutes,
-          cause: "HOST_ELAPSED",
-          idempotencyKey: "session-frame-" + frameSeq
-        });
+      pendingWorldMinutes += frame.deltaMinutes;
+      let attempt = null;
+      if (pendingWorldMinutes > 0) {
+        if (pendingRequestId === null) {
+          frameSeq += 1;
+          pendingRequestId = "session-frame-" + frameSeq;
+          pendingAttemptSeq = 0;
+        }
+        attempt = attemptPending("HOST_ELAPSED");
       }
       return {
-        ok: true,
+        ok: attempt ? attempt.ok : true,
         elapsedMs: frame.elapsedMs,
         clamped: frame.clamped,
         deltaMinutes: frame.deltaMinutes,
+        committedMinutes: attempt ? attempt.committedMinutes : 0,
+        pendingWorldMinutes,
         remainderNumerator,
-        result: result ? canonicalClone(result) : null
+        result: attempt && attempt.result ? canonicalClone(attempt.result) : null,
+        ...attempt && !attempt.ok ? { error: canonicalClone(attempt.error) } : {}
       };
     },
     /**
@@ -22084,7 +23951,7 @@ function createSessionDriver(options2 = {}) {
      */
     advancePlayerActivity(request) {
       const afn = "advancePlayerActivity";
-      if (!isPlainObject60(request)) throw new TypeError(afn + ": request wajib berupa objek {minutes, activityId, idempotencyKey}");
+      if (!isPlainObject61(request)) throw new TypeError(afn + ": request wajib berupa objek {minutes, activityId, idempotencyKey}");
       for (const key of Object.keys(request)) {
         if (!["minutes", "activityId", "idempotencyKey"].includes(key)) {
           throw new TypeError(afn + ": field tidak dikenal: " + key);
@@ -22105,19 +23972,25 @@ function createSessionDriver(options2 = {}) {
       if (status === "STOPPED") {
         return { ok: false, error: { code: "SESSION_STOPPED", message: "aktivitas pemain tidak dapat memajukan dunia saat STOPPED" } };
       }
-      const result = runtime.advanceWorld({
-        minutes: request.minutes,
-        cause: "PLAYER_ACTIVITY",
-        activityId: request.activityId,
-        idempotencyKey: request.idempotencyKey
-      });
-      return { ok: !!(result && result.ok), result: canonicalClone(result) };
+      pendingWorldMinutes += request.minutes;
+      if (pendingRequestId === null) pendingRequestId = request.idempotencyKey;
+      const attempt = attemptPending("PLAYER_ACTIVITY", request.activityId);
+      return {
+        ok: attempt.ok,
+        pendingWorldMinutes,
+        committedMinutes: attempt.committedMinutes,
+        result: attempt.result ? canonicalClone(attempt.result) : null,
+        ...attempt.ok ? {} : { error: canonicalClone(attempt.error) }
+      };
     },
     /** Status sesi (clone): lifecycle, remainder, konfigurasi, diagnostik. */
     getStatus() {
       return canonicalClone({
         status,
         remainderNumerator,
+        pendingWorldMinutes,
+        pendingRequestId,
+        pendingAttemptSeq,
         frameSeq,
         lastNowMs,
         config: {
@@ -22165,14 +24038,14 @@ function createInitialLifeState(characterId, tick, homeLocationId = "village-hom
     lastUpdatedTick: tick
   };
 }
-function createDefaultLocations(manager14, locations = DEFAULT_VILLAGE_LOCATIONS) {
-  if (!manager14 || typeof manager14.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
+function createDefaultLocations(manager15, locations = DEFAULT_VILLAGE_LOCATIONS) {
+  if (!manager15 || typeof manager15.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
   if (!Array.isArray(locations) || locations.length === 0) throw new TypeError("locations harus array tidak kosong");
-  const current = manager14.getState().locations;
+  const current = manager15.getState().locations;
   const ids = new Set(current.map((x) => x.id));
   const additions = locations.map((x) => canonicalClone(x)).filter((x) => !ids.has(x.id));
-  if (additions.length === 0) return { ok: true, event: null, state: manager14.getState() };
-  const result = manager14.dispatchNew(
+  if (additions.length === 0) return { ok: true, event: null, state: manager15.getState() };
+  const result = manager15.dispatchNew(
     // Payload membawa objek lokasi lengkap (aditif terhadap locationIds lama)
     // agar event ini dapat direplay persis — mutator closure tidak persisten.
     { type: "LOCATIONS_CREATED", payload: { locationIds: additions.map((x) => x.id), locations: canonicalClone(additions) } },
@@ -22190,16 +24063,16 @@ function createDefaultLocations(manager14, locations = DEFAULT_VILLAGE_LOCATIONS
   );
   return result;
 }
-function buildGeneratedNpc(manager14, sequence, options2 = {}) {
-  if (!manager14 || typeof manager14.getState !== "function") throw new TypeError("manager wajib WorldManager");
+function buildGeneratedNpc(manager15, sequence, options2 = {}) {
+  if (!manager15 || typeof manager15.getState !== "function") throw new TypeError("manager wajib WorldManager");
   if (!Number.isInteger(sequence) || sequence < 1) throw new RangeError("sequence harus integer >= 1");
-  const state = manager14.getState();
-  const rng = manager14.rng.fork("m1-npc-" + sequence);
+  const state = manager15.getState();
+  const rng = manager15.rng.fork("m1-npc-" + sequence);
   const sex = rng.pick(["female", "male"]);
   const first = rng.pick(FIRST_NAMES);
   const last = rng.pick(LAST_NAMES);
   const ageYears = rng.nextInt(18, 56);
-  const ageTicks = ageYears * manager14.clock.daysPerYear * manager14.clock.minutesPerDay;
+  const ageTicks = ageYears * manager15.clock.daysPerYear * manager15.clock.minutesPerDay;
   const heightMeters = sex === "female" ? Number((1.48 + rng.nextFloat() * 0.27).toFixed(2)) : Number((1.58 + rng.nextFloat() * 0.32).toFixed(2));
   const massKg = Number((heightMeters * heightMeters * (19 + rng.nextFloat() * 9)).toFixed(1));
   const id = "npc_" + String(sequence).padStart(6, "0");
@@ -22219,11 +24092,11 @@ function buildGeneratedNpc(manager14, sequence, options2 = {}) {
     }
   };
   const character = createCharacter(input2, {
-    worldId: manager14.worldId,
+    worldId: manager15.worldId,
     tick: state.currentTime.tick,
     createdBy: "seeded-npc-generator",
     source: "seeded-generation"
-  }, manager14.characterRules ?? null);
+  }, manager15.characterRules ?? null);
   const personality = createPersonalityEntry(id, generatePersonalityTraits(state.seed, id));
   const emotion = createDefaultEmotion(id, { tick: state.currentTime.tick });
   return {
@@ -22233,7 +24106,7 @@ function buildGeneratedNpc(manager14, sequence, options2 = {}) {
     emotion
   };
 }
-function generatePopulation(manager14, count, options2 = {}) {
+function generatePopulation(manager15, count, options2 = {}) {
   if (!Number.isInteger(count) || count < 1 || count > 100) throw new RangeError("count harus integer 1..100 (kapasitas lokasi awal)");
   const locations = options2.locations ?? DEFAULT_VILLAGE_LOCATIONS;
   const homeLocationId = options2.homeLocationId ?? "village-home";
@@ -22241,19 +24114,19 @@ function generatePopulation(manager14, count, options2 = {}) {
   if (!locations.some((x) => x.id === homeLocationId) || !locations.some((x) => x.id === workLocationId)) {
     throw new Error("LOCATION_CONFIGURATION_INVALID: home/work location harus tersedia dalam locations");
   }
-  const locationResult = createDefaultLocations(manager14, locations);
+  const locationResult = createDefaultLocations(manager15, locations);
   if (!locationResult.ok) return locationResult;
-  const state = manager14.getState();
+  const state = manager15.getState();
   const existing = new Set(state.characters.map(characterIdOf));
   const generated = [];
   for (let i = 0; i < count; i++) {
     const sequence = (options2.startSequence ?? 1) + i;
-    const item = buildGeneratedNpc(manager14, sequence, { ...options2, homeLocationId, workLocationId });
+    const item = buildGeneratedNpc(manager15, sequence, { ...options2, homeLocationId, workLocationId });
     if (existing.has(characterIdOf(item.character))) throw new Error("NPC_DUPLICATE: " + characterIdOf(item.character));
     existing.add(characterIdOf(item.character));
     generated.push(item);
   }
-  const result = manager14.dispatchNew(
+  const result = manager15.dispatchNew(
     {
       type: "NPC_POPULATION_CREATED",
       targetIds: generated.map((x) => characterIdOf(x.character)),
@@ -22282,7 +24155,7 @@ function generatePopulation(manager14, count, options2 = {}) {
       for (const item of generated) {
         const id = characterIdOf(item.character);
         if (known.has(id) || knownLife.has(id) || knownPersonality.has(id) || knownEmotion.has(id)) throw new Error("NPC_DUPLICATE: " + id);
-        const validation = validateCharacter(item.character, manager14.characterRules ?? null, { expectedWorldId: draft.worldId });
+        const validation = validateCharacter(item.character, manager15.characterRules ?? null, { expectedWorldId: draft.worldId });
         if (!validation.valid) throw new Error("NPC_INVALID: " + JSON.stringify(validation.errors));
         known.add(id);
         knownLife.add(id);
@@ -22315,39 +24188,39 @@ var ActionRegistry = class {
   }
 };
 function createDefaultActionRegistry() {
-  const registry2 = new ActionRegistry();
-  registry2.register("EAT", ({ life, tick }) => {
+  const registry3 = new ActionRegistry();
+  registry3.register("EAT", ({ life, tick }) => {
     if (life.inventory.foodUnits < 1) return { ok: false, actionId: "EAT", reason: "NO_FOOD" };
     life.inventory.foodUnits -= 1;
     life.needs.hunger = clamp(life.needs.hunger - 60);
     life.locationId = life.homeLocationId;
     return { ok: true, actionId: "EAT", tick };
   });
-  registry2.register("DRINK", ({ life, tick }) => {
+  registry3.register("DRINK", ({ life, tick }) => {
     if (life.inventory.waterUnits < 1) return { ok: false, actionId: "DRINK", reason: "NO_WATER" };
     life.inventory.waterUnits -= 1;
     life.needs.thirst = clamp(life.needs.thirst - 70);
     life.locationId = life.homeLocationId;
     return { ok: true, actionId: "DRINK", tick };
   });
-  registry2.register("SLEEP", ({ life, tick }) => {
+  registry3.register("SLEEP", ({ life, tick }) => {
     life.needs.fatigue = clamp(life.needs.fatigue - 18);
     life.locationId = life.homeLocationId;
     return { ok: true, actionId: "SLEEP", tick };
   });
-  registry2.register("WORK", ({ draft, life, tick }) => {
+  registry3.register("WORK", ({ draft, life, tick }) => {
     const workplace = draft.locations.find((x) => x.id === life.workLocationId && x.kind === "workplace");
     if (!workplace || !life.jobId) return { ok: false, actionId: "WORK", reason: "WORKPLACE_OR_JOB_UNAVAILABLE" };
     life.locationId = workplace.id;
     life.workHours += 1;
     return { ok: true, actionId: "WORK", tick, locationId: workplace.id };
   });
-  registry2.register("REST", ({ life, tick }) => {
+  registry3.register("REST", ({ life, tick }) => {
     life.needs.fatigue = clamp(life.needs.fatigue - 8);
     life.locationId = life.homeLocationId;
     return { ok: true, actionId: "REST", tick };
   });
-  return registry2;
+  return registry3;
 }
 function selectAction(life, hourOfDay) {
   if (life.needs.thirst >= 70 && life.inventory.waterUnits > 0) return "DRINK";
@@ -22356,7 +24229,7 @@ function selectAction(life, hourOfDay) {
   if (hourOfDay >= 8 && hourOfDay < 16) return "WORK";
   return "REST";
 }
-function applySchedulerState(state, now, registry2, elapsedMinutes = 60) {
+function applySchedulerState(state, now, registry3, elapsedMinutes = 60) {
   if (!Array.isArray(state.lifeStates)) return [];
   const outcomes = [];
   const characterById = new Map(state.characters.map((character) => [character.identity.id, character]));
@@ -22372,7 +24245,7 @@ function applySchedulerState(state, now, registry2, elapsedMinutes = 60) {
     life.needs.fatigue = clamp(life.needs.fatigue + 4);
     if (life.needs.hunger >= 95 || life.needs.thirst >= 95) life.health = clamp(life.health - 1);
     const actionId = selectAction(life, now.hour);
-    const outcome = registry2.execute(actionId, state, life, now.tick);
+    const outcome = registry3.execute(actionId, state, life, now.tick);
     if (outcome.ok) {
       if (life.activity.id !== actionId) life.activity = { id: actionId, startedTick: now.tick, lastTick: now.tick };
       else life.activity.lastTick = now.tick;
@@ -22385,45 +24258,52 @@ function applySchedulerState(state, now, registry2, elapsedMinutes = 60) {
   }
   return outcomes;
 }
-function tickCharacterScheduler(manager14, registry2 = createDefaultActionRegistry()) {
-  if (!manager14 || typeof manager14.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
-  const now = manager14.currentTime;
-  const prepared = manager14.getState();
-  const outcomes = applySchedulerState(prepared, now, registry2, manager14.clock.calendar.minutesPerHour);
-  return manager14.dispatchNew(
-    { type: "NPC_SCHEDULE_TICK", timestamp: now, payload: { tick: now.tick, outcomes } },
+function tickCharacterScheduler(manager15, registry3 = createDefaultActionRegistry()) {
+  if (!manager15 || typeof manager15.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
+  const now = manager15.currentTime;
+  const prepared = manager15.getState();
+  const outcomes = applySchedulerState(prepared, now, registry3, manager15.clock.calendar.minutesPerHour);
+  return manager15.dispatchNew(
+    { type: "NPC_SCHEDULE_TICK", timestamp: now, writerSystemId: "character-engine", writeDomains: ["character.identity", "character.needs", "character.activity"], payload: { tick: now.tick, outcomes } },
     (draft) => {
       if (Array.isArray(prepared.lifeStates)) draft.lifeStates = canonicalClone(prepared.lifeStates);
       draft.characters = canonicalClone(prepared.characters);
     }
   );
 }
-function advanceLifeSimulation(manager14, hours, registry2 = createDefaultActionRegistry()) {
+function advanceLifeSimulation(manager15, hours, registry3 = createDefaultActionRegistry()) {
   if (!Number.isInteger(hours) || hours < 0) throw new RangeError("hours harus integer >= 0");
   if (hours === 0) {
-    const state2 = manager14.getState();
+    const state2 = manager15.getState();
     return {
       hours: 0,
       tick: state2.currentTime.tick,
-      worldHash: manager14.hash(),
+      worldHash: manager15.hash(),
       characterCount: state2.characters.length,
       activeCount: (state2.lifeStates ?? []).filter((x) => x.status === "active").length,
       eventCount: state2.eventLog.length
     };
   }
-  const from = manager14.currentTime;
-  const minutes = hours * manager14.clock.calendar.minutesPerHour;
+  const from = manager15.currentTime;
+  const minutes = hours * manager15.clock.calendar.minutesPerHour;
   if (!Number.isSafeInteger(minutes)) throw new RangeError("durasi simulasi melampaui batas integer aman");
-  const to = manager14.clock.advance(from, minutes);
-  const prepared = manager14.getState();
+  const to = manager15.clock.advance(from, minutes);
+  const prepared = manager15.getState();
   const hourlyOutcomes = [];
   for (let i = 1; i <= hours; i++) {
-    const hourTime = manager14.clock.advance(from, i * manager14.clock.calendar.minutesPerHour);
-    hourlyOutcomes.push(...applySchedulerState(prepared, hourTime, registry2, manager14.clock.calendar.minutesPerHour));
+    const hourTime = manager15.clock.advance(from, i * manager15.clock.calendar.minutesPerHour);
+    hourlyOutcomes.push(...applySchedulerState(prepared, hourTime, registry3, manager15.clock.calendar.minutesPerHour));
   }
-  const result = manager14.dispatchNew(
+  const result = manager15.dispatchNew(
     {
       type: "TIME_ADVANCED",
+      writeDomains: ["world.time", "character.identity", "character.needs", "character.activity"],
+      writeAuthorities: {
+        "world.time": "world-core",
+        "character.identity": "character-engine",
+        "character.needs": "character-engine",
+        "character.activity": "character-engine"
+      },
       timestamp: to,
       causeType: "SIMULATION",
       payload: {
@@ -22451,11 +24331,11 @@ function advanceLifeSimulation(manager14, hours, registry2 = createDefaultAction
     }
   );
   if (!result.ok) throw new Error("LIFE_SIMULATION_FAILED: " + result.errors.join("; "));
-  const state = manager14.getState();
+  const state = manager15.getState();
   return {
     hours,
     tick: state.currentTime.tick,
-    worldHash: manager14.hash(),
+    worldHash: manager15.hash(),
     characterCount: state.characters.length,
     activeCount: (state.lifeStates ?? []).filter((x) => x.status === "active").length,
     eventCount: state.eventLog.length,
@@ -22467,13 +24347,13 @@ function advanceLifeSimulation(manager14, hours, registry2 = createDefaultAction
 var ADVANCE_CAUSES = Object.freeze(["HOST_ELAPSED", "PLAYER_ACTIVITY", "ADMIN_ADVANCE"]);
 var RUNTIME_MAX_IDEMPOTENCY_KEYS = 1e4;
 var RUNTIME_MAX_SEGMENTS_PER_ADVANCE = 1e6;
-function isPlainObject61(v) {
+function isPlainObject62(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isNonEmptyString52(v) {
   return typeof v === "string" && v.trim().length > 0;
 }
-function codedError42(code, message) {
+function codedError43(code, message) {
   const err32 = new Error(code + ": " + message);
   err32.code = code;
   return err32;
@@ -22481,7 +24361,7 @@ function codedError42(code, message) {
 function classifyHandlerError(err32) {
   const code = err32 && err32.code || "";
   const message = String((err32 && err32.message) ?? err32);
-  if (code.startsWith("VALIDATION_") || code.startsWith("OWNERSHIP_") || code.startsWith("CONTRACT_") || code.startsWith("SCHEDULED_")) {
+  if (code.startsWith("VALIDATION_") || code.startsWith("OWNERSHIP_") || code.startsWith("CONTRACT_") || code.startsWith("SCHEDULED_") || code.startsWith("SYSTEM_") || code.startsWith("WRITE_") || code.startsWith("DOMAIN_") || code === "EXPECTED_REVISION_MISMATCH") {
     return { kind: "permanent", code, message };
   }
   if (code.startsWith("RESOURCE_") || code.startsWith("PRECONDITION_")) {
@@ -22496,13 +24376,13 @@ function isCadenceBoundary(tick, fromTick, cadence) {
   const phase = cadence.phaseTick ?? 0;
   return tick > fromTick && tick >= phase && (tick - phase) % cadence.periodTicks === 0;
 }
-function assertManager34(manager14, fnName) {
-  if (!manager14 || typeof manager14.getState !== "function" || typeof manager14.dispatchPlan !== "function" || typeof manager14.dispatchCommand !== "function" || !manager14.clock || !manager14.currentTime || !manager14.rng) {
+function assertManager34(manager15, fnName) {
+  if (!manager15 || typeof manager15.getState !== "function" || typeof manager15.dispatchPlan !== "function" || typeof manager15.dispatchCommand !== "function" || !manager15.clock || !manager15.currentTime || !manager15.rng) {
     throw new TypeError(fnName + ": manager wajib WorldManager (dengan getState/dispatchPlan/dispatchCommand/clock/rng)");
   }
 }
 function createLegacyLifeSimulationHandler({ actionRegistry = null } = {}) {
-  const registry2 = actionRegistry || createDefaultActionRegistry();
+  const registry3 = actionRegistry || createDefaultActionRegistry();
   return {
     systemId: "character-engine",
     cadence: { periodTicks: 60, phaseTick: 0 },
@@ -22516,25 +24396,41 @@ function createLegacyLifeSimulationHandler({ actionRegistry = null } = {}) {
           taskOutcomes: claimed.map((t) => ({ taskId: t.taskId, outcome: "completed" }))
         };
       }
-      const prepared = canonicalClone(readView4);
-      const hourTime = clock.advance(readView4.currentTime, elapsed);
-      const outcomes = applySchedulerState(prepared, hourTime, registry2, elapsed);
-      const hasLife = Array.isArray(prepared.lifeStates);
+      const timeSlice = readView4.read("world.time");
+      const needsSlice = readView4.read("character.needs");
+      const hasLife = !!(needsSlice && Array.isArray(needsSlice.lifeStates));
+      const prepared = {
+        characters: canonicalClone(readView4.read("character.identity") || []),
+        locations: canonicalClone(readView4.read("world.locations") || []),
+        resources: canonicalClone(readView4.read("ecology.resources") || [])
+      };
+      if (hasLife) prepared.lifeStates = canonicalClone(needsSlice.lifeStates);
+      const hourTime = clock.advance(timeSlice.currentTime, elapsed);
+      const outcomes = applySchedulerState(prepared, hourTime, registry3, elapsed);
       return {
-        patches: [{
-          domainId: "character.needs",
-          apply(draft) {
-            draft.characters = canonicalClone(prepared.characters);
-            if (hasLife) draft.lifeStates = canonicalClone(prepared.lifeStates);
+        patches: [
+          {
+            domainId: "character.identity",
+            writerSystemId: "character-engine",
+            apply(draft) {
+              draft.characters = canonicalClone(prepared.characters);
+            }
+          },
+          {
+            domainId: "character.needs",
+            writerSystemId: "character-engine",
+            apply(draft) {
+              if (hasLife) draft.lifeStates = canonicalClone(prepared.lifeStates);
+            }
           }
-        }],
+        ],
         events: [{
           type: "TIME_ADVANCED",
           cause: { type: "SIMULATION", eventIds: [] },
           targetIds: [],
           payload: {
             minutes: elapsed,
-            fromTime: canonicalClone(readView4.currentTime),
+            fromTime: canonicalClone(timeSlice.currentTime),
             toTime: canonicalClone(hourTime),
             simulatedHours: elapsed / 60,
             npcOutcomes: outcomes,
@@ -22557,10 +24453,9 @@ function createLegacyLifeSimulationHandler({ actionRegistry = null } = {}) {
 }
 function createWorldRuntime(options2 = {}) {
   const fn = "createWorldRuntime";
-  if (!isPlainObject61(options2)) throw new TypeError(fn + ": options wajib berupa objek");
+  if (!isPlainObject62(options2)) throw new TypeError(fn + ": options wajib berupa objek");
   const {
-    manager: manager14,
-    registry: registry2 = null,
+    manager: manager15,
     scheduler = null,
     handlers = [],
     persistence = null,
@@ -22568,7 +24463,14 @@ function createWorldRuntime(options2 = {}) {
     thresholdBoundaries = null,
     maxSegmentsPerAdvance = RUNTIME_MAX_SEGMENTS_PER_ADVANCE
   } = options2;
-  assertManager34(manager14, fn);
+  assertManager34(manager15, fn);
+  const registry3 = Object.prototype.hasOwnProperty.call(options2, "registry") ? options2.registry : manager15.registry ?? createSystemRegistry();
+  if (!registry3 || typeof registry3.getManifest !== "function" || typeof registry3.assertCanWrite !== "function" || typeof registry3.hasSystem !== "function" || typeof registry3.getDomainOwner !== "function") {
+    throw new TypeError(fn + ": registry wajib SystemRegistry yang valid \u2014 runtime produksi tidak boleh berjalan tanpa registry");
+  }
+  if (!registry3.hasSystem("world-orchestrator")) {
+    throw new TypeError(fn + ": registry wajib memuat koordinator world-orchestrator (registry kosong bukan registry runtime produksi)");
+  }
   if (!Number.isSafeInteger(retryBackoffTicks) || retryBackoffTicks < 1) {
     throw new TypeError(fn + ": retryBackoffTicks wajib integer >= 1");
   }
@@ -22604,22 +24506,25 @@ function createWorldRuntime(options2 = {}) {
   }
   function validateProposal(proposal, handler, tasksForHandler) {
     if (proposal === void 0 || proposal === null) proposal = {};
-    if (!isPlainObject61(proposal)) {
-      throw codedError42("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": proposal wajib berupa objek");
+    if (!isPlainObject62(proposal)) {
+      throw codedError43("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": proposal wajib berupa objek");
     }
     const patches = proposal.patches || [];
     const events = proposal.events || [];
     if (!Array.isArray(patches) || !Array.isArray(events)) {
-      throw codedError42("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": patches/events wajib array");
+      throw codedError43("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": patches/events wajib array");
     }
     for (const patch of patches) {
-      if (!isPlainObject61(patch) || !isNonEmptyString52(patch.domainId) || typeof patch.apply !== "function") {
-        throw codedError42("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": patch wajib {domainId string, apply fungsi}");
+      if (!isPlainObject62(patch) || !isNonEmptyString52(patch.domainId) || typeof patch.apply !== "function") {
+        throw codedError43("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": patch wajib {domainId string, apply fungsi}");
+      }
+      if (patch.writerSystemId !== void 0 && !isNonEmptyString52(patch.writerSystemId)) {
+        throw codedError43("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": patch.writerSystemId bila tersedia wajib string tidak kosong");
       }
     }
     for (const event of events) {
-      if (!isPlainObject61(event) || !isNonEmptyString52(event.type)) {
-        throw codedError42("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": event draft wajib {type string, ...}");
+      if (!isPlainObject62(event) || !isNonEmptyString52(event.type)) {
+        throw codedError43("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": event draft wajib {type string, ...}");
       }
     }
     let taskOutcomes;
@@ -22627,28 +24532,28 @@ function createWorldRuntime(options2 = {}) {
       taskOutcomes = tasksForHandler.map((t) => ({ taskId: t.taskId, outcome: "completed" }));
     } else {
       if (!Array.isArray(proposal.taskOutcomes)) {
-        throw codedError42("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": taskOutcomes wajib array");
+        throw codedError43("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": taskOutcomes wajib array");
       }
       const mine = new Set(tasksForHandler.map((t) => t.taskId));
       const seen = /* @__PURE__ */ new Set();
       for (const o of proposal.taskOutcomes) {
-        if (!isPlainObject61(o) || !mine.has(o.taskId)) {
-          throw codedError42("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": outcome untuk task di luar handler: " + String(o && o.taskId));
+        if (!isPlainObject62(o) || !mine.has(o.taskId)) {
+          throw codedError43("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": outcome untuk task di luar handler: " + String(o && o.taskId));
         }
         if (seen.has(o.taskId)) {
-          throw codedError42("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": outcome ganda untuk task " + o.taskId);
+          throw codedError43("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": outcome ganda untuk task " + o.taskId);
         }
         seen.add(o.taskId);
         if (!["completed", "cancelled", "rejected", "retry"].includes(o.outcome)) {
-          throw codedError42("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": outcome tidak dikenal: " + o.outcome);
+          throw codedError43("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": outcome tidak dikenal: " + o.outcome);
         }
         if (o.outcome === "retry" && (!Number.isSafeInteger(o.retryDueTick) || o.retryDueTick < 0)) {
-          throw codedError42("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": outcome retry wajib retryDueTick integer");
+          throw codedError43("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": outcome retry wajib retryDueTick integer");
         }
       }
       taskOutcomes = proposal.taskOutcomes;
       if (taskOutcomes.length !== tasksForHandler.length) {
-        throw codedError42(
+        throw codedError43(
           "CONTRACT_PROPOSAL_INVALID",
           handler.systemId + ": taskOutcomes harus mencakup seluruh task terclaim (" + tasksForHandler.length + ")"
         );
@@ -22656,73 +24561,91 @@ function createWorldRuntime(options2 = {}) {
     }
     const scheduleTasks = proposal.scheduleTasks || [];
     if (!Array.isArray(scheduleTasks)) {
-      throw codedError42("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": scheduleTasks wajib array");
+      throw codedError43("CONTRACT_PROPOSAL_INVALID", handler.systemId + ": scheduleTasks wajib array");
     }
     return { patches, events, taskOutcomes, scheduleTasks, diagnostics: proposal.diagnostics || [] };
   }
   function executeBoundary(request, { boundaryTick, fromTick, isRecovery }) {
-    const stateNow = manager14.getState();
+    const stateNow = manager15.getState();
     const dueTasks = (Array.isArray(stateNow.scheduledTasks) ? stateNow.scheduledTasks : []).filter((t) => t.status === "pending" && (isRecovery ? t.dueTick <= boundaryTick : t.dueTick === boundaryTick)).sort(compareScheduledTasks);
-    const orderedHandlers = schedulerInstance.handlersInOrder(registry2);
+    const orderedHandlers = schedulerInstance.handlersInOrder(registry3);
     const proposals = [];
     const boundaryDiagnostics = [];
     const claimedTaskIds = /* @__PURE__ */ new Set();
-    for (const handler of orderedHandlers) {
-      const tasksForHandler = handlerTasksFor(handler, dueTasks);
-      const cadenceDue = handler.cadence && !isRecovery && isCadenceBoundary(boundaryTick, fromTick, handler.cadence);
-      if (tasksForHandler.length === 0 && !cadenceDue) continue;
-      for (const t of tasksForHandler) claimedTaskIds.add(t.taskId);
-      let proposal;
-      try {
-        proposal = handler.executeProposal(canonicalClone(stateNow), {
-          boundaryTick,
-          fromTick,
-          isRecovery,
-          tasks: canonicalClone(tasksForHandler),
-          clock: manager14.clock,
-          manager: manager14
-        });
-      } catch (err32) {
-        const classified = classifyHandlerError(err32);
-        if (classified.kind === "rejected") {
-          boundaryDiagnostics.push({ code: classified.code, message: classified.message, systemId: handler.systemId });
-          proposals.push({
-            handler,
-            patches: [],
-            events: [],
-            taskOutcomes: tasksForHandler.map((t) => ({ taskId: t.taskId, outcome: "rejected" })),
-            scheduleTasks: []
+    manager15._proposalPhase = true;
+    try {
+      for (const handler of orderedHandlers) {
+        const tasksForHandler = handlerTasksFor(handler, dueTasks);
+        const cadenceDue = handler.cadence && !isRecovery && isCadenceBoundary(boundaryTick, fromTick, handler.cadence);
+        if (tasksForHandler.length === 0 && !cadenceDue) continue;
+        for (const t of tasksForHandler) claimedTaskIds.add(t.taskId);
+        let proposal;
+        try {
+          const readView4 = createSystemReadView({
+            systemId: handler.systemId,
+            state: stateNow,
+            registry: registry3
           });
-          continue;
-        }
-        if (classified.kind === "transient") {
-          boundaryDiagnostics.push({ code: classified.code, message: classified.message, systemId: handler.systemId });
-          proposals.push({
-            handler,
-            patches: [],
-            events: [],
-            taskOutcomes: tasksForHandler.map((t) => t.retryCount < t.maxRetries ? { taskId: t.taskId, outcome: "retry", retryDueTick: boundaryTick + retryBackoffTicks } : { taskId: t.taskId, outcome: "rejected" }),
-            scheduleTasks: []
+          const pureClock = Object.freeze({
+            advance: (time, minutes) => manager15.clock.advance(time, minutes),
+            fromTick: (tick) => manager15.clock.fromTick(tick),
+            createTime: (partial) => manager15.clock.createTime(partial),
+            isValidTime: (time) => manager15.clock.isValidTime(time),
+            calendar: freezeDeep(canonicalClone(manager15.clock.calendar)),
+            minutesPerDay: manager15.clock.minutesPerDay
           });
-          continue;
-        }
-        return { ok: false, error: { code: classified.code, message: classified.message, systemId: handler.systemId } };
-      }
-      let validated;
-      try {
-        validated = validateProposal(proposal, handler, tasksForHandler);
-      } catch (err32) {
-        const classified = classifyHandlerError(err32);
-        return {
-          ok: false,
-          error: {
-            code: classified.kind === "permanent" ? classified.code : "CONTRACT_PROPOSAL_INVALID",
-            message: classified.message,
-            systemId: handler.systemId
+          proposal = handler.executeProposal(readView4, {
+            boundaryTick,
+            fromTick,
+            isRecovery,
+            tasks: freezeDeep(canonicalClone(tasksForHandler)),
+            clock: pureClock,
+            rng: manager15.rng
+          });
+        } catch (err32) {
+          const classified = classifyHandlerError(err32);
+          if (classified.kind === "rejected") {
+            boundaryDiagnostics.push({ code: classified.code, message: classified.message, systemId: handler.systemId });
+            proposals.push({
+              handler,
+              patches: [],
+              events: [],
+              taskOutcomes: tasksForHandler.map((t) => ({ taskId: t.taskId, outcome: "rejected" })),
+              scheduleTasks: []
+            });
+            continue;
           }
-        };
+          if (classified.kind === "transient") {
+            boundaryDiagnostics.push({ code: classified.code, message: classified.message, systemId: handler.systemId });
+            proposals.push({
+              handler,
+              patches: [],
+              events: [],
+              taskOutcomes: tasksForHandler.map((t) => t.retryCount < t.maxRetries ? { taskId: t.taskId, outcome: "retry", retryDueTick: boundaryTick + retryBackoffTicks } : { taskId: t.taskId, outcome: "rejected" }),
+              scheduleTasks: []
+            });
+            continue;
+          }
+          return { ok: false, error: { code: classified.code, message: classified.message, systemId: handler.systemId } };
+        }
+        let validated;
+        try {
+          validated = validateProposal(proposal, handler, tasksForHandler);
+        } catch (err32) {
+          const classified = classifyHandlerError(err32);
+          return {
+            ok: false,
+            error: {
+              code: classified.kind === "permanent" ? classified.code : "CONTRACT_PROPOSAL_INVALID",
+              message: classified.message,
+              systemId: handler.systemId
+            }
+          };
+        }
+        proposals.push({ handler, ...validated });
       }
-      proposals.push({ handler, ...validated });
+    } finally {
+      manager15._proposalPhase = false;
     }
     const unclaimed = dueTasks.filter((t) => !claimedTaskIds.has(t.taskId));
     if (unclaimed.length > 0) {
@@ -22735,6 +24658,7 @@ function createWorldRuntime(options2 = {}) {
       };
     }
     const domainOwners = /* @__PURE__ */ new Map();
+    const writeAuthorities = { "world.time": "world-core" };
     for (const proposal of proposals) {
       for (const patch of proposal.patches) {
         const existing = domainOwners.get(patch.domainId);
@@ -22748,11 +24672,33 @@ function createWorldRuntime(options2 = {}) {
           };
         }
         domainOwners.set(patch.domainId, proposal.handler.systemId);
+        const owner = registry3.getDomainOwner(patch.domainId);
+        if (!owner) {
+          return {
+            ok: false,
+            error: {
+              code: "DOMAIN_OWNER_UNKNOWN",
+              message: "domain " + patch.domainId + " tidak mempunyai pemilik terdaftar pada registry"
+            }
+          };
+        }
+        const writer = patch.writerSystemId ?? owner;
+        if (writer !== owner) {
+          return {
+            ok: false,
+            error: {
+              code: "WRITE_AUTHORITY_MISMATCH",
+              message: "patch.writerSystemId " + writer + " != pemilik domain " + patch.domainId + " (" + owner + ")"
+            }
+          };
+        }
+        writeAuthorities[patch.domainId] = writer;
       }
     }
-    const boundaryTime = manager14.clock.fromTick(boundaryTick);
+    const boundaryTime = manager15.clock.fromTick(boundaryTick);
     let seq = stateNow.nextEventSeq;
     const eventDrafts = [];
+    const eventWriters = {};
     const eventByProposal = proposals.map((proposal) => {
       const mine = [];
       for (const draft of proposal.events) {
@@ -22769,6 +24715,7 @@ function createWorldRuntime(options2 = {}) {
         if (draft.actorId !== void 0) event.actorId = draft.actorId;
         seq += 1;
         eventDrafts.push(event);
+        eventWriters[event.id] = proposal.handler.systemId;
         mine.push(event);
       }
       return mine;
@@ -22776,10 +24723,10 @@ function createWorldRuntime(options2 = {}) {
     const allTaskOutcomes = proposals.flatMap((p) => p.taskOutcomes);
     const scheduleInputs = proposals.flatMap((p) => p.scheduleTasks);
     const taskById = new Map((Array.isArray(stateNow.scheduledTasks) ? stateNow.scheduledTasks : []).map((t) => [t.taskId, t]));
-    let nextSeq = isPlainObject61(stateNow.schedulerMeta) && Number.isSafeInteger(stateNow.schedulerMeta.nextSequence) ? stateNow.schedulerMeta.nextSequence : 1;
+    let nextSeq = isPlainObject62(stateNow.schedulerMeta) && Number.isSafeInteger(stateNow.schedulerMeta.nextSequence) ? stateNow.schedulerMeta.nextSequence : 1;
     const createdTasks = [];
     for (const input2 of scheduleInputs) {
-      if (!isPlainObject61(input2) || !isNonEmptyString52(input2.taskKey) || !isNonEmptyString52(input2.taskType) || !isNonEmptyString52(input2.ownerSystemId) || !Number.isSafeInteger(input2.dueTick) || input2.dueTick < boundaryTick) {
+      if (!isPlainObject62(input2) || !isNonEmptyString52(input2.taskKey) || !isNonEmptyString52(input2.taskType) || !isNonEmptyString52(input2.ownerSystemId) || !Number.isSafeInteger(input2.dueTick) || input2.dueTick < boundaryTick) {
         return {
           ok: false,
           error: {
@@ -22852,8 +24799,9 @@ function createWorldRuntime(options2 = {}) {
       });
     }
     for (const draft of canonicalDrafts) {
+      const canonicalId = "evt_" + String(seq).padStart(6, "0");
       eventDrafts.push({
-        id: "evt_" + String(seq).padStart(6, "0"),
+        id: canonicalId,
         worldId: stateNow.worldId,
         type: draft.type,
         timestamp: canonicalClone(boundaryTime),
@@ -22862,6 +24810,7 @@ function createWorldRuntime(options2 = {}) {
         payload: draft.payload,
         effects: draft.effects
       });
+      eventWriters[canonicalId] = "world-orchestrator";
       seq += 1;
     }
     const declaredWriteSet = [.../* @__PURE__ */ new Set([
@@ -22870,13 +24819,14 @@ function createWorldRuntime(options2 = {}) {
     ])].sort();
     const internalPatch = {
       domainId: "world.time",
+      writerSystemId: "world-core",
       apply(draft) {
         draft.nextEventSeq += eventDrafts.length;
         if (!isRecovery) draft.currentTime = canonicalClone(boundaryTime);
         if (allTaskOutcomes.length > 0) applyTaskOutcomesToDraft(draft, allTaskOutcomes);
         for (const task of createdTasks) {
           if (!Array.isArray(draft.scheduledTasks)) draft.scheduledTasks = [];
-          if (!isPlainObject61(draft.schedulerMeta)) draft.schedulerMeta = { nextSequence: 1 };
+          if (!isPlainObject62(draft.schedulerMeta)) draft.schedulerMeta = { nextSequence: 1 };
           applyScheduledToDraft(draft, { task: canonicalClone(task) });
         }
       }
@@ -22886,6 +24836,7 @@ function createWorldRuntime(options2 = {}) {
       for (const patch of proposal.patches) {
         patches.push({
           domainId: patch.domainId,
+          writerSystemId: writeAuthorities[patch.domainId],
           apply(draft) {
             const ev2 = eventByProposal[index][patch.eventIndex ?? 0] || null;
             patch.apply(draft, ev2 ? canonicalClone(ev2) : null);
@@ -22900,12 +24851,19 @@ function createWorldRuntime(options2 = {}) {
       correlationId: request.correlationId ?? request.idempotencyKey,
       idempotencyKey: request.idempotencyKey + ":seg:" + fromTick + "-" + boundaryTick + ":r" + stateNow.revision,
       declaredWriteSet,
+      writeAuthorities,
       expectedRevision: stateNow.revision,
       rulesetHash: String(stateNow.rulesetVersion),
       policyVersions: { scheduler: "1" },
       causeEventIds: []
     };
-    const result = manager14.dispatchPlan({ context, eventDrafts, patches }, registry2);
+    manager15._runtimeCommit = true;
+    let result;
+    try {
+      result = manager15.dispatchPlan({ context, eventDrafts, patches, eventWriters }, registry3);
+    } finally {
+      manager15._runtimeCommit = false;
+    }
     if (!result.ok) {
       return {
         ok: false,
@@ -22925,7 +24883,7 @@ function createWorldRuntime(options2 = {}) {
     };
   }
   function advanceInternal(request) {
-    const startState = manager14.getState();
+    const startState = manager15.getState();
     const from0 = startState.currentTime.tick;
     const target = from0 + request.minutes;
     const result = {
@@ -22942,9 +24900,9 @@ function createWorldRuntime(options2 = {}) {
       diagnostics: [],
       error: null
     };
-    const rngSnapshot = manager14.rng.getState();
+    let committedRngState = manager15.rng.getState();
     const fail3 = (error, atTick) => {
-      manager14.rng.setState(rngSnapshot);
+      manager15.rng.setState(committedRngState);
       result.ok = false;
       result.error = error;
       result.interrupted = true;
@@ -22958,12 +24916,13 @@ function createWorldRuntime(options2 = {}) {
       if (iterations > maxSegmentsPerAdvance) {
         return fail3({ code: "INTERNAL_SEGMENT_LIMIT", message: "batas segmen per advanceWorld terlampaui" }, result.committedThroughTick);
       }
-      const nowState = manager14.getState();
+      const nowState = manager15.getState();
       const nowTick2 = nowState.currentTime.tick;
       const overdue = (Array.isArray(nowState.scheduledTasks) ? nowState.scheduledTasks : []).filter((t) => t.status === "pending" && t.dueTick <= nowTick2);
       if (overdue.length === 0) break;
       const rec = executeBoundary(request, { boundaryTick: nowTick2, fromTick: nowTick2, isRecovery: true });
       if (!rec.ok) return fail3(rec.error, nowTick2);
+      committedRngState = manager15.rng.getState();
       result.recovery.executed += 1;
       result.recovery.taskIds.push(...rec.taskIds);
       result.eventsCommitted += rec.eventsCommitted;
@@ -22976,12 +24935,13 @@ function createWorldRuntime(options2 = {}) {
       if (iterations > maxSegmentsPerAdvance) {
         return fail3({ code: "INTERNAL_SEGMENT_LIMIT", message: "batas segmen per advanceWorld terlampaui" }, result.committedThroughTick);
       }
-      const stateNow = manager14.getState();
+      const stateNow = manager15.getState();
       const fromTick = stateNow.currentTime.tick;
       const overdueNow = (Array.isArray(stateNow.scheduledTasks) ? stateNow.scheduledTasks : []).some((t) => t.status === "pending" && t.dueTick <= fromTick);
       if (overdueNow) {
         const rec = executeBoundary(request, { boundaryTick: fromTick, fromTick, isRecovery: true });
         if (!rec.ok) return fail3(rec.error, fromTick);
+        committedRngState = manager15.rng.getState();
         result.recovery.executed += 1;
         result.recovery.taskIds.push(...rec.taskIds);
         result.eventsCommitted += rec.eventsCommitted;
@@ -22999,6 +24959,7 @@ function createWorldRuntime(options2 = {}) {
         if (seg.error && String(seg.error.code).startsWith("INTERNAL_")) status = "PAUSED";
         return fail3(seg.error, fromTick);
       }
+      committedRngState = manager15.rng.getState();
       result.segmentsCommitted += 1;
       result.eventsCommitted += seg.eventsCommitted;
       result.committedThroughTick = boundary;
@@ -23016,7 +24977,7 @@ function createWorldRuntime(options2 = {}) {
           persistence.saveSegment({
             segment: result.segmentCommits[result.segmentCommits.length - 1],
             committedThroughTick: boundary,
-            stateHash: manager14.hash()
+            stateHash: manager15.hash()
           });
         } catch (err32) {
           status = "PAUSED";
@@ -23063,7 +25024,7 @@ function createWorldRuntime(options2 = {}) {
     /** Majukan SELURUH dunia (semua sistem due) hingga target tick (§75.2). */
     advanceWorld(request) {
       const afn = "advanceWorld";
-      if (!isPlainObject61(request)) throw new TypeError(afn + ": request wajib berupa objek {minutes, cause, correlationId?, idempotencyKey, activityId?}");
+      if (!isPlainObject62(request)) throw new TypeError(afn + ": request wajib berupa objek {minutes, cause, correlationId?, idempotencyKey, activityId?}");
       for (const key of Object.keys(request)) {
         if (!["minutes", "cause", "correlationId", "idempotencyKey", "activityId"].includes(key)) {
           throw new TypeError(afn + ": field tidak dikenal: " + key);
@@ -23084,12 +25045,14 @@ function createWorldRuntime(options2 = {}) {
       if (request.activityId !== void 0 && !isNonEmptyString52(request.activityId)) {
         throw new TypeError(afn + ": activityId bila tersedia wajib string tidak kosong");
       }
-      if (busy) throw codedError42("RUNTIME_REENTRANT", "advanceWorld tidak boleh dipanggil ulang dari dalam handler segmen");
+      if (busy) throw codedError43("RUNTIME_REENTRANT", "advanceWorld tidak boleh dipanggil ulang dari dalam handler segmen");
       if (status === "STOPPED") {
-        return { ok: false, error: { code: "RUNTIME_STOPPED", message: "runtime STOPPED; advanceWorld ditolak" }, committedThroughTick: manager14.getState().currentTime.tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
+        const tick = manager15.getState().currentTime.tick;
+        return { ok: false, error: { code: "RUNTIME_STOPPED", message: "runtime STOPPED; advanceWorld ditolak" }, requestedFromTick: tick, requestedTargetTick: tick + request.minutes, committedThroughTick: tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
       }
       if (status === "PAUSED" && request.cause !== "ADMIN_ADVANCE") {
-        return { ok: false, error: { code: "RUNTIME_PAUSED", message: "runtime PAUSED; hanya ADMIN_ADVANCE yang diizinkan" }, committedThroughTick: manager14.getState().currentTime.tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
+        const tick = manager15.getState().currentTime.tick;
+        return { ok: false, error: { code: "RUNTIME_PAUSED", message: "runtime PAUSED; hanya ADMIN_ADVANCE yang diizinkan" }, requestedFromTick: tick, requestedTargetTick: tick + request.minutes, committedThroughTick: tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
       }
       const requestIdentity = stableStringify({
         minutes: request.minutes,
@@ -23100,7 +25063,8 @@ function createWorldRuntime(options2 = {}) {
       const prior = idempotency.get(request.idempotencyKey);
       if (prior) {
         if (prior.requestIdentity !== requestIdentity) {
-          return { ok: false, error: { code: "IDEMPOTENCY_KEY_CONFLICT", message: "idempotencyKey " + request.idempotencyKey + " sudah dipakai untuk request berbeda" }, committedThroughTick: manager14.getState().currentTime.tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
+          const tick = manager15.getState().currentTime.tick;
+          return { ok: false, error: { code: "IDEMPOTENCY_KEY_CONFLICT", message: "idempotencyKey " + request.idempotencyKey + " sudah dipakai untuk request berbeda" }, requestedFromTick: tick, requestedTargetTick: tick + request.minutes, committedThroughTick: tick, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, segmentCommits: [] };
         }
         return canonicalClone(prior.result);
       }
@@ -23118,7 +25082,7 @@ function createWorldRuntime(options2 = {}) {
     },
     /** Serahkan satu command ke jalur resmi B1 (FIFO tunggal per world). */
     submitCommand(command, context, handler = void 0) {
-      if (busy) throw codedError42("RUNTIME_REENTRANT", "submitCommand tidak boleh dipanggil ulang dari dalam handler segmen");
+      if (busy) throw codedError43("RUNTIME_REENTRANT", "submitCommand tidak boleh dipanggil ulang dari dalam handler segmen");
       if (status === "STOPPED") return { ok: false, error: { code: "RUNTIME_STOPPED", message: "runtime STOPPED; submitCommand ditolak" } };
       if (status === "PAUSED") return { ok: false, error: { code: "RUNTIME_PAUSED", message: "runtime PAUSED; submitCommand ditolak" } };
       const effectiveHandler = handler || command && command.handler;
@@ -23128,14 +25092,14 @@ function createWorldRuntime(options2 = {}) {
       busy = true;
       queue.push({ kind: "submitCommand", commandId: context && context.commandId });
       try {
-        return manager14.dispatchCommand(command, context, effectiveHandler, registry2);
+        return manager15.dispatchCommand(command, context, effectiveHandler, registry3);
       } finally {
         busy = false;
         queue.shift();
       }
     },
     getNextDueTick() {
-      const state = manager14.getState();
+      const state = manager15.getState();
       const tasks = Array.isArray(state.scheduledTasks) ? state.scheduledTasks : [];
       let best = null;
       for (const t of tasks) {
@@ -23315,11 +25279,11 @@ function getClockTests() {
 }
 
 // living-world/tests/world.test.js
-function manualEvent(manager14, overrides = {}) {
-  const now = manager14.getState().currentTime;
+function manualEvent(manager15, overrides = {}) {
+  const now = manager15.getState().currentTime;
   return {
     id: overrides.id ?? "evt_manual_001",
-    worldId: overrides.worldId ?? manager14.worldId,
+    worldId: overrides.worldId ?? manager15.worldId,
     type: overrides.type ?? "TEST_EVENT",
     timestamp: overrides.timestamp ?? now,
     targetIds: [],
@@ -23333,7 +25297,7 @@ function getWorldTests() {
     {
       name: "dunia baru: kosong, revision 0, waktu epoch, seed tercatat",
       run() {
-        const m = new WorldManager({ worldId: "w-test", seed: 42 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "w-test", seed: 42 });
         const s = m.getState();
         assertEqual(s.worldId, "w-test");
         assertEqual(s.revision, 0);
@@ -23347,7 +25311,7 @@ function getWorldTests() {
     {
       name: "advance 60 menit: waktu +60, revision 1, satu event TIME_ADVANCED, data lain tidak berubah",
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const before = m.getState();
         const res = m.advanceMinutes(60);
         assert(res.ok, "advance harus sukses: " + JSON.stringify(res.errors));
@@ -23368,7 +25332,7 @@ function getWorldTests() {
     {
       name: "advance 0 menit: sukses tanpa event baru dan tanpa revision baru",
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         m.advanceMinutes(30);
         const before = m.hash();
         const res = m.advanceMinutes(0);
@@ -23381,7 +25345,7 @@ function getWorldTests() {
     {
       name: "id event deterministik berurutan (evt_000001, evt_000002, ...) tanpa wall-clock",
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         m.advanceMinutes(10);
         m.advanceMinutes(10);
         m.advanceDays(1);
@@ -23392,7 +25356,7 @@ function getWorldTests() {
     {
       name: "getState mengembalikan salinan defensif (mutasi dari luar tidak mengubah dunia)",
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const leaked = m.getState();
         leaked.locations.push({ id: "hantu", name: "Tidak sah" });
         leaked.currentTime.tick = 999999;
@@ -23403,7 +25367,7 @@ function getWorldTests() {
     {
       name: "event duplikat ditolak dan state tidak berubah sama sekali",
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const first = m.dispatch(manualEvent(m));
         assert(first.ok, "event pertama harus diterima: " + JSON.stringify(first.errors));
         const hashBefore = m.hash();
@@ -23417,7 +25381,7 @@ function getWorldTests() {
     {
       name: "event dengan worldId asing ditolak, state utuh",
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const hashBefore = m.hash();
         const res = m.dispatch(manualEvent(m, { worldId: "dunia-lain" }));
         assert(!res.ok);
@@ -23428,7 +25392,7 @@ function getWorldTests() {
     {
       name: "mutator yang melempar error \u2192 transaksi rollback (tidak ada efek samping, revision tetap)",
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const hashBefore = m.hash();
         const res = m.dispatch(manualEvent(m), (draft) => {
           draft.locations.push({ id: "jahat", name: "Bocor" });
@@ -23444,7 +25408,7 @@ function getWorldTests() {
     {
       name: "event bus menerima event yang ter-commit saja, dan handler menerima clone aman",
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const seen = [];
         m.bus.subscribe("TIME_ADVANCED", (event, state) => {
           seen.push(event.id);
@@ -23464,10 +25428,10 @@ function getWorldTests() {
     {
       name: "advanceHours/advanceDays setara advanceMinutes yang sesuai",
       run() {
-        const a = new WorldManager({ seed: 3 });
+        const a = new WorldManager({ allowNoRegistryFixture: true, seed: 3 });
         a.advanceHours(2);
         a.advanceDays(1);
-        const b = new WorldManager({ seed: 3 });
+        const b = new WorldManager({ allowNoRegistryFixture: true, seed: 3 });
         b.advanceMinutes(120 + 24 * 60);
         assertDeepEqual(a.getState().currentTime, b.getState().currentTime);
         assertEqual(a.getState().currentTime.tick, 120 + 1440);
@@ -23476,7 +25440,7 @@ function getWorldTests() {
     {
       name: "snapshot \u2192 JSON \u2192 restore: state & hash identik (tutup\u2013buka kembali, Tahap 0)",
       run() {
-        const m = new WorldManager({ seed: 99, worldId: "w-snap" });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 99, worldId: "w-snap" });
         m.advanceMinutes(90);
         m.advanceDays(2);
         const snap = JSON.parse(JSON.stringify(m.snapshot()));
@@ -23489,7 +25453,7 @@ function getWorldTests() {
     {
       name: "snapshot yang dirusak (checksum) ditolak saat restore",
       run() {
-        const m = new WorldManager({ seed: 99 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 99 });
         m.advanceMinutes(10);
         const snap = JSON.parse(JSON.stringify(m.snapshot()));
         snap.state.currentTime.minute = 59;
@@ -23502,7 +25466,7 @@ function getWorldTests() {
         const repo = new WorldRepository(createMemoryDatabase());
         assertEqual(await repo.loadWorld("belum-ada"), null);
         assertEqual(await repo.loadSnapshot("belum-ada"), null);
-        const m = new WorldManager({ seed: 5, worldId: "w-repo" });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 5, worldId: "w-repo" });
         m.advanceHours(3);
         await repo.saveWorld(m);
         assertDeepEqual(await repo.listWorldIds(), ["w-repo"]);
@@ -23516,7 +25480,7 @@ function getWorldTests() {
     {
       name: "serialisasi snapshot stabil: JSON.stringify state hasil restore == aslinya",
       run() {
-        const m = new WorldManager({ seed: 11 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 11 });
         m.advanceMinutes(45);
         const restored = WorldManager.restore(JSON.parse(JSON.stringify(m.snapshot())));
         assertEqual(stableStringify(restored.getState()), stableStringify(m.getState()));
@@ -23645,12 +25609,12 @@ function getDeterminismTests() {
 }
 
 // living-world/tests/transaction-integrity.test.js
-function manualEvent2(manager14, overrides = {}) {
+function manualEvent2(manager15, overrides = {}) {
   return {
     id: overrides.id ?? "evt_manual_tx",
-    worldId: overrides.worldId ?? manager14.worldId,
+    worldId: overrides.worldId ?? manager15.worldId,
     type: overrides.type ?? "TEST_EVENT",
-    timestamp: overrides.timestamp ?? manager14.getState().currentTime,
+    timestamp: overrides.timestamp ?? manager15.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: overrides.payload ?? {},
@@ -23662,7 +25626,7 @@ function getTransactionIntegrityTests() {
     {
       name: "draft tidak valid (tick negatif) \u2192 rollback, state & hash utuh, event tidak tercatat",
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const before = m.hash();
         const res = m.dispatchNew({ type: "BREAK_TICK" }, (draft) => {
           draft.currentTime = { year: 1, month: 1, day: 1, hour: 0, minute: 0, tick: -1 };
@@ -23677,7 +25641,7 @@ function getTransactionIntegrityTests() {
     {
       name: "draft tidak valid (locations bukan array) \u2192 rollback",
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const before = m.hash();
         const res = m.dispatchNew({ type: "BREAK_ARRAY" }, (draft) => {
           draft.locations = {};
@@ -23690,7 +25654,7 @@ function getTransactionIntegrityTests() {
     {
       name: "draft tidak valid (angka non-finite) \u2192 rollback",
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const before = m.hash();
         const res = m.dispatchNew({ type: "BREAK_NUMBER" }, (draft) => {
           draft.activeEvents.push({ id: "x", value: NaN });
@@ -23704,7 +25668,7 @@ function getTransactionIntegrityTests() {
     {
       name: "event invalid \u2192 ditolak dan TIDAK diterbitkan ke subscriber",
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         let published = 0;
         m.bus.subscribe("*", () => {
           published++;
@@ -23718,7 +25682,7 @@ function getTransactionIntegrityTests() {
     {
       name: "event hanya diterbitkan setelah commit berhasil",
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const seen = [];
         m.bus.subscribe("TIME_ADVANCED", (ev2) => seen.push(ev2.id));
         m.dispatch(manualEvent2(m, { worldId: "dunia-lain" }));
@@ -23731,7 +25695,7 @@ function getTransactionIntegrityTests() {
     {
       name: "nested transaction ditolak eksplisit; transaksi luar tetap commit bersih",
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         let inner = null;
         const outer = m.dispatchNew({ type: "OUTER" }, () => {
           inner = m.dispatchNew({ type: "INNER" });
@@ -23746,7 +25710,7 @@ function getTransactionIntegrityTests() {
     {
       name: "RNG pulih setelah transaksi gagal (stream berikutnya tidak bergeser)",
       run() {
-        const m = new WorldManager({ seed: 99 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 99 });
         m.rng.nextFloat();
         m.rng.nextFloat();
         const res = m.dispatchNew({ type: "DRAW_FAIL" }, () => {
@@ -23766,7 +25730,7 @@ function getTransactionIntegrityTests() {
     {
       name: "RNG tetap maju setelah transaksi berhasil",
       run() {
-        const m = new WorldManager({ seed: 7 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 7 });
         const res = m.dispatchNew({ type: "DRAW_OK" }, () => {
           m.rng.nextFloat();
         });
@@ -23781,7 +25745,7 @@ function getTransactionIntegrityTests() {
     {
       name: "error subscriber TIDAK me-rollback transaksi yang sudah committed",
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         m.bus.subscribe("TIME_ADVANCED", () => {
           throw new Error("subscriber boom");
         });
@@ -23796,7 +25760,7 @@ function getTransactionIntegrityTests() {
     {
       name: "transaksi berikutnya tetap berjalan setelah transaksi gagal",
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const failed = m.dispatchNew({ type: "FAIL" }, () => {
           throw new Error("gagal pertama");
         });
@@ -23810,7 +25774,7 @@ function getTransactionIntegrityTests() {
     {
       name: "idempotensi: event ID yang sama ditolak, tidak diterapkan dua kali",
       run() {
-        const m = new WorldManager({ seed: 21 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 21 });
         const ev2 = manualEvent2(m);
         const first = m.dispatch(ev2);
         assert(first.ok);
@@ -24131,33 +26095,33 @@ function getPersistenceTests() {
 }
 
 // living-world/tests/integration-scenario.js
-function rngDraw(manager14, drawId) {
-  return manager14.dispatchNew(
-    { type: "RNG_DRAW", payload: { draw: drawId } },
+function rngDraw(manager15, drawId) {
+  return manager15.dispatchNew(
+    { type: "RNG_DRAW", writerSystemId: "world-core", writeDomains: ["world.time"], payload: { draw: drawId } },
     (draft) => {
-      const value = manager14.rng.nextFloat();
+      const value = manager15.rng.nextFloat();
       draft.activeEvents.push({ id: drawId, value });
     }
   );
 }
-function injectFailures(manager14) {
-  manager14.dispatch({
+function injectFailures(manager15) {
+  manager15.dispatch({
     id: "evt_inject_wrong_world",
     worldId: "dunia-lain",
     type: "INJECTED",
-    timestamp: manager14.getState().currentTime,
+    timestamp: manager15.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: {},
     effects: []
-  });
-  manager14.dispatchNew({ type: "INJECTED_FAIL" }, () => {
-    manager14.rng.nextFloat();
-    manager14.rng.nextFloat();
+  }, void 0, { writerSystemId: "world-core", writeDomains: ["world.time"] });
+  manager15.dispatchNew({ type: "INJECTED_FAIL", writerSystemId: "world-core", writeDomains: ["world.time"] }, () => {
+    manager15.rng.nextFloat();
+    manager15.rng.nextFloat();
     throw new Error("injected failure");
   });
 }
-function runExtras(manager14) {
+function runExtras(manager15) {
   const records = [];
   const record = (step, amount, result) => records.push({
     step,
@@ -24166,26 +26130,26 @@ function runExtras(manager14) {
     eventId: result.event ? result.event.id : null,
     revision: result.state.revision
   });
-  record("advanceDays", 3, manager14.advanceDays(3));
-  record("RNG_DRAW", "second", rngDraw(manager14, "rng-draw-2"));
-  record("advanceMinutes", 90, manager14.advanceMinutes(90));
+  record("advanceDays", 3, manager15.advanceDays(3));
+  record("RNG_DRAW", "second", rngDraw(manager15, "rng-draw-2"));
+  record("advanceMinutes", 90, manager15.advanceMinutes(90));
   return records;
 }
-function capture(manager14, transactionResults) {
-  const state = manager14.getState();
+function capture(manager15, transactionResults) {
+  const state = manager15.getState();
   return {
     state,
-    finalHash: manager14.hash(),
+    finalHash: manager15.hash(),
     finalTime: state.currentTime,
     finalTick: state.currentTime.tick,
     revision: state.revision,
-    rngState: manager14.rng.getState(),
+    rngState: manager15.rng.getState(),
     eventIds: state.eventLog.map((e) => e.id),
     eventTypes: state.eventLog.map((e) => e.type),
     eventSequence: state.eventLog.map((e) => e.id + ":" + e.type),
     activeEvents: state.activeEvents,
     transactionResults,
-    finalChecksum: manager14.snapshot().stateHash
+    finalChecksum: manager15.snapshot().stateHash
   };
 }
 function summarize(c) {
@@ -24311,12 +26275,12 @@ function getIntegrationTests() {
 }
 
 // living-world/tests/event-contract.test.js
-function baseEvent(manager14, overrides = {}) {
+function baseEvent(manager15, overrides = {}) {
   return {
     id: "evt_contract_001",
-    worldId: manager14.worldId,
+    worldId: manager15.worldId,
     type: "TEST_EVENT",
-    timestamp: manager14.getState().currentTime,
+    timestamp: manager15.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: {},
@@ -24324,15 +26288,15 @@ function baseEvent(manager14, overrides = {}) {
     ...overrides
   };
 }
-function rejected(manager14, event, messagePart) {
-  const before = manager14.hash();
-  const res = manager14.dispatch(event);
+function rejected(manager15, event, messagePart) {
+  const before = manager15.hash();
+  const res = manager15.dispatch(event);
   assert(!res.ok, "event harus ditolak");
   if (messagePart) {
     assert(res.errors.join(" ").includes(messagePart), 'error harus menyebut "' + messagePart + '": ' + res.errors.join("; "));
   }
-  assertEqual(manager14.hash(), before, "state tidak boleh berubah setelah penolakan");
-  assertEqual(manager14.getState().eventLog.length, 0);
+  assertEqual(manager15.hash(), before, "state tidak boleh berubah setelah penolakan");
+  assertEqual(manager15.getState().eventLog.length, 0);
   return res;
 }
 function getEventContractTests() {
@@ -24340,14 +26304,14 @@ function getEventContractTests() {
     {
       name: "payload salah tipe (string) DITOLAK, bukan diam-diam menjadi {}",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m, baseEvent(m, { payload: "bukan-objek" }), "payload");
       }
     },
     {
       name: "payload absen DITOLAK (field wajib, bukan default)",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         const ev2 = baseEvent(m);
         delete ev2.payload;
         rejected(m, ev2, "payload wajib");
@@ -24356,14 +26320,14 @@ function getEventContractTests() {
     {
       name: "targetIds salah tipe (string) DITOLAK, bukan diam-diam menjadi []",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m, baseEvent(m, { targetIds: "bukan-array" }), "targetIds");
       }
     },
     {
       name: "targetIds absen DITOLAK (field wajib)",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         const ev2 = baseEvent(m);
         delete ev2.targetIds;
         rejected(m, ev2, "targetIds wajib");
@@ -24372,14 +26336,14 @@ function getEventContractTests() {
     {
       name: "effects hadir tapi salah tipe (objek) DITOLAK, bukan diam-diam menjadi []",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m, baseEvent(m, { effects: {} }), "effects");
       }
     },
     {
       name: "effects absen SAH dan mendapat default [] (field opsional)",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         const ev2 = baseEvent(m);
         delete ev2.effects;
         const res = m.dispatch(ev2);
@@ -24391,14 +26355,14 @@ function getEventContractTests() {
     {
       name: "cause.eventIds berisi angka DITOLAK (harus string[])",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m, baseEvent(m, { cause: { type: "TEST", eventIds: [123] } }), "cause.eventIds");
       }
     },
     {
       name: "cause.eventIds absen SAH dan mendapat default [] (field opsional)",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         const res = m.dispatch(baseEvent(m, { cause: { type: "TEST" } }));
         assert(res.ok, "cause tanpa eventIds harus diterima: " + JSON.stringify(res.errors));
         assertDeepEqual(res.event.cause.eventIds, []);
@@ -24407,7 +26371,7 @@ function getEventContractTests() {
     {
       name: "cause absen DITOLAK (cause.type field wajib)",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         const ev2 = baseEvent(m);
         delete ev2.cause;
         rejected(m, ev2, "cause.type");
@@ -24416,46 +26380,46 @@ function getEventContractTests() {
     {
       name: "actorId kosong / bukan string DITOLAK bila tersedia",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m, baseEvent(m, { actorId: "" }), "actorId");
-        const m2 = new WorldManager({ seed: 1 });
+        const m2 = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m2, baseEvent(m2, { actorId: 123 }), "actorId");
       }
     },
     {
       name: "seed bukan string DITOLAK bila tersedia",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m, baseEvent(m, { seed: 123 }), "seed");
       }
     },
     {
       name: "effects entri tidak valid DITOLAK (system kosong / description bukan string / entri bukan objek)",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m, baseEvent(m, { effects: [{ system: "", description: "x" }] }), "effects[0].system");
-        const m2 = new WorldManager({ seed: 1 });
+        const m2 = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m2, baseEvent(m2, { effects: [{ system: "sys", description: 42 }] }), "effects[0].description");
-        const m3 = new WorldManager({ seed: 1 });
+        const m3 = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m3, baseEvent(m3, { effects: ["bukan-objek"] }), "effects[0]");
       }
     },
     {
       name: "kebijakan cause: self-reference dan duplikat di cause.eventIds DITOLAK",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m, baseEvent(m, { cause: { type: "TEST", eventIds: ["evt_contract_001"] } }), "sendiri");
-        const m2 = new WorldManager({ seed: 1 });
+        const m2 = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         rejected(m2, baseEvent(m2, { cause: { type: "TEST", eventIds: ["evt_a", "evt_a"] } }), "duplikat");
       }
     },
     {
       name: "kebijakan cause: referensi eksternal (belum ada di log) SAH; event akar tanpa referensi SAH",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         const res = m.dispatch(baseEvent(m, { cause: { type: "TEST", eventIds: ["evt_eksternal_999"] } }));
         assert(res.ok, "referensi informasional ke event eksternal harus sah: " + JSON.stringify(res.errors));
-        const m2 = new WorldManager({ seed: 1 });
+        const m2 = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         const root = m2.dispatch(baseEvent(m2, { cause: { type: "SYSTEM", eventIds: [] } }));
         assert(root.ok, "event akar harus sah");
       }
@@ -24463,7 +26427,7 @@ function getEventContractTests() {
     {
       name: "kompatibilitas: event valid gaya lama (lengkap, bertipe benar) tetap diterima utuh",
       run() {
-        const m = new WorldManager({ seed: 1 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         const ev2 = baseEvent(m, {
           actorId: "npc-001",
           seed: "label-seed",
@@ -24491,8 +26455,8 @@ function getCanonicalSerializationTests() {
         assertEqual(a, b);
         assertDeepEqual(JSON.parse(a), { a: { c: [3, null, true, "teks"], d: 4 }, b: 1 });
         const original = { x: { y: [1, 2] } };
-        const clone = canonicalClone(original);
-        clone.x.y.push(99);
+        const clone2 = canonicalClone(original);
+        clone2.x.y.push(99);
         assertDeepEqual(original, { x: { y: [1, 2] } }, "clone harus independen dari aslinya");
       }
     },
@@ -24715,7 +26679,7 @@ function getRngStateTests() {
 
 // living-world/tests/event-replay.test.js
 function buildWorld() {
-  const m = new WorldManager({ worldId: "living-village-01", seed: 12345 });
+  const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 12345 });
   m.advanceMinutes(60);
   m.advanceHours(5);
   const snap = JSON.parse(JSON.stringify(m.snapshot()));
@@ -24761,7 +26725,7 @@ function getEventReplayTests() {
     {
       name: "event tanpa reducer (RNG_DRAW) \u2192 REPLAY_UNSUPPORTED jujur, applied 0, state = snapshot awal",
       run() {
-        const m = new WorldManager({ seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 5 });
         m.advanceMinutes(60);
         const snap = JSON.parse(JSON.stringify(m.snapshot()));
         const draw = m.dispatchNew({ type: "RNG_DRAW", payload: { draw: "d1" } }, (draft) => {
@@ -24852,7 +26816,7 @@ function getEventReplayTests() {
     {
       name: "reducer kustom lewat options.reducers bekerja; snapshot tidak valid & events bukan array ditolak",
       run() {
-        const m = new WorldManager({ seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, seed: 5 });
         m.advanceMinutes(60);
         const snap = JSON.parse(JSON.stringify(m.snapshot()));
         const mark = m.dispatchNew({ type: "TEST_MARK", payload: { mark: "tanda-1" } });
@@ -24886,7 +26850,7 @@ function getEventReplayTests() {
         continued.advanceMinutes(90);
         continued.advanceDays(27);
         assertDeepEqual(continued.getState(), expectedState);
-        const host = new WorldManager({ seed: 1 });
+        const host = new WorldManager({ allowNoRegistryFixture: true, seed: 1 });
         host.loadSnapshot(JSON.parse(JSON.stringify(snap)));
         assertEqual(host.hash(), snap.stateHash);
         assertEqual(host.getState().eventLog.length, snap.state.eventLog.length);
@@ -25350,8 +27314,8 @@ function getCharacterFactoryTests() {
         other.identity.id = "char_000002";
         other.identity.name = "Tono";
         await repo.saveCharacter(other);
-        const list = await repo.listCharacters("living-village-01");
-        assertDeepEqual(list.map((x) => x.identity.id), ["char_000001", "char_000002"]);
+        const list2 = await repo.listCharacters("living-village-01");
+        assertDeepEqual(list2.map((x) => x.identity.id), ["char_000001", "char_000002"]);
         assertEqual(await repo.deleteCharacter("living-village-01", "char_000001"), true);
         assertEqual(await repo.deleteCharacter("living-village-01", "char_000001"), false);
         assertDeepEqual((await repo.listCharacters("living-village-01")).map((x) => x.identity.id), ["char_000002"]);
@@ -25693,7 +27657,7 @@ function getCharacterRulesTests() {
     {
       name: "\xA74.1 manager dengan characterRules menerima karakter yang sesuai (register tanpa argumen rules tambahan)",
       run() {
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
         const res = registerCharacter(m, humanCharacter());
         assert(res.ok, JSON.stringify(res.errors));
         assertEqual(m.getState().characters.length, 1);
@@ -25704,7 +27668,7 @@ function getCharacterRulesTests() {
     {
       name: "\xA74.2 species yang tidak diizinkan ditolak registerCharacter (error terstruktur, state utuh)",
       run() {
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
         const before = m.hash();
         const err32 = assertThrows(() => registerCharacter(m, dragonCharacter()));
         assert(err32.errors.some((e) => e.code === "CHARACTER_REFERENCE_INVALID" && e.path === "biological.speciesId"), JSON.stringify(err32.errors));
@@ -25715,7 +27679,7 @@ function getCharacterRulesTests() {
     {
       name: "\xA74.3 transaksi berikutnya TIDAK dapat memasukkan karakter pelanggar ruleset lewat dispatch biasa",
       run() {
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
         const before = m.hash();
         const rejected2 = m.dispatchNew({ type: "MANUAL_PUSH" }, (draft) => {
           draft.characters.push(dragonCharacter());
@@ -25734,7 +27698,7 @@ function getCharacterRulesTests() {
     {
       name: "\xA74.4 registerCharacter menolak worldRules yang bertentangan dengan milik manager; yang setara kanonik (urutan key beda) diterima",
       run() {
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
         const before = m.hash();
         const conflicting = { ...TEST_WORLD_RULES, speciesIds: ["elf"] };
         const err32 = assertThrows(() => registerCharacter(m, humanCharacter(), conflicting));
@@ -25750,7 +27714,7 @@ function getCharacterRulesTests() {
     {
       name: "\xA71 adopsi: manager tanpa rules mengadopsi rules dari registerCharacter yang sukses \u2014 dan menegakkannya setelahnya",
       run() {
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5 });
         assertEqual(m.characterRules, null);
         const res = registerCharacter(m, humanCharacter(), TEST_WORLD_RULES);
         assert(res.ok, JSON.stringify(res.errors));
@@ -25765,7 +27729,7 @@ function getCharacterRulesTests() {
     {
       name: "\xA74.5 snapshot karakter valid pulih dengan ruleset yang sama; ruleset tidak ikut tersimpan di snapshot",
       run() {
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
         registerCharacter(m, humanCharacter());
         const snap = JSON.parse(JSON.stringify(m.snapshot()));
         assert(!("characterRules" in snap), "snapshot tidak boleh memuat objek ruleset");
@@ -25780,7 +27744,7 @@ function getCharacterRulesTests() {
     {
       name: "\xA74.6 snapshot berisi karakter pelanggar ruleset DITOLAK saat restore dengan ruleset tersebut (checksum valid pun tidak menyelamatkannya)",
       run() {
-        const source = new WorldManager({ worldId: "living-village-01", seed: 5 });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5 });
         const reg = registerCharacter(source, dragonCharacter());
         assert(reg.ok, JSON.stringify(reg.errors));
         const snap = JSON.parse(JSON.stringify(source.snapshot()));
@@ -25791,7 +27755,7 @@ function getCharacterRulesTests() {
     {
       name: "\xA74.7 restore TANPA ruleset hanya mengklaim validasi struktural (berhasil, characterRules null \u2014 tanpa klaim ruleset)",
       run() {
-        const source = new WorldManager({ worldId: "living-village-01", seed: 5 });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5 });
         registerCharacter(source, dragonCharacter());
         const snap = JSON.parse(JSON.stringify(source.snapshot()));
         const restored = WorldManager.restore(snap);
@@ -25803,16 +27767,16 @@ function getCharacterRulesTests() {
     {
       name: "\xA74.8 loadSnapshot mempertahankan rules aktif; restore gagal & rules konflik tidak mengubah manager aktif",
       run() {
-        const host = new WorldManager({ worldId: "living-village-01", seed: 9, characterRules: TEST_WORLD_RULES });
+        const host = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 9, characterRules: TEST_WORLD_RULES });
         host.advanceMinutes(30);
-        const source = new WorldManager({ worldId: "living-village-01", seed: 3 });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 3 });
         registerCharacter(source, humanCharacter("char_host_1"));
         const goodSnap = JSON.parse(JSON.stringify(source.snapshot()));
         host.loadSnapshot(goodSnap);
         assertEqual(rulesCanonical(host.characterRules), rulesCanonical(TEST_WORLD_RULES));
         assertEqual(host.getState().characters.length, 1);
         const afterGood = host.hash();
-        const dragonSource = new WorldManager({ worldId: "living-village-01", seed: 4 });
+        const dragonSource = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 4 });
         registerCharacter(dragonSource, dragonCharacter());
         const dragonSnap = JSON.parse(JSON.stringify(dragonSource.snapshot()));
         assertThrows(() => host.loadSnapshot(dragonSnap), "speciesId", "restore pelanggar dengan rules host harus gagal");
@@ -25855,7 +27819,7 @@ function shuffledRules() {
   return out;
 }
 function tmWithClock(rules = null) {
-  const base = new WorldManager({ worldId: "living-village-01", seed: 5 });
+  const base = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5 });
   return new TransactionManager(base.clock, rules);
 }
 function humanCharacter2(id = "char_000777") {
@@ -25874,7 +27838,7 @@ function capability999Character() {
   return c;
 }
 function managerWithSeededCharacter(character) {
-  const m = new WorldManager({ worldId: "living-village-01", seed: 5 });
+  const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5 });
   const res = registerCharacter(m, character);
   assert(res.ok, "registrasi struktural awal harus sukses: " + JSON.stringify(res.errors));
   assertEqual(m.characterRules, null);
@@ -25886,7 +27850,7 @@ function getCharacterRulesHardeningTests() {
       name: "M1.0.2 \xA7A1 TransactionManager tanpa rules + characterRules eksplisit \u2192 rules yang diberikan dipakai di manager DAN TM",
       run() {
         const tm = tmWithClock();
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5, transactionManager: tm, characterRules: TEST_WORLD_RULES });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, transactionManager: tm, characterRules: TEST_WORLD_RULES });
         assertEqual(m.transactions, tm);
         assertEqual(canon(m.characterRules), canon(TEST_WORLD_RULES), "characterRules eksplisit tidak boleh diabaikan");
         assertEqual(canon(tm.characterRules), canon(TEST_WORLD_RULES), "TM harus memakai sumber aturan yang sama");
@@ -25902,7 +27866,7 @@ function getCharacterRulesHardeningTests() {
       name: "M1.0.2 \xA7A2 TransactionManager + ruleset identik (urutan key beda) \u2192 constructor berhasil",
       run() {
         const tm = tmWithClock(TEST_WORLD_RULES);
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5, transactionManager: tm, characterRules: shuffledRules() });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, transactionManager: tm, characterRules: shuffledRules() });
         assertEqual(m.transactions, tm);
         assertEqual(canon(m.characterRules), canon(TEST_WORLD_RULES));
         assertEqual(canon(tm.characterRules), canon(TEST_WORLD_RULES));
@@ -25914,7 +27878,7 @@ function getCharacterRulesHardeningTests() {
         const tm = tmWithClock(TEST_WORLD_RULES);
         const conflicting = { ...TEST_WORLD_RULES, speciesIds: ["elf"] };
         assertThrows(
-          () => new WorldManager({ worldId: "living-village-01", seed: 5, transactionManager: tm, characterRules: conflicting }),
+          () => new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, transactionManager: tm, characterRules: conflicting }),
           "tidak konsisten",
           "konflik ruleset constructor harus ditolak"
         );
@@ -25925,7 +27889,7 @@ function getCharacterRulesHardeningTests() {
       name: "M1.0.2 \xA7A4 tanpa characterRules \u2192 manager mewarisi ruleset TransactionManager",
       run() {
         const tm = tmWithClock(TEST_WORLD_RULES);
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5, transactionManager: tm });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, transactionManager: tm });
         assertEqual(canon(m.characterRules), canon(TEST_WORLD_RULES));
         assertEqual(canon(m.transactions.characterRules), canon(TEST_WORLD_RULES));
       }
@@ -25933,20 +27897,20 @@ function getCharacterRulesHardeningTests() {
     {
       name: "M1.0.2 \xA7A5 invariant: WorldManager.characterRules selalu setara kanonik dengan transactions.characterRules",
       run() {
-        const plain = new WorldManager({ worldId: "living-village-01", seed: 5 });
+        const plain = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5 });
         assertEqual(plain.characterRules, null);
         assertEqual(plain.transactions.characterRules, null);
-        const withRules = new WorldManager({ worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
+        const withRules = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
         assertEqual(canon(withRules.characterRules), canon(withRules.transactions.characterRules));
         const tm = tmWithClock(TEST_WORLD_RULES);
-        const inherited = new WorldManager({ worldId: "living-village-01", seed: 5, transactionManager: tm });
+        const inherited = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, transactionManager: tm });
         assertEqual(canon(inherited.characterRules), canon(inherited.transactions.characterRules));
       }
     },
     {
       name: "M1.0.2 \xA7B1 restore dengan TM tanpa rules + characterRules eksplisit tetap memakai rules tersebut (manager & TM hasil restore)",
       run() {
-        const source = new WorldManager({ worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
         assert(registerCharacter(source, humanCharacter2("char_b1")).ok);
         const snap = JSON.parse(JSON.stringify(source.snapshot()));
         const tm = tmWithClock();
@@ -25963,7 +27927,7 @@ function getCharacterRulesHardeningTests() {
     {
       name: "M1.0.2 \xA7B2 restore dengan TransactionManager + ruleset bertentangan ditolak sebelum manager dibuat",
       run() {
-        const source = new WorldManager({ worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
         assert(registerCharacter(source, humanCharacter2("char_b2")).ok);
         const snap = JSON.parse(JSON.stringify(source.snapshot()));
         const tm = tmWithClock(TEST_WORLD_RULES);
@@ -25978,7 +27942,7 @@ function getCharacterRulesHardeningTests() {
     {
       name: "M1.0.2 \xA7B3 restore berhasil menghasilkan manager dan TransactionManager dengan rules identik",
       run() {
-        const source = new WorldManager({ worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5, characterRules: TEST_WORLD_RULES });
         assert(registerCharacter(source, humanCharacter2("char_b3")).ok);
         const snap = JSON.parse(JSON.stringify(source.snapshot()));
         const tm = tmWithClock(TEST_WORLD_RULES);
@@ -25992,9 +27956,9 @@ function getCharacterRulesHardeningTests() {
     {
       name: "M1.0.2 \xA7B4 restore/loadSnapshot yang gagal tidak mengubah manager aktif (state, rules, TM)",
       run() {
-        const host = new WorldManager({ worldId: "living-village-01", seed: 9, characterRules: TEST_WORLD_RULES });
+        const host = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 9, characterRules: TEST_WORLD_RULES });
         host.advanceMinutes(30);
-        const source = new WorldManager({ worldId: "living-village-01", seed: 3 });
+        const source = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 3 });
         assert(registerCharacter(source, humanCharacter2("char_b4")).ok);
         const goodSnap = JSON.parse(JSON.stringify(source.snapshot()));
         const beforeHash = host.hash();
@@ -26014,7 +27978,7 @@ function getCharacterRulesHardeningTests() {
     {
       name: "M1.0.2 \xA7C1 manager kosong dapat mengadopsi ruleset pada registrasi pertama",
       run() {
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5 });
         const res = registerCharacter(m, humanCharacter2("char_c1"), TEST_WORLD_RULES);
         assert(res.ok, JSON.stringify(res.errors));
         assertEqual(canon(m.characterRules), canon(TEST_WORLD_RULES));
@@ -26072,7 +28036,7 @@ function getCharacterRulesHardeningTests() {
     {
       name: "M1.0.2 \xA7C5 karakter lama dengan worldId tidak sesuai \u2192 adopsi ditolak",
       run() {
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5 });
         assert(registerCharacter(m, humanCharacter2("char_lama_c5")).ok);
         const foreign = validCharacter();
         foreign.identity.id = "char_asing_c5";
@@ -26127,7 +28091,7 @@ function getCharacterRulesHardeningTests() {
     {
       name: "M1.0.2 \xA7C8 ruleset baru yang tidak valid sendiri \u2192 adopsi ditolak pada pemeriksaan pertama, state utuh",
       run() {
-        const m = new WorldManager({ worldId: "living-village-01", seed: 5 });
+        const m = new WorldManager({ allowNoRegistryFixture: true, worldId: "living-village-01", seed: 5 });
         const before = m.hash();
         const badRules = { capabilityScale: { min: -5, max: 5 } };
         const err32 = assertThrows(
@@ -26212,10 +28176,10 @@ function getCharacterSimulationTests() {
     {
       name: "M1 \xA7Action Registry menolak action ID tidak dikenal dan handler duplikat",
       run() {
-        const registry2 = new ActionRegistry();
-        assertThrows(() => registry2.register("FLY", () => ({})));
-        registry2.register("REST", () => ({ ok: true }));
-        assertThrows(() => registry2.register("REST", () => ({ ok: true })));
+        const registry3 = new ActionRegistry();
+        assertThrows(() => registry3.register("FLY", () => ({})));
+        registry3.register("REST", () => ({ ok: true }));
+        assertThrows(() => registry3.register("REST", () => ({ ok: true })));
       }
     },
     {
@@ -26228,12 +28192,12 @@ function getCharacterSimulationTests() {
         const live = draft.lifeStates[0];
         live.inventory.foodUnits = 0;
         live.needs.hunger = 90;
-        const registry2 = createDefaultActionRegistry();
-        const denied = registry2.execute("EAT", draft, live, 10);
+        const registry3 = createDefaultActionRegistry();
+        const denied = registry3.execute("EAT", draft, live, 10);
         assert(!denied.ok && denied.reason === "NO_FOOD");
         assertEqual(live.needs.hunger, 90);
         live.inventory.foodUnits = 1;
-        const accepted = registry2.execute("EAT", draft, live, 10);
+        const accepted = registry3.execute("EAT", draft, live, 10);
         assert(accepted.ok);
         assertEqual(live.inventory.foodUnits, 0);
         assertEqual(live.needs.hunger, 30);
@@ -26260,12 +28224,12 @@ function getCharacterSimulationTests() {
         assert(generatePopulation(w, 1).ok);
         const draft = w.getState();
         const life = draft.lifeStates[0];
-        const registry2 = createDefaultActionRegistry();
-        assert(registry2.execute("WORK", draft, life, 30).ok);
+        const registry3 = createDefaultActionRegistry();
+        assert(registry3.execute("WORK", draft, life, 30).ok);
         assertEqual(life.locationId, "village-workshop");
         assertEqual(life.workHours, 1);
         life.workLocationId = "missing-location";
-        const failed = registry2.execute("WORK", draft, life, 31);
+        const failed = registry3.execute("WORK", draft, life, 31);
         assert(!failed.ok);
       }
     },
@@ -28884,9 +30848,9 @@ function getMemoryTests() {
         copy.relatedCharacterIds.push("npc_000002");
         assertEqual(w.getMemory(a.id).content, "Pertama.", "getMemory mengembalikan clone");
         assertDeepEqual(w.getMemory(a.id).relatedCharacterIds, []);
-        const list = w.getMemories("npc_000001");
-        list[0].content = "diubah";
-        list.pop();
+        const list2 = w.getMemories("npc_000001");
+        list2[0].content = "diubah";
+        list2.pop();
         assertEqual(w.getMemories("npc_000001").length, 2, "getMemories mengembalikan clone");
         for (const bad of ["", "   ", 42, null, void 0]) {
           assertThrows(() => w.getMemory(bad), void 0, "getMemory invalid harus TypeError");
@@ -30307,9 +32271,9 @@ function getSystemRegistryTests() {
       name: "B1 \xA774.2 getManifest clone terisolasi, null untuk tak dikenal; manifestHash registry stabil",
       run() {
         const reg = createSystemRegistry({ manifests: fixtureManifests(), domainOwners: {} });
-        const clone = reg.getManifest("character-engine");
-        clone.owns.push("economy.inventory");
-        clone.deterministic = false;
+        const clone2 = reg.getManifest("character-engine");
+        clone2.owns.push("economy.inventory");
+        clone2.deterministic = false;
         const again = reg.getManifest("character-engine");
         assertDeepEqual(again.owns, ["character.needs"], "mutasi clone tidak memengaruhi registry");
         assertEqual(again.deterministic, true);
@@ -30375,6 +32339,7 @@ function registry() {
       manifest2({
         systemId: "world-core",
         owns: ["world.time", "world.locations"],
+        reads: ["world.time"],
         publishes: ["TIME_ADVANCED"],
         replayModes: { TIME_ADVANCED: "state-reducer" }
       }),
@@ -30404,9 +32369,9 @@ function ctxInput(over = {}) {
     ...over
   };
 }
-function timeEvent(manager14, id, minutes) {
-  const state = manager14.getState();
-  const to = manager14.clock.advance(state.currentTime, minutes);
+function timeEvent(manager15, id, minutes) {
+  const state = manager15.getState();
+  const to = manager15.clock.advance(state.currentTime, minutes);
   return {
     id,
     worldId: state.worldId,
@@ -30418,9 +32383,9 @@ function timeEvent(manager14, id, minutes) {
     effects: [{ system: "world-core", description: "uji waktu " + minutes + " menit" }]
   };
 }
-function advancePatch(manager14, minutes) {
+function advancePatch(manager15, minutes) {
   return (draft) => {
-    draft.currentTime = manager14.clock.advance(draft.currentTime, minutes);
+    draft.currentTime = manager15.clock.advance(draft.currentTime, minutes);
   };
 }
 function getTransactionOwnershipTests() {
@@ -30497,7 +32462,7 @@ function getTransactionOwnershipTests() {
           { moveMinutes: 30 },
           ctxInput({ idempotencyKey: "idem-ok-1" }),
           (readView4, context) => {
-            assertEqual(readView4.currentTime.tick, 0, "handler membaca view ter-commit");
+            assertEqual(readView4.read("world.time").currentTime.tick, 0, "handler membaca view ter-commit");
             context.write("world.time", advancePatch(w, 30));
             return {
               eventDrafts: [Object.assign(timeEvent(w, "evt_900001", 30), {})]
@@ -30921,6 +32886,250 @@ function getSessionDriverTests() {
   ];
 }
 
+// living-world/tests/session-pending.test.js
+function fakeClock2(start = 0) {
+  let now = start;
+  return {
+    nowMs: () => now,
+    advance(ms) {
+      now += ms;
+      return now;
+    }
+  };
+}
+function scriptedRuntime(behaviors) {
+  const calls = [];
+  let index = 0;
+  return {
+    calls,
+    advanceWorld(request) {
+      calls.push({ ...request });
+      const behavior = behaviors[Math.min(index, behaviors.length - 1)];
+      index++;
+      if (behavior.throw) {
+        const err32 = new Error(behavior.throw);
+        err32.code = "RUNTIME_THROWN_TEST";
+        throw err32;
+      }
+      return { ...behavior.result };
+    }
+  };
+}
+function okResult(req) {
+  return { ok: true, requestedFromTick: 0, committedThroughTick: req.minutes, segmentsCommitted: 1, eventsCommitted: 1, interrupted: false };
+}
+function getSessionPendingTests() {
+  return [
+    {
+      name: "Koreksi C1: frame normal berhasil \u2014 pending nol, satu panggilan HOST_ELAPSED",
+      run() {
+        const clock = fakeClock2(0);
+        const calls = [];
+        const runtime = { advanceWorld(req) {
+          calls.push({ ...req });
+          return okResult(req);
+        } };
+        const d = createSessionDriver({ runtime, hostClock: clock, maxFrameDeltaMs: 6e4 });
+        assert(d.start().ok);
+        clock.advance(5e3);
+        const frame = d.onFrame();
+        assertEqual(frame.ok, true);
+        assertEqual(frame.pendingWorldMinutes, 0);
+        assertEqual(calls.length, 1);
+        assertEqual(calls[0].minutes, 1);
+        assertEqual(calls[0].cause, "HOST_ELAPSED");
+        assertEqual(d.getStatus().pendingWorldMinutes, 0);
+      }
+    },
+    {
+      name: "Koreksi C2: gagal sebelum segmen commit apa pun \u2192 seluruh menit tetap pending; retry key baru mengirim sisa yang sama",
+      run() {
+        const clock = fakeClock2(0);
+        const runtime = scriptedRuntime([
+          { result: { ok: false, requestedFromTick: 0, committedThroughTick: 0, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, error: { code: "VALIDATION_X", message: "gagal total" } } },
+          { result: { ok: true, requestedFromTick: 0, committedThroughTick: 1, segmentsCommitted: 1, eventsCommitted: 1, interrupted: false } }
+        ]);
+        const d = createSessionDriver({ runtime, hostClock: clock, maxFrameDeltaMs: 6e4 });
+        assert(d.start().ok);
+        clock.advance(5e3);
+        const f1 = d.onFrame();
+        assertEqual(f1.ok, false, "frame tidak boleh diklaim sukses bila runtime gagal");
+        assertEqual(f1.pendingWorldMinutes, 1, "seluruh menit tetap pending");
+        assertEqual(f1.committedMinutes, 0);
+        const f2 = d.onFrame();
+        assertEqual(f2.ok, true);
+        assertEqual(f2.pendingWorldMinutes, 0);
+        assertEqual(runtime.calls.length, 2);
+        assertEqual(runtime.calls[1].minutes, 1, "retry mengirim sisa penuh karena belum ada commit");
+        assert(
+          runtime.calls[1].idempotencyKey !== runtime.calls[0].idempotencyKey,
+          "retry wajib memakai idempotency key baru: " + runtime.calls[0].idempotencyKey + " vs " + runtime.calls[1].idempotencyKey
+        );
+        assert(
+          runtime.calls[1].idempotencyKey.includes("dari-0"),
+          "retry key mengidentifikasi boundary committed terakhir: " + runtime.calls[1].idempotencyKey
+        );
+      }
+    },
+    {
+      name: "Koreksi C3: partial commit 5 dari 12 menit \u2192 pending hanya 7; retry tidak mengulang menit committed",
+      run() {
+        const clock = fakeClock2(0);
+        const runtime = scriptedRuntime([
+          { result: { ok: false, requestedFromTick: 100, committedThroughTick: 105, segmentsCommitted: 1, eventsCommitted: 3, interrupted: true, error: { code: "VALIDATION_Y", message: "gagal di segmen kedua" } } },
+          { result: { ok: true, requestedFromTick: 105, committedThroughTick: 112, segmentsCommitted: 1, eventsCommitted: 2, interrupted: false } }
+        ]);
+        const d = createSessionDriver({ runtime, hostClock: clock, maxFrameDeltaMs: 12e4 });
+        assert(d.start().ok);
+        clock.advance(6e4);
+        const f1 = d.onFrame();
+        assertEqual(runtime.calls[0].minutes, 12);
+        assertEqual(f1.ok, false);
+        assertEqual(f1.committedMinutes, 5, "committedMinutes = committedThroughTick - requestedFromTick");
+        assertEqual(f1.pendingWorldMinutes, 7, "pending hanya sisa 12-5");
+        const f2 = d.onFrame();
+        assertEqual(f2.ok, true);
+        assertEqual(runtime.calls[1].minutes, 7, "retry hanya mengirim sisa 7, bukan 12 penuh (tidak menggandakan waktu)");
+        assert(
+          runtime.calls[1].idempotencyKey.includes("sisa-7") && runtime.calls[1].idempotencyKey.includes("dari-105"),
+          "retry key mengidentifikasi sisa + boundary committed: " + runtime.calls[1].idempotencyKey
+        );
+        assertEqual(d.getStatus().pendingWorldMinutes, 0);
+        assertEqual(d.getStatus().pendingRequestId, null);
+      }
+    },
+    {
+      name: "Koreksi C4: runtime melempar exception \u2192 pending tidak hilang, frame gagal; retry sukses",
+      run() {
+        const clock = fakeClock2(0);
+        const runtime = scriptedRuntime([
+          { throw: "runtime meledak" },
+          { result: { ok: true, requestedFromTick: 0, committedThroughTick: 2, segmentsCommitted: 1, eventsCommitted: 1, interrupted: false } }
+        ]);
+        const d = createSessionDriver({ runtime, hostClock: clock, maxFrameDeltaMs: 6e4 });
+        assert(d.start().ok);
+        clock.advance(1e4);
+        const f1 = d.onFrame();
+        assertEqual(f1.ok, false);
+        assertEqual(f1.pendingWorldMinutes, 2, "exception tidak menghilangkan pending");
+        assertEqual(d.getStatus().pendingWorldMinutes, 2);
+        const f2 = d.onFrame();
+        assertEqual(f2.ok, true);
+        assertEqual(runtime.calls[1].minutes, 2);
+        assertEqual(f2.pendingWorldMinutes, 0);
+      }
+    },
+    {
+      name: "Koreksi C5: pause tidak memproses pending & tidak menambah menit; resume tidak menghitung durasi pause; stop mempertahankan pending tercatat",
+      run() {
+        const clock = fakeClock2(0);
+        const runtime = scriptedRuntime([
+          { result: { ok: false, requestedFromTick: 0, committedThroughTick: 0, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, error: { code: "VALIDATION_Z", message: "gagal" } } },
+          { result: { ok: true, requestedFromTick: 0, committedThroughTick: 1, segmentsCommitted: 1, eventsCommitted: 1, interrupted: false } }
+        ]);
+        const d = createSessionDriver({ runtime, hostClock: clock, maxFrameDeltaMs: 6e4 });
+        assert(d.start().ok);
+        clock.advance(5e3);
+        assertEqual(d.onFrame().pendingWorldMinutes, 1);
+        assert(d.pause().ok);
+        clock.advance(6e5);
+        const pausedFrame = d.onFrame();
+        assertEqual(pausedFrame.ok, false);
+        assertEqual(runtime.calls.length, 1, "pending tidak diproses selama PAUSED");
+        assertEqual(d.getStatus().pendingWorldMinutes, 1, "pending tersimpan eksplisit selama pause");
+        assert(d.resume().ok);
+        const f = d.onFrame();
+        assertEqual(f.ok, true);
+        assertEqual(runtime.calls.length, 2);
+        assertEqual(runtime.calls[1].minutes, 1, "durasi pause 600 detik tidak ikut terhitung (hanya pending lama)");
+        assert(d.stop().ok);
+        clock.advance(6e5);
+        const stoppedFrame = d.onFrame();
+        assertEqual(stoppedFrame.ok, false);
+        assertEqual(runtime.calls.length, 2, "tidak ada advance setelah STOPPED");
+      }
+    },
+    {
+      name: "Koreksi C6: banyak frame kecil == satu frame besar untuk elapsed aktif sama (tanpa clamp); remainder selalu dalam [0, denominator)",
+      run() {
+        function totalFor(frameMsList) {
+          const clock = fakeClock2(0);
+          let total = 0;
+          const runtime = { advanceWorld(req) {
+            total += req.minutes;
+            return okResult(req);
+          } };
+          const d = createSessionDriver({ runtime, hostClock: clock, maxFrameDeltaMs: 6e5 });
+          assert(d.start().ok);
+          for (const ms of frameMsList) {
+            clock.advance(ms);
+            const f = d.onFrame();
+            assert(f.ok);
+            const r = d.getStatus().remainderNumerator;
+            assert(r >= 0 && r < 5e3, "remainder dalam rentang, dapat: " + r);
+          }
+          return { total, remainder: d.getStatus().remainderNumerator, pending: d.getStatus().pendingWorldMinutes };
+        }
+        const big = totalFor([6e4]);
+        const small = totalFor(Array(12).fill(5e3));
+        const tiny = totalFor(Array(6e4).fill(1));
+        assertEqual(big.total, 12);
+        assertEqual(small.total, 12);
+        assertEqual(tiny.total, 12, "60000 frame 1ms = tepat 12 menit melalui jalur pending");
+        assertEqual(tiny.remainder, 0);
+        assertEqual(tiny.pending, 0);
+      }
+    },
+    {
+      name: "Koreksi C7: integrasi runtime asli \u2014 segmen 1 commit, segmen 2 gagal: pending = sisa menit, retry tidak mengulang segmen committed (marker unik)",
+      run() {
+        const w = new WorldManager({ worldId: "koreksi-c-village", seed: 3141 });
+        let armed = true;
+        const handler = {
+          systemId: "world-core",
+          cadence: { periodTicks: 60 },
+          executeProposal(readView4, input2) {
+            if (armed && input2.boundaryTick === 120) {
+              const err32 = new Error("VALIDATION_C2");
+              err32.code = "VALIDATION_C2";
+              throw err32;
+            }
+            return {
+              patches: [],
+              events: [{
+                type: "STEPPING_MARKER",
+                payload: { boundaryTick: input2.boundaryTick },
+                targetIds: [],
+                effects: [{ system: "world-core", description: "marker" }]
+              }],
+              taskOutcomes: input2.tasks.map((t) => ({ taskId: t.taskId, outcome: "completed" }))
+            };
+          }
+        };
+        const rt = createWorldRuntime({ manager: w, handlers: [handler] });
+        const clock = fakeClock2(0);
+        const d = createSessionDriver({ runtime: rt, hostClock: clock, maxFrameDeltaMs: 7e5 });
+        assert(d.start().ok);
+        clock.advance(605e3);
+        const f1 = d.onFrame();
+        assertEqual(f1.ok, false, "frame harus gagal parsial");
+        assertEqual(f1.committedMinutes, 60, "segmen pertama (60) committed sebelum kegagalan di 120");
+        assertEqual(f1.pendingWorldMinutes, 61, "sisa 121-60 tetap pending");
+        assertEqual(w.getState().currentTime.tick, 60);
+        armed = false;
+        const f2 = d.onFrame();
+        assertEqual(f2.ok, true, JSON.stringify(f2.error));
+        assertEqual(w.getState().currentTime.tick, 121, "retry hanya sisa menit, total tepat 121 tanpa ganda");
+        assertDeepEqual(
+          w.getState().eventLog.filter((e) => e.type === "STEPPING_MARKER").map((e) => e.payload.boundaryTick),
+          [60, 120],
+          "marker segmen committed tidak terduplikasi"
+        );
+      }
+    }
+  ];
+}
+
 // living-world/tests/global-scheduler.test.js
 function manager9(seed = 42) {
   return new WorldManager({ worldId: "b3-village", seed });
@@ -31182,7 +33391,7 @@ function recordingHandler(systemId, log, over = {}) {
         systemId,
         boundaryTick: input2.boundaryTick,
         fromTick: input2.fromTick,
-        readTick: readView4.currentTime.tick,
+        readTick: readView4.read("world.time").currentTime.tick,
         taskKeys: input2.tasks.map((t) => t.taskKey),
         isRecovery: input2.isRecovery
       });
@@ -31361,13 +33570,17 @@ function getWorldRuntimeTests() {
         const w = manager10(555);
         generatePopulation(w, 2);
         const handler = {
-          systemId: "character-engine",
+          // Koreksi Tahap B: handler aksi adalah action-system; patch needs
+          // ditulis writer pemilik domainnya (character-engine) — runtime
+          // memvalidasi writer == pemilik domain terdaftar.
+          systemId: "action-system",
           taskTypes: ["GRAB_FOOD"],
           executeProposal(readView4, input2) {
             const [winner, loser] = input2.tasks;
             return {
               patches: [{
                 domainId: "character.needs",
+                writerSystemId: "character-engine",
                 apply(draft) {
                   const life = draft.lifeStates.find((l) => l.characterId === winner.ownerEntityId);
                   life.inventory.foodUnits += 1;
@@ -31386,8 +33599,8 @@ function getWorldRuntimeTests() {
         };
         const rt = createWorldRuntime({ manager: w, handlers: [handler] });
         const before = canonicalClone(w.getState().lifeStates);
-        scheduleTask(w, { taskKey: "grab-npc2", taskType: "GRAB_FOOD", ownerSystemId: "character-engine", ownerEntityId: "npc_000002", dueTick: 60, priority: 1 });
-        scheduleTask(w, { taskKey: "grab-npc1", taskType: "GRAB_FOOD", ownerSystemId: "character-engine", ownerEntityId: "npc_000001", dueTick: 60, priority: 9 });
+        scheduleTask(w, { taskKey: "grab-npc2", taskType: "GRAB_FOOD", ownerSystemId: "action-system", ownerEntityId: "npc_000002", dueTick: 60, priority: 1 });
+        scheduleTask(w, { taskKey: "grab-npc1", taskType: "GRAB_FOOD", ownerSystemId: "action-system", ownerEntityId: "npc_000001", dueTick: 60, priority: 9 });
         const res = rt.advanceWorld({ minutes: 60, cause: "ADMIN_ADVANCE", idempotencyKey: "grab-60" });
         assertEqual(res.ok, true, JSON.stringify(res.error));
         const after = w.getState().lifeStates;
@@ -31619,6 +33832,595 @@ function getWorldRuntimeTests() {
   ];
 }
 
+// living-world/tests/ownership-barrier.test.js
+function manifest3(over = {}) {
+  return {
+    systemId: "world-core",
+    contractVersion: 1,
+    implementationVersion: "1.0.0",
+    owns: [],
+    reads: [],
+    dependsOn: [],
+    publishes: [],
+    consumes: [],
+    replayModes: {},
+    deterministic: true,
+    policyVersions: {},
+    ...over
+  };
+}
+function registry2() {
+  return createSystemRegistry({
+    domainOwners: {},
+    manifests: [
+      manifest3({
+        systemId: "world-core",
+        owns: ["world.time", "world.locations"],
+        reads: ["world.time"],
+        publishes: ["TIME_ADVANCED"],
+        replayModes: { TIME_ADVANCED: "state-reducer" }
+      }),
+      manifest3({
+        systemId: "character-engine",
+        owns: ["character.needs"],
+        reads: ["world.time", "character.needs"],
+        publishes: ["NEED_MARKER"],
+        replayModes: { NEED_MARKER: "state-reducer" }
+      }),
+      manifest3({ systemId: "psychology-engine", owns: ["psychology.emotion"] }),
+      manifest3({ systemId: "world-orchestrator" })
+    ]
+  });
+}
+function ctx(over = {}) {
+  return {
+    transactionId: "tx-koreksi-a",
+    actorSystemId: "world-orchestrator",
+    commandId: "advanceWorld",
+    correlationId: "corr-koreksi-a",
+    idempotencyKey: "idem-koreksi-a",
+    declaredWriteSet: ["world.time"],
+    expectedRevision: 0,
+    rulesetHash: "rules-v1",
+    policyVersions: {},
+    causeEventIds: [],
+    ...over
+  };
+}
+function timeEvent2(manager15, id, minutes) {
+  const state = manager15.getState();
+  const to = manager15.clock.advance(state.currentTime, minutes);
+  return {
+    id,
+    worldId: state.worldId,
+    type: "TIME_ADVANCED",
+    timestamp: to,
+    cause: { type: "SYSTEM", eventIds: [] },
+    targetIds: [],
+    payload: { minutes, fromTime: canonicalClone(state.currentTime), toTime: canonicalClone(to) },
+    effects: [{ system: "world-core", description: "uji waktu " + minutes + " menit" }]
+  };
+}
+function getOwnershipBarrierTests() {
+  return [
+    {
+      name: "Koreksi A1: runtime registry default (manager terikat) advance normal; registry null & registry kosong ditolak konstruktor",
+      run() {
+        const w = new WorldManager({ worldId: "koreksi-a-village", seed: 11 });
+        generatePopulation(w, 2);
+        const rt = createWorldRuntime({ manager: w, handlers: [createLegacyLifeSimulationHandler()] });
+        const res = rt.advanceWorld({ minutes: 60, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-a-adv-60" });
+        assertEqual(res.ok, true, JSON.stringify(res.error));
+        assertEqual(w.getState().currentTime.tick, 60);
+        assertThrows(
+          () => createWorldRuntime({ manager: w, registry: null }),
+          "registry wajib",
+          "runtime tanpa registry harus ditolak"
+        );
+        assertThrows(
+          () => createWorldRuntime({ manager: w, registry: createSystemRegistry({ manifests: [] }) }),
+          "world-orchestrator",
+          "registry kosong bukan registry runtime produksi"
+        );
+      }
+    },
+    {
+      name: "Koreksi A2: multi-writer plan sah \u2014 world-orchestrator mengoordinasikan world.time (world-core) + character.needs (character-engine), revision +1",
+      run() {
+        const w = new WorldManager({ worldId: "koreksi-a-village", seed: 12 });
+        const result = w.dispatchPlan({
+          context: ctx({
+            declaredWriteSet: ["world.time", "character.needs"],
+            writeAuthorities: { "world.time": "world-core", "character.needs": "character-engine" }
+          }),
+          eventDrafts: [timeEvent2(w, "evt_koreksi_a2", 30)],
+          eventWriters: { evt_koreksi_a2: "world-core" },
+          patches: [
+            {
+              domainId: "world.time",
+              writerSystemId: "world-core",
+              apply: (draft) => {
+                draft.currentTime = w.clock.advance(draft.currentTime, 30);
+              }
+            },
+            {
+              domainId: "character.needs",
+              writerSystemId: "character-engine",
+              apply: (draft) => {
+                draft.lifeStates = [];
+              }
+            }
+          ]
+        }, registry2());
+        assertEqual(result.ok, true, JSON.stringify(result.errors));
+        assertEqual(w.revision, 1, "revision naik tepat satu untuk plan multi-writer");
+        assertEqual(w.getState().currentTime.tick, 30);
+        assertDeepEqual(w.getState().lifeStates, []);
+      }
+    },
+    {
+      name: "Koreksi A3: writer bukan pemilik domain \u2192 SYSTEM_WRITE_NOT_OWNED, mutator tidak berjalan (counter 0), state utuh",
+      run() {
+        const w = new WorldManager({ worldId: "koreksi-a-village", seed: 13 });
+        const hashBefore = w.hash();
+        let mutatorCalls = 0;
+        const result = w.dispatchPlan({
+          context: ctx({
+            declaredWriteSet: ["character.needs"],
+            writeAuthorities: { "character.needs": "psychology-engine" }
+          }),
+          eventDrafts: [],
+          patches: [{
+            domainId: "character.needs",
+            writerSystemId: "psychology-engine",
+            apply: () => {
+              mutatorCalls++;
+            }
+          }]
+        }, registry2());
+        assertEqual(result.ok, false);
+        assert(
+          result.errorDetails.some((d) => d.code === "SYSTEM_WRITE_NOT_OWNED"),
+          "kode SYSTEM_WRITE_NOT_OWNED, dapat: " + JSON.stringify(result.errorDetails)
+        );
+        assertEqual(mutatorCalls, 0, "tidak ada mutator yang dijalankan ketika precondition gagal");
+        assertEqual(w.hash(), hashBefore);
+        assertEqual(w.revision, 0);
+      }
+    },
+    {
+      name: "Koreksi A4: writer pemilik sah tetapi domain di luar declaredWriteSet \u2192 WRITE_SET_MISMATCH, mutator 0",
+      run() {
+        const w = new WorldManager({ worldId: "koreksi-a-village", seed: 14 });
+        let mutatorCalls = 0;
+        const result = w.dispatchPlan({
+          context: ctx({ declaredWriteSet: ["world.time"], writeAuthorities: { "world.time": "world-core" } }),
+          eventDrafts: [],
+          patches: [{
+            domainId: "character.needs",
+            writerSystemId: "character-engine",
+            apply: () => {
+              mutatorCalls++;
+            }
+          }]
+        }, registry2());
+        assertEqual(result.ok, false);
+        assert(
+          result.errorDetails.some((d) => d.code === "WRITE_SET_MISMATCH"),
+          "kode WRITE_SET_MISMATCH, dapat: " + JSON.stringify(result.errorDetails)
+        );
+        assertEqual(mutatorCalls, 0);
+        assertEqual(w.revision, 0);
+      }
+    },
+    {
+      name: "Koreksi A5: writer palsu/tidak terdaftar \u2192 SYSTEM_UNKNOWN; declaredWriteSet duplikat \u2192 WRITE_SET_MISMATCH; domain terdeklarasi tanpa patch \u2192 WRITE_SET_MISMATCH",
+      run() {
+        const w = new WorldManager({ worldId: "koreksi-a-village", seed: 15 });
+        const ghost = w.dispatchPlan({
+          context: ctx({ declaredWriteSet: ["world.time"], writeAuthorities: { "world.time": "ghost-system" } }),
+          eventDrafts: [],
+          patches: [{ domainId: "world.time", writerSystemId: "ghost-system", apply: () => {
+          } }]
+        }, registry2());
+        assertEqual(ghost.ok, false);
+        assert(
+          ghost.errorDetails.some((d) => d.code === "SYSTEM_UNKNOWN"),
+          "kode SYSTEM_UNKNOWN, dapat: " + JSON.stringify(ghost.errorDetails)
+        );
+        const dup = w.dispatchPlan({
+          context: ctx({ declaredWriteSet: ["world.time", "world.time"], writeAuthorities: { "world.time": "world-core" } }),
+          eventDrafts: [],
+          patches: [{ domainId: "world.time", apply: () => {
+          } }]
+        }, registry2());
+        assertEqual(dup.ok, false);
+        assert(
+          dup.errorDetails.some((d) => d.code === "WRITE_SET_MISMATCH"),
+          "duplikat harus WRITE_SET_MISMATCH, dapat: " + JSON.stringify(dup.errorDetails)
+        );
+        const noPatch = w.dispatchPlan({
+          context: ctx({
+            declaredWriteSet: ["world.time", "character.needs"],
+            writeAuthorities: { "world.time": "world-core", "character.needs": "character-engine" }
+          }),
+          eventDrafts: [],
+          patches: [{ domainId: "world.time", apply: () => {
+          } }]
+        }, registry2());
+        assertEqual(noPatch.ok, false);
+        assert(
+          noPatch.errorDetails.some((d) => d.code === "WRITE_SET_MISMATCH"),
+          "domain tanpa patch harus WRITE_SET_MISMATCH, dapat: " + JSON.stringify(noPatch.errorDetails)
+        );
+        assertEqual(w.revision, 0);
+      }
+    },
+    {
+      name: "Koreksi A6: jalur legacy dispatchNew tanpa otoritas ditolak WRITE_AUTHORITY_MISSING sebelum mutator; writer salah untuk event terdaftar \u2192 WRITE_AUTHORITY_MISMATCH",
+      run() {
+        const w = new WorldManager({ worldId: "koreksi-a-village", seed: 16 });
+        const hashBefore = w.hash();
+        let mutatorCalls = 0;
+        const noMeta = w.dispatchNew({ type: "TEST_KOREKSI_EVENT" }, () => {
+          mutatorCalls++;
+        });
+        assertEqual(noMeta.ok, false);
+        assert(
+          noMeta.errorDetails.some((d) => d.code === "WRITE_AUTHORITY_MISSING"),
+          "kode WRITE_AUTHORITY_MISSING, dapat: " + JSON.stringify(noMeta.errorDetails)
+        );
+        assertEqual(mutatorCalls, 0, "mutator legacy tidak boleh berjalan tanpa otoritas");
+        const wrongWriter = w.dispatchNew(
+          { type: "ACCOUNT_CREATED", writerSystemId: "world-core", writeDomains: ["economy.accounts"], payload: {} },
+          () => {
+            mutatorCalls++;
+          }
+        );
+        assertEqual(wrongWriter.ok, false);
+        assert(
+          wrongWriter.errorDetails.some((d) => d.code === "WRITE_AUTHORITY_MISMATCH"),
+          "kode WRITE_AUTHORITY_MISMATCH, dapat: " + JSON.stringify(wrongWriter.errorDetails)
+        );
+        assertEqual(mutatorCalls, 0);
+        assertEqual(w.hash(), hashBefore);
+      }
+    },
+    {
+      name: "Koreksi A7: SystemReadView menegakkan reads \u2014 domain tak terdeklarasi ditolak, hasil beku & terisolasi dari state aktif",
+      run() {
+        const w = new WorldManager({ worldId: "koreksi-a-village", seed: 17 });
+        const reg = registry2();
+        const view = createSystemReadView({ systemId: "character-engine", state: w.getState(), registry: reg });
+        const slice = view.read("character.needs");
+        assert(Object.isFrozen(slice), "hasil read wajib beku");
+        assertThrows(() => {
+          slice.lifeStates = [];
+        }, null, "mengubah hasil read beku harus gagal");
+        const err32 = assertThrows(
+          () => view.read("economy.accounts"),
+          "SYSTEM_READ_NOT_DECLARED",
+          "domain di luar manifest.reads harus ditolak"
+        );
+        assertEqual(err32.code, "SYSTEM_READ_NOT_DECLARED");
+        const w2 = new WorldManager({ worldId: "koreksi-a-village", seed: 18 });
+        const badHandler = {
+          systemId: "psychology-engine",
+          cadence: { periodTicks: 60 },
+          executeProposal(readView4) {
+            readView4.read("spatial.maps");
+            return { patches: [], events: [] };
+          }
+        };
+        const rt = createWorldRuntime({ manager: w2, handlers: [badHandler] });
+        const res = rt.advanceWorld({ minutes: 60, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-a7-adv" });
+        assertEqual(res.ok, false);
+        assertEqual(res.error.code, "SYSTEM_READ_NOT_DECLARED");
+        assertEqual(w2.getState().currentTime.tick, 0, "segmen gagal tidak memajukan waktu");
+        assertEqual(w2.revision, 0);
+      }
+    },
+    {
+      name: "Koreksi A8: actor koordinator bukan jalan pintas \u2014 world-orchestrator tanpa writeAuthorities ditolak menulis world.time sebagai actor",
+      run() {
+        const w = new WorldManager({ worldId: "koreksi-a-village", seed: 19 });
+        let mutatorCalls = 0;
+        const result = w.dispatchPlan({
+          context: ctx({ actorSystemId: "world-orchestrator", declaredWriteSet: ["world.time"] }),
+          eventDrafts: [],
+          patches: [{ domainId: "world.time", apply: () => {
+            mutatorCalls++;
+          } }]
+        }, registry2());
+        assertEqual(result.ok, false);
+        assert(
+          result.errorDetails.some((d) => d.code === "SYSTEM_WRITE_NOT_OWNED"),
+          "actor tanpa otoritas writer harus SYSTEM_WRITE_NOT_OWNED, dapat: " + JSON.stringify(result.errorDetails)
+        );
+        assertEqual(mutatorCalls, 0);
+      }
+    }
+  ];
+}
+
+// living-world/tests/runtime-purity.test.js
+function manager11(seed = 4242) {
+  return new WorldManager({ worldId: "koreksi-b-village", seed });
+}
+function getRuntimePurityTests() {
+  return [
+    {
+      name: "Koreksi B1: kontrak handler tanpa manager; readView beku \u2014 upaya mengubah view/clock view tidak mengubah state aktif",
+      run() {
+        const w = manager11();
+        const seen = {};
+        const handler = {
+          systemId: "world-core",
+          cadence: { periodTicks: 60 },
+          executeProposal(readView4, input2) {
+            seen.hasManager = "manager" in input2;
+            seen.hasClockFacade = !!(input2.clock && typeof input2.clock.advance === "function");
+            seen.hasRng = !!(input2.rng && typeof input2.rng.nextFloat === "function");
+            try {
+              const t = readView4.read("world.time");
+              t.currentTime.tick = 9999;
+              seen.frozenWrite = "tidak-melempar";
+            } catch (err32) {
+              seen.frozenWrite = err32.constructor.name;
+            }
+            try {
+              readView4.read = () => null;
+              seen.viewFrozen = "tidak-melempar";
+            } catch (err32) {
+              seen.viewFrozen = err32.constructor.name;
+            }
+            return {
+              patches: [],
+              events: [{ type: "PURITY_MARKER", payload: {}, targetIds: [], effects: [{ system: "world-core", description: "marker" }] }],
+              taskOutcomes: input2.tasks.map((t) => ({ taskId: t.taskId, outcome: "completed" }))
+            };
+          }
+        };
+        const rt = createWorldRuntime({ manager: w, handlers: [handler] });
+        const res = rt.advanceWorld({ minutes: 60, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-b1-adv" });
+        assertEqual(res.ok, true, JSON.stringify(res.error));
+        assertEqual(seen.hasManager, false, "input handler tidak boleh memuat manager");
+        assertEqual(seen.hasClockFacade, true, "clock kalkulasi murni tersedia");
+        assertEqual(seen.hasRng, true, "RNG runtime tersedia");
+        assertEqual(seen.frozenWrite, "TypeError", "menulis read view beku harus TypeError");
+        assertEqual(seen.viewFrozen, "TypeError", "view beku tidak dapat ditimpa");
+        assertEqual(w.getState().currentTime.tick, 60, "state aktif hanya maju lewat commit segmen");
+      }
+    },
+    {
+      name: "Koreksi B2: handler menangkap manager via closure lalu advanceMinutes di fase proposal \u2192 RUNTIME_PROPOSAL_PHASE, tidak ada perubahan lolos; hash == run bersih",
+      run() {
+        function scenario(withAttack) {
+          const w = manager11(777);
+          generatePopulation(w, 2);
+          const seen = {};
+          const handler = {
+            systemId: "character-engine",
+            cadence: { periodTicks: 60 },
+            executeProposal(readView4, input2) {
+              if (withAttack) {
+                const attack = w.advanceMinutes(999);
+                seen.attackOk = attack.ok;
+                seen.attackCodes = (attack.errorDetails || []).map((d) => d.code);
+              }
+              return {
+                patches: [],
+                events: [{ type: "TIME_ADVANCED", payload: { boundaryTick: input2.boundaryTick }, targetIds: [], effects: [{ system: "character-engine", description: "marker" }] }],
+                taskOutcomes: input2.tasks.map((t) => ({ taskId: t.taskId, outcome: "completed" }))
+              };
+            }
+          };
+          const rt = createWorldRuntime({ manager: w, handlers: [handler] });
+          const res = rt.advanceWorld({ minutes: 120, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-b2-" + (withAttack ? "attack" : "clean") });
+          assertEqual(res.ok, true, JSON.stringify(res.error));
+          return { w, seen };
+        }
+        const clean = scenario(false);
+        const attacked = scenario(true);
+        assertEqual(attacked.seen.attackOk, false, "mutasi closure selama proposal harus ditolak");
+        assert(
+          attacked.seen.attackCodes.includes("RUNTIME_PROPOSAL_PHASE"),
+          "kode RUNTIME_PROPOSAL_PHASE, dapat: " + JSON.stringify(attacked.seen.attackCodes)
+        );
+        assertEqual(attacked.w.hash(), clean.w.hash(), "hash serangan == hash bersih (tidak ada perubahan lolos)");
+        assertEqual(attacked.w.getState().currentTime.tick, 120);
+      }
+    },
+    {
+      name: "Koreksi B3: handler A berhasil proposal, handler B gagal \u2192 tidak ada patch segmen committed (apply counter 0, revision & seq utuh)",
+      run() {
+        const w = manager11(888);
+        generatePopulation(w, 2);
+        let applyCalls = 0;
+        const handlerA = {
+          systemId: "character-engine",
+          cadence: { periodTicks: 60 },
+          executeProposal(readView4, input2) {
+            return {
+              patches: [{
+                domainId: "character.needs",
+                writerSystemId: "character-engine",
+                apply(draft) {
+                  applyCalls++;
+                  draft.lifeStates = [];
+                }
+              }],
+              events: [{ type: "A_MARKER", payload: {}, targetIds: [], effects: [{ system: "character-engine", description: "a" }] }],
+              taskOutcomes: input2.tasks.map((t) => ({ taskId: t.taskId, outcome: "completed" }))
+            };
+          }
+        };
+        const handlerB = {
+          systemId: "world-core",
+          cadence: { periodTicks: 60 },
+          executeProposal() {
+            const err32 = new Error("VALIDATION_B_GAGAL");
+            err32.code = "VALIDATION_B_GAGAL";
+            throw err32;
+          }
+        };
+        const rt = createWorldRuntime({ manager: w, handlers: [handlerA, handlerB] });
+        const hashBefore = w.hash();
+        const revBefore = w.revision;
+        const seqBefore = w.getState().nextEventSeq;
+        const res = rt.advanceWorld({ minutes: 60, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-b3-adv" });
+        assertEqual(res.ok, false);
+        assertEqual(res.error.code, "VALIDATION_B_GAGAL");
+        assertEqual(applyCalls, 0, "patch handler A tidak boleh diterapkan");
+        assertEqual(w.hash(), hashBefore, "state segmen gagal utuh");
+        assertEqual(w.revision, revBefore);
+        assertEqual(w.getState().nextEventSeq, seqBefore, "event sequence hanya bertambah pada segmen committed");
+        assertEqual(res.committedThroughTick, 0);
+        assertEqual(res.segmentsCommitted, 0);
+      }
+    },
+    {
+      name: "Koreksi B4: RNG checkpoint per segmen \u2014 kegagalan segmen 2 memulihkan RNG ke akhir segmen 1 committed; retry menghasilkan hash & draw identik run bersih",
+      run() {
+        function scenario(failArmed) {
+          const w = manager11(999);
+          let armed = failArmed;
+          let attemptsAt120 = 0;
+          const handler = {
+            systemId: "world-core",
+            cadence: { periodTicks: 60 },
+            executeProposal(readView4, input2) {
+              const draw = input2.rng.nextFloat();
+              if (input2.boundaryTick === 120) attemptsAt120++;
+              if (armed && input2.boundaryTick === 120 && attemptsAt120 === 1) {
+                const err32 = new Error("VALIDATION_RNG_BOOM");
+                err32.code = "VALIDATION_RNG_BOOM";
+                throw err32;
+              }
+              return {
+                patches: [],
+                events: [{
+                  type: "RNG_MARKER",
+                  payload: { boundaryTick: input2.boundaryTick, draw },
+                  targetIds: [],
+                  effects: [{ system: "world-core", description: "draw" }]
+                }],
+                taskOutcomes: input2.tasks.map((t) => ({ taskId: t.taskId, outcome: "completed" }))
+              };
+            }
+          };
+          const rt = createWorldRuntime({ manager: w, handlers: [handler] });
+          return { w, rt, disarm: () => {
+            armed = false;
+          } };
+        }
+        const clean = scenario(false);
+        const cleanRes = clean.rt.advanceWorld({ minutes: 180, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-b4-clean" });
+        assertEqual(cleanRes.ok, true, JSON.stringify(cleanRes.error));
+        const cleanDraws = clean.w.getState().eventLog.filter((e) => e.type === "RNG_MARKER").map((e) => e.payload.draw);
+        const after60 = scenario(false);
+        assertEqual(after60.rt.advanceWorld({ minutes: 60, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-b4-60" }).ok, true);
+        const rngAfter60 = after60.w.rng.getState();
+        const broken = scenario(true);
+        const failed = broken.rt.advanceWorld({ minutes: 180, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-b4-broken" });
+        assertEqual(failed.ok, false);
+        assertEqual(failed.committedThroughTick, 60);
+        assertEqual(failed.segmentsCommitted, 1);
+        assertEqual(failed.interrupted, true);
+        assertDeepEqual(
+          broken.w.rng.getState(),
+          rngAfter60,
+          "RNG setelah kegagalan == RNG setelah segmen terakhir committed (bukan awal request)"
+        );
+        broken.disarm();
+        const retried = broken.rt.advanceWorld({ minutes: 120, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-b4-retry" });
+        assertEqual(retried.ok, true, JSON.stringify(retried.error));
+        assertEqual(broken.w.hash(), clean.w.hash(), "hash retry == run bersih");
+        const retryDraws = broken.w.getState().eventLog.filter((e) => e.type === "RNG_MARKER").map((e) => e.payload.draw);
+        assertDeepEqual(retryDraws, cleanDraws, "draw retry segmen gagal identik run bersih");
+      }
+    },
+    {
+      name: "Koreksi B5: dua handler menulis domain sama \u2192 CONTRACT_PATCH_CONFLICT menolak seluruh segmen; tidak ada apply yang berjalan, revision +1 tidak terjadi",
+      run() {
+        const w = manager11(111);
+        generatePopulation(w, 2);
+        let applyCalls = 0;
+        function patchHandler(systemId, extra) {
+          return {
+            systemId,
+            cadence: { periodTicks: 60 },
+            executeProposal(readView4, input2) {
+              return {
+                patches: [{
+                  domainId: "character.needs",
+                  writerSystemId: "character-engine",
+                  apply() {
+                    applyCalls++;
+                  }
+                }],
+                events: [],
+                taskOutcomes: input2.tasks.map((t) => ({ taskId: t.taskId, outcome: "completed" })),
+                ...extra
+              };
+            }
+          };
+        }
+        const rt = createWorldRuntime({ manager: w, handlers: [patchHandler("character-engine"), patchHandler("action-system")] });
+        const revBefore = w.revision;
+        const res = rt.advanceWorld({ minutes: 60, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-b5-adv" });
+        assertEqual(res.ok, false);
+        assertEqual(res.error.code, "CONTRACT_PATCH_CONFLICT");
+        assertEqual(applyCalls, 0);
+        assertEqual(w.revision, revBefore, "revision tidak naik pada segmen yang ditolak");
+        assertEqual(w.getState().currentTime.tick, 0);
+      }
+    },
+    {
+      name: "Koreksi B6: hasil kegagalan memuat committedThroughTick/segmentsCommitted/eventsCommitted/interrupted; retry hanya dari committedThroughTick",
+      run() {
+        const w = manager11(222);
+        let armed = true;
+        const handler = {
+          systemId: "world-core",
+          cadence: { periodTicks: 60 },
+          executeProposal(readView4, input2) {
+            if (armed && input2.boundaryTick === 180) {
+              const err32 = new Error("VALIDATION_TERLAMBAT");
+              err32.code = "VALIDATION_TERLAMBAT";
+              throw err32;
+            }
+            return {
+              patches: [],
+              events: [{ type: "STEPPING_MARKER", payload: { boundaryTick: input2.boundaryTick }, targetIds: [], effects: [{ system: "world-core", description: "marker" }] }],
+              taskOutcomes: input2.tasks.map((t) => ({ taskId: t.taskId, outcome: "completed" }))
+            };
+          }
+        };
+        const rt = createWorldRuntime({ manager: w, handlers: [handler] });
+        const failed = rt.advanceWorld({ minutes: 180, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-b6-fail" });
+        assertEqual(failed.ok, false);
+        assertEqual(failed.committedThroughTick, 120);
+        assertEqual(failed.segmentsCommitted, 2);
+        assert(failed.eventsCommitted >= 2, "eventsCommitted mencerminkan segmen committed, dapat: " + failed.eventsCommitted);
+        assertEqual(failed.interrupted, true);
+        assertEqual(failed.requestedFromTick, 0);
+        armed = false;
+        const revBefore = w.revision;
+        const retried = rt.advanceWorld({ minutes: 60, cause: "ADMIN_ADVANCE", idempotencyKey: "koreksi-b6-retry" });
+        assertEqual(retried.ok, true, JSON.stringify(retried.error));
+        assertEqual(w.getState().currentTime.tick, 180, "retry dari sisa 120\u2192180, bukan ulang dari 0");
+        assertEqual(w.revision, revBefore + 1, "hanya satu segmen retry yang commit");
+        assertDeepEqual(
+          w.getState().eventLog.filter((e) => e.type === "STEPPING_MARKER").map((e) => e.payload.boundaryTick),
+          [60, 120, 180],
+          "segmen committed tidak pernah dieksekusi ulang"
+        );
+      }
+    }
+  ];
+}
+
 // living-world/tests/life-state.test.js
 function stepDrift(valueMilli, remainderNumerator, rate, den, ticks) {
   let v = valueMilli;
@@ -31635,15 +34437,15 @@ function getLifeStateTests() {
     {
       name: "B4 \xA777.2 profil m1.1-compat-v1 persis: rate hourly legacy & recovery & penalti",
       run() {
-        const registry2 = createLegacyCompatNeedDefinitions();
+        const registry3 = createLegacyCompatNeedDefinitions();
         assertEqual(LEGACY_COMPAT_PROFILE_ID, "m1.1-compat-v1");
         assertDeepEqual(
-          { n: registry2.get("hunger").driftNumeratorPerMinute, d: registry2.get("hunger").driftDenominator },
+          { n: registry3.get("hunger").driftNumeratorPerMinute, d: registry3.get("hunger").driftDenominator },
           { n: 2e3, d: 60 },
           "hunger +2000/60"
         );
-        assertEqual(registry2.get("thirst").driftNumeratorPerMinute, 3e3);
-        assertEqual(registry2.get("fatigue").driftNumeratorPerMinute, 4e3);
+        assertEqual(registry3.get("thirst").driftNumeratorPerMinute, 3e3);
+        assertEqual(registry3.get("fatigue").driftNumeratorPerMinute, 4e3);
         assertDeepEqual(LEGACY_RECOVERY_DELTAS_MILLI, {
           EAT: { hunger: -6e4 },
           DRINK: { thirst: -7e4 },
@@ -31654,8 +34456,8 @@ function getLifeStateTests() {
         assertEqual(HEALTH_PENALTY_NEED_THRESHOLD_MILLI, 95e3);
         assertEqual(HEALTH_PENALTY_CADENCE_TICKS, 60);
         assertThrows(() => createNeedDefinitionRegistry([
-          registry2.get("hunger"),
-          registry2.get("hunger")
+          registry3.get("hunger"),
+          registry3.get("hunger")
         ]), "duplikat");
       }
     },
@@ -31921,7 +34723,7 @@ function getBiologySimulationTests() {
     {
       name: "B4 \xA777.2 threshold satu tick: urutan thresholdMilli\u2191 lalu effectId\u2191",
       run() {
-        const registry2 = createNeedDefinitionRegistry([{
+        const registry3 = createNeedDefinitionRegistry([{
           id: "energy",
           unit: "milli-point",
           minMilli: 0,
@@ -31940,9 +34742,9 @@ function getBiologySimulationTests() {
         const entry = createLifeStateV2("npc_000001", {
           tick: 0,
           needsMilli: { energy: 49e3 },
-          needDefinitions: registry2
+          needDefinitions: registry3
         });
-        const result = evaluateLifeStateV2(entry, 0, 60, { needDefinitions: registry2 });
+        const result = evaluateLifeStateV2(entry, 0, 60, { needDefinitions: registry3 });
         assertDeepEqual(result.crossings.map((c) => c.effectId), ["a-first", "z-last", "m-mid"]);
         assertDeepEqual(result.crossings.map((c) => c.tick), [10, 10, 20]);
       }
@@ -32405,11 +35207,11 @@ function getMotivationTests() {
           ...rule(),
           requiredNeedBands: [{ needId: "hunger", band: "sangat" }]
         }).valid);
-        const registry2 = createMotivationRuleRegistry([
+        const registry3 = createMotivationRuleRegistry([
           rule({ ruleId: "z-rule" }),
           rule({ ruleId: "a-rule" })
         ]);
-        assertDeepEqual(registry2.ids(), ["a-rule", "z-rule"], "urutan leksikal ruleId");
+        assertDeepEqual(registry3.ids(), ["a-rule", "z-rule"], "urutan leksikal ruleId");
         assertThrows(() => createMotivationRuleRegistry([rule(), rule()]), "duplikat");
       }
     },
@@ -33023,12 +35825,12 @@ function getObservationTests() {
     {
       name: "B6 \xA779.2 registry predikat: tak terdaftar & tipe salah ditolak sebelum create",
       run() {
-        const registry2 = createPredicateRegistry({ location: "string", alive: "boolean", carrying: "object" });
-        assert(validateObservationValue("location", "pasar", registry2));
-        assertThrows(() => validateObservationValue("location", 12, registry2), "OBSERVATION_VALUE_INVALID");
-        assertThrows(() => validateObservationValue("hobi", "membaca", registry2), "UNREGISTERED");
-        assertThrows(() => createObservation(input({ value: 12 }), { tick: 0, predicateRegistry: registry2 }), "wajib string");
-        assert(createObservation(input(), { tick: 0, predicateRegistry: registry2 }));
+        const registry3 = createPredicateRegistry({ location: "string", alive: "boolean", carrying: "object" });
+        assert(validateObservationValue("location", "pasar", registry3));
+        assertThrows(() => validateObservationValue("location", 12, registry3), "OBSERVATION_VALUE_INVALID");
+        assertThrows(() => validateObservationValue("hobi", "membaca", registry3), "UNREGISTERED");
+        assertThrows(() => createObservation(input({ value: 12 }), { tick: 0, predicateRegistry: registry3 }), "wajib string");
+        assert(createObservation(input(), { tick: 0, predicateRegistry: registry3 }));
         assertThrows(() => createPredicateRegistry({ x: "syair" }), "tidak sah");
       }
     },
@@ -33473,8 +36275,8 @@ function getPerceptionEngineTests() {
         const hash = w.hash();
         assertThrows(() => ingestObservation(w, locationObservation({ observerId: "npc_404" })), "OBSERVATION_OBSERVER_UNKNOWN");
         assertEqual(w.hash(), hash);
-        const registry2 = createPredicateRegistry({ location: "string" });
-        assertThrows(() => ingestObservation(w, locationObservation({ predicate: "hobi", value: "x" }), { predicateRegistry: registry2 }), "UNREGISTERED");
+        const registry3 = createPredicateRegistry({ location: "string" });
+        assertThrows(() => ingestObservation(w, locationObservation({ predicate: "hobi", value: "x" }), { predicateRegistry: registry3 }), "UNREGISTERED");
         assertEqual(w.hash(), hash, "penolakan sebelum transaksi apa pun");
         assertEqual(w.getState().observations, void 0, "tanpa collection kosong hasil penolakan");
       }
@@ -33926,8 +36728,8 @@ function getGoalTests() {
         assert(!validateGoalRule(goalRule({ extra: 1 })).valid);
         assert(!validateGoalRule(goalRule({ targetSelector: { kind: "fixed" } })).valid);
         assert(!validateGoalRule(goalRule({ deadlineFormula: { kind: "afterTicks" } })).valid);
-        const registry2 = createGoalRuleRegistry([goalRule({ ruleId: "b-rule" }), goalRule()]);
-        assertDeepEqual(registry2.list().map((r) => r.ruleId), ["b-rule", "eat-food"]);
+        const registry3 = createGoalRuleRegistry([goalRule({ ruleId: "b-rule" }), goalRule()]);
+        assertDeepEqual(registry3.list().map((r) => r.ruleId), ["b-rule", "eat-food"]);
         assertThrows(() => createGoalRuleRegistry([goalRule(), goalRule()]), "GOAL_RULE_DUPLICATE");
       }
     },
@@ -35965,14 +38767,14 @@ function getActionDefinitionTests() {
     {
       name: "B9 \xA783.1 registry terurut actionId, duplikat ditolak; resolve null = kosong",
       run() {
-        const registry2 = createActionRegistry([
+        const registry3 = createActionRegistry([
           definitionFactory({ actionId: "zeta" }),
           definitionFactory({ actionId: "alpha" }),
           definitionFactory({ actionId: "mid" })
         ]);
-        assertDeepEqual(registry2.list().map((d) => d.actionId), ["alpha", "mid", "zeta"]);
-        assertEqual(registry2.get("mid").actionId, "mid");
-        assertEqual(registry2.get("hilang"), null);
+        assertDeepEqual(registry3.list().map((d) => d.actionId), ["alpha", "mid", "zeta"]);
+        assertEqual(registry3.get("mid").actionId, "mid");
+        assertEqual(registry3.get("hilang"), null);
         assertThrows(() => createActionRegistry([
           definitionFactory(),
           definitionFactory()
@@ -36093,9 +38895,9 @@ function eatDef(over = {}) {
   });
 }
 function recordEffect(effectId) {
-  return (draft, ctx) => {
+  return (draft, ctx2) => {
     if (!Array.isArray(draft.actionTestEffects)) draft.actionTestEffects = [];
-    draft.actionTestEffects.push({ effectId, instanceId: ctx.instance.id });
+    draft.actionTestEffects.push({ effectId, instanceId: ctx2.instance.id });
   };
 }
 function options(over = {}) {
@@ -36107,7 +38909,7 @@ function options(over = {}) {
     ...over
   };
 }
-function manager11(worldId = "b9-action-village", seed = 9090) {
+function manager12(worldId = "b9-action-village", seed = 9090) {
   const w = new WorldManager({ worldId, seed });
   generatePopulation(w, 2);
   return w;
@@ -36117,7 +38919,7 @@ function getActionResolverTests() {
     {
       name: "B9 \xA783.4 aksi invalid tanpa instance/reservasi: ACTION_NOT_FOUND, PRECONDITION_UNMET, PERMISSION_DENIED",
       run() {
-        const w = manager11();
+        const w = manager12();
         const unknown = proposeAction(w, { actorId: "npc_000001", actionId: "terbang" }, options());
         assertEqual(unknown.ok, false);
         assertDeepEqual(unknown.reasons, ["ACTION_NOT_FOUND"]);
@@ -36144,7 +38946,7 @@ function getActionResolverTests() {
     {
       name: "B9 \xA783.2 pipeline fixed: propose\u2192start (held)\u2192NOT_DUE\u2192complete (consumed, efek sekali) + replay persis",
       run() {
-        const w = manager11("b9-action-fixed", 9091);
+        const w = manager12("b9-action-fixed", 9091);
         const before = w.snapshot();
         const proposed = proposeAction(w, { actorId: "npc_000001", actionId: "eat" }, options());
         assertEqual(proposed.ok, true, JSON.stringify(proposed.reasons ?? ""));
@@ -36198,7 +39000,7 @@ function getActionResolverTests() {
     {
       name: "B9 \xA783.4 completion tepat sekali: completeAction kedua INSTANCE_NOT_RUNNING tanpa efek ganda",
       run() {
-        const w = manager11("b9-action-once", 9092);
+        const w = manager12("b9-action-once", 9092);
         const instant = definitionFactory({
           actionId: "drink",
           preconditionIds: [],
@@ -36227,7 +39029,7 @@ function getActionResolverTests() {
     {
       name: "B9 \xA783.2 resource kurang: propose ditolak RESOURCE_UNAVAILABLE; start ulang tanpa reservasi",
       run() {
-        const w = manager11("b9-action-resource", 9093);
+        const w = manager12("b9-action-resource", 9093);
         const poor = options({ availableMilli: { energy: 500 } });
         const validation = validateAction(w, { actorId: "npc_000001", actionId: "eat" }, poor);
         assertEqual(validation.ok, false);
@@ -36251,7 +39053,7 @@ function getActionResolverTests() {
     {
       name: "B9 \xA783.4 perintah duplikat idempoten via commandId",
       run() {
-        const w = manager11("b9-action-duplicate", 9094);
+        const w = manager12("b9-action-duplicate", 9094);
         const input2 = { actorId: "npc_000001", actionId: "eat", commandId: "cmd-eat-1" };
         const first = proposeAction(w, input2, options());
         assertEqual(first.ok, true);
@@ -36271,7 +39073,7 @@ function getActionResolverTests() {
           { priority: 50, requestedTick: 5, actorId: "npc_000002", instanceId: "i1" },
           { priority: 50, requestedTick: 0, actorId: "npc_000001", instanceId: "i0" }
         ]).map((p) => p.instanceId), ["i0", "i1", "i2"]);
-        const w = manager11("b9-action-contention", 9095);
+        const w = manager12("b9-action-contention", 9095);
         const resolved = resolveProposals(w, [
           { actorId: "npc_000002", actionId: "eat" },
           { actorId: "npc_000001", actionId: "eat" }
@@ -36289,7 +39091,7 @@ function getActionResolverTests() {
     {
       name: "B9 \xA783.2 interrupt per policy: any-boundary melepas reservasi; safe-boundary butuh boundary; never menolak",
       run() {
-        const w = manager11("b9-action-interrupt", 9096);
+        const w = manager12("b9-action-interrupt", 9096);
         const restDef = definitionFactory({
           actionId: "rest",
           preconditionIds: [],
@@ -36333,7 +39135,7 @@ function getActionResolverTests() {
     {
       name: "B9 \xA783.2 mustHold hilang saat completion \u2192 ACTION_FAILED & reservasi released, tanpa efek",
       run() {
-        const w = manager11("b9-action-musthold", 9097);
+        const w = manager12("b9-action-musthold", 9097);
         const proposed = proposeAction(w, { actorId: "npc_000001", actionId: "eat" }, options());
         startAction(w, proposed.instance.id, options());
         w.advanceMinutes(10);
@@ -36354,7 +39156,7 @@ function getActionResolverTests() {
     {
       name: "B9 \xA783.2 handler efek hilang \u2192 ACTION_FAILED EFFECT_HANDLER_MISSING; condition butuh conditionMet",
       run() {
-        const w = manager11("b9-action-handler", 9098);
+        const w = manager12("b9-action-handler", 9098);
         const proposed = proposeAction(w, { actorId: "npc_000001", actionId: "eat" }, options());
         startAction(w, proposed.instance.id, options());
         w.advanceMinutes(10);
@@ -36389,7 +39191,7 @@ function getActionResolverTests() {
     {
       name: "B9 \xA783.2 progress monoton ACTION_PROGRESS; mundur ditolak; concurrencyGroup konflik",
       run() {
-        const w = manager11("b9-action-progress", 9099);
+        const w = manager12("b9-action-progress", 9099);
         const holdA = definitionFactory({
           actionId: "hold-a",
           preconditionIds: [],
@@ -36422,7 +39224,7 @@ function getActionResolverTests() {
     {
       name: "B9 \xA783.3 kontensi spasial: satu pemenang tile eksklusif; selesai melepas reservasi tile",
       run() {
-        const w = manager11("b9-action-spatial", 9100);
+        const w = manager12("b9-action-spatial", 9100);
         const created = createMap(w, {
           id: "map-a",
           regionId: "region-1",
@@ -36470,7 +39272,7 @@ function rule3(over = {}) {
     ...over
   };
 }
-function manager12(worldId = "b10-rel-village", seed = 1010) {
+function manager13(worldId = "b10-rel-village", seed = 1010) {
   const w = new WorldManager({ worldId, seed });
   generatePopulation(w, 2);
   return w;
@@ -36508,7 +39310,7 @@ function getRelationshipTests() {
     {
       name: "B10 \xA784.1 terarah: A\u2192B tercipta, B\u2192A tetap null; replay persis",
       run() {
-        const w = manager12();
+        const w = manager13();
         const evidence = firstEventId(w);
         const before = w.snapshot();
         const result = recordInteractionOutcome(w, {
@@ -36534,7 +39336,7 @@ function getRelationshipTests() {
     {
       name: "B10 \xA784.1 skor clamp 0..100000 pada delta berulang",
       run() {
-        const w = manager12("b10-rel-clamp", 1011);
+        const w = manager13("b10-rel-clamp", 1011);
         const evidence = [firstEventId(w)];
         const big = rule3({ deltas: { trustMilli: 1e5 } });
         recordInteractionOutcome(w, {
@@ -36562,7 +39364,7 @@ function getRelationshipTests() {
     {
       name: "B10 \xA784.1 trust wajib provenance: evidence kosong/palsu ditolak tanpa mutasi",
       run() {
-        const w = manager12("b10-rel-evidence", 1012);
+        const w = manager13("b10-rel-evidence", 1012);
         const hash = w.hash();
         assertThrows(() => recordInteractionOutcome(w, {
           fromCharacterId: "npc_000001",
@@ -36583,7 +39385,7 @@ function getRelationshipTests() {
     {
       name: "B10 \xA784.2 cooldown aturan per relasi: kedua dalam cooldown ditolak, sesudahnya boleh",
       run() {
-        const w = manager12("b10-rel-cooldown", 1013);
+        const w = manager13("b10-rel-cooldown", 1013);
         const evidence = [firstEventId(w)];
         const cooling = rule3({ cooldownTicks: 100 });
         const first = recordInteractionOutcome(w, {
@@ -36616,7 +39418,7 @@ function getRelationshipTests() {
     {
       name: "B10 \xA784.2 updateRelationship: status estranged berbasis bukti; tanpa relasi throw",
       run() {
-        const w = manager12("b10-rel-update", 1014);
+        const w = manager13("b10-rel-update", 1014);
         const evidence = [firstEventId(w)];
         recordInteractionOutcome(w, {
           fromCharacterId: "npc_000001",
@@ -36648,7 +39450,7 @@ function getRelationshipTests() {
 }
 
 // living-world/tests/group.test.js
-function manager13(worldId = "b10-group-village", seed = 1111) {
+function manager14(worldId = "b10-group-village", seed = 1111) {
   const w = new WorldManager({ worldId, seed });
   generatePopulation(w, 3);
   return w;
@@ -36697,7 +39499,7 @@ function getGroupTests() {
     {
       name: "B10 \xA784.2 createGroup: member terurut, GROUP_CREATED replay persis",
       run() {
-        const w = manager13();
+        const w = manager14();
         const before = w.snapshot();
         const group = makeGuild(w);
         assertDeepEqual(group.memberIds, ["npc_000001", "npc_000002"]);
@@ -36717,7 +39519,7 @@ function getGroupTests() {
     {
       name: "B10 \xA784.2 membership: invite oleh leader, duplikat & tak berizin ditolak, leave/remove",
       run() {
-        const w = manager13("b10-group-member", 1112);
+        const w = manager14("b10-group-member", 1112);
         const group = makeGuild(w);
         const denied = changeMembership(
           w,
@@ -36769,7 +39571,7 @@ function getGroupTests() {
     {
       name: "B10 \xA784.2 leader keluar \u2192 leaderId null (kepemimpinan kosong tercatat)",
       run() {
-        const w = manager13("b10-group-leader", 1113);
+        const w = manager14("b10-group-leader", 1113);
         const group = makeGuild(w);
         const left = changeMembership(
           w,
@@ -36786,7 +39588,7 @@ function getGroupTests() {
     {
       name: "B10 \xA784.2 assignRole: hanya anggota & hanya leader/authorize; permissions terurut",
       run() {
-        const w = manager13("b10-group-role", 1114);
+        const w = manager14("b10-group-role", 1114);
         const group = makeGuild(w);
         const notMember = assignRole(w, {
           groupId: group.id,
@@ -36817,7 +39619,7 @@ function getGroupTests() {
     {
       name: "B10 \xA784.2 dissolveGroup oleh leader: terminal untuk perintah berikutnya",
       run() {
-        const w = manager13("b10-group-dissolve", 1115);
+        const w = manager14("b10-group-dissolve", 1115);
         const group = makeGuild(w);
         const denied = dissolveGroup(w, group.id, { actorId: "npc_000002" });
         assertEqual(denied.ok, false);
@@ -38538,13 +41340,13 @@ function getQuestTests() {
       run() {
         const poor = managerWithAccounts2("b11-quest-reward-poor", 2305, 10);
         registerQuestDefinition(poor.w, fetchBreadDefinition(poor.treasury, poor.personal), { predicates: FLAG_ANY_PREDICATES });
-        const runToCompletion = (ctx) => {
-          const offered = offerQuest(ctx.w, { questId: "fetch-bread", ownerRef: "npc_000001" });
-          acceptQuest(ctx.w, offered.instance.id, {});
-          const f1 = setFlag(ctx.w, "gate_open", true);
-          evaluateQuestProgress(ctx.w, offered.instance.id, f1.events[0], { predicates: FLAG_ANY_PREDICATES });
-          const f2 = setFlag(ctx.w, "catatan_gate", 1);
-          const done = evaluateQuestProgress(ctx.w, offered.instance.id, f2.events[0], { predicates: FLAG_ANY_PREDICATES });
+        const runToCompletion = (ctx2) => {
+          const offered = offerQuest(ctx2.w, { questId: "fetch-bread", ownerRef: "npc_000001" });
+          acceptQuest(ctx2.w, offered.instance.id, {});
+          const f1 = setFlag(ctx2.w, "gate_open", true);
+          evaluateQuestProgress(ctx2.w, offered.instance.id, f1.events[0], { predicates: FLAG_ANY_PREDICATES });
+          const f2 = setFlag(ctx2.w, "catatan_gate", 1);
+          const done = evaluateQuestProgress(ctx2.w, offered.instance.id, f2.events[0], { predicates: FLAG_ANY_PREDICATES });
           assertEqual(done.completed, true);
           return offered.instance.id;
         };
@@ -38571,8 +41373,8 @@ function getQuestTests() {
     {
       name: "B11 \xA788.2 prerequisites & repeatable=false; abandon dengan permission; replay segmen quest persis",
       run() {
-        const ctx = managerWithAccounts2("b11-quest-replay", 2307);
-        const { w, treasury, personal } = ctx;
+        const ctx2 = managerWithAccounts2("b11-quest-replay", 2307);
+        const { w, treasury, personal } = ctx2;
         registerQuestDefinition(w, fetchBreadDefinition(treasury, personal), { predicates: FLAG_ANY_PREDICATES });
         const sequel = {
           questId: "sequel",
@@ -38895,7 +41697,7 @@ function getPlayerEngineTests() {
           targetRef: "tile_3_2",
           parameters: { x: 3, y: 2 }
         }), {
-          executor(manager14, submittedIntent) {
+          executor(manager15, submittedIntent) {
             seenIntent = submittedIntent;
             return { ok: true, detail: "action-proposed" };
           }
@@ -39223,7 +42025,7 @@ function getWorldReadModelTests() {
 }
 
 // living-world/tests/pixel2d.test.js
-function manifest3() {
+function manifest4() {
   return createAssetManifest([
     { entityType: "character", state: "alive", direction: "south", assetId: "char_alive_south" },
     { entityType: "character", state: "alive", direction: "north", assetId: "char_alive_north" }
@@ -39250,7 +42052,7 @@ function getPixel2DTests() {
     {
       name: "B12 \xA789.3 asset manifest: exact match, arah fallback south, asset hilang \u2192 placeholder deterministik",
       run() {
-        const m = manifest3();
+        const m = manifest4();
         assertDeepEqual(
           resolveAsset(m, { entityType: "character", state: "alive", direction: "north" }),
           { assetId: "char_alive_north", fallback: false }
@@ -39275,26 +42077,26 @@ function getPixel2DTests() {
       name: "B12 \xA789.3 input mapping: WASD/arrows\u2192move-to berarah, E interact, I/J inspect, Space pause; key asing null",
       run() {
         const adapter = createPixel2DInputAdapter({ playerId: "npc_000001" });
-        const ctx = { issuedAtTick: 42 };
-        const north = adapter.handleKey({ key: "ArrowUp" }, ctx);
+        const ctx2 = { issuedAtTick: 42 };
+        const north = adapter.handleKey({ key: "ArrowUp" }, ctx2);
         assertEqual(north.intentType, "move-to");
         assertEqual(north.parameters.direction, "north");
         assertEqual(north.inputSeq, 1);
         assertEqual(north.intentId, "npc_000001:1");
-        assertEqual(adapter.handleKey({ key: "w" }, ctx).parameters.direction, "north");
-        assertEqual(adapter.handleKey({ key: "S" }, ctx).parameters.direction, "south");
-        assertEqual(adapter.handleKey({ key: "d" }, ctx).parameters.direction, "east");
-        assertEqual(adapter.handleKey({ key: "ArrowLeft" }, ctx).parameters.direction, "west");
-        assertEqual(adapter.handleKey({ key: "e" }, ctx).intentType, "interact");
-        const inspect = adapter.handleKey({ key: "i" }, ctx);
+        assertEqual(adapter.handleKey({ key: "w" }, ctx2).parameters.direction, "north");
+        assertEqual(adapter.handleKey({ key: "S" }, ctx2).parameters.direction, "south");
+        assertEqual(adapter.handleKey({ key: "d" }, ctx2).parameters.direction, "east");
+        assertEqual(adapter.handleKey({ key: "ArrowLeft" }, ctx2).parameters.direction, "west");
+        assertEqual(adapter.handleKey({ key: "e" }, ctx2).intentType, "interact");
+        const inspect = adapter.handleKey({ key: "i" }, ctx2);
         assertEqual(inspect.intentType, "inspect");
         assertEqual(inspect.parameters.view, "inspect");
-        const journal = adapter.handleKey({ key: "j" }, ctx);
+        const journal = adapter.handleKey({ key: "j" }, ctx2);
         assertEqual(journal.parameters.view, "journal");
-        assertEqual(adapter.handleKey({ key: " " }, ctx).intentType, "pause");
+        assertEqual(adapter.handleKey({ key: " " }, ctx2).intentType, "pause");
         const seqBefore = adapter.nextInputSeq;
-        assertEqual(adapter.handleKey({ key: "q" }, ctx), null);
-        assertEqual(adapter.handleKey({ key: "e", ctrlKey: true }, ctx), null, "shortcut browser dibiarkan");
+        assertEqual(adapter.handleKey({ key: "q" }, ctx2), null);
+        assertEqual(adapter.handleKey({ key: "e", ctrlKey: true }, ctx2), null, "shortcut browser dibiarkan");
         assertEqual(adapter.nextInputSeq, seqBefore, "key tak terpetakan tak menghabiskan seq");
       }
     },
@@ -39320,7 +42122,7 @@ function getPixel2DTests() {
       run() {
         const model = fakeReadModel();
         const frame = buildFrame(model, {
-          manifest: manifest3(),
+          manifest: manifest4(),
           camera: { x: 1, y: 1 },
           viewport: { widthTiles: 4, heightTiles: 3 }
         });
@@ -39345,10 +42147,10 @@ function getPixel2DTests() {
         generatePopulation(w, 2);
         const hashBefore = w.hash();
         const model = buildWorldReadModel(w.getState());
-        const frame = buildFrame(model, { manifest: manifest3() });
+        const frame = buildFrame(model, { manifest: manifest4() });
         const calls = [];
-        const ctx = { fillStyle: "", fillRect: (x, y, ww, hh) => calls.push([x, y, ww, hh]) };
-        const drawn = drawFrame(ctx, frame, { tileSize: 16 });
+        const ctx2 = { fillStyle: "", fillRect: (x, y, ww, hh) => calls.push([x, y, ww, hh]) };
+        const drawn = drawFrame(ctx2, frame, { tileSize: 16 });
         assertEqual(drawn.drawnTiles, frame.tiles.length);
         assertEqual(calls.length > 0, true);
         assertEqual(w.hash(), hashBefore, "hash dunia identik sebelum/sesudah render");
@@ -39410,6 +42212,630 @@ function getPixel2DTests() {
         assertEqual(calls[1][1].minutes, 480);
         assert(calls[1][1].idempotencyKey.startsWith("pixel2d-sleep-"));
         assertEqual(controls.getButtons().find((b) => b.id === "sleep").enabled, true);
+      }
+    }
+  ];
+}
+
+// living-world/tests/pixel-integration.test.js
+var MAP_ID = "demo-village";
+var WALL = { x: 2, y: 1 };
+function bootstrap(worldId, seed, playerPos = [2, 2]) {
+  const w = new WorldManager({ worldId, seed });
+  generatePopulation(w, 4);
+  const created = createMap(w, {
+    id: MAP_ID,
+    regionId: "demo-region",
+    width: 16,
+    height: 12,
+    tileSizeMm: 1e3,
+    policyVersion: "1",
+    fill: {
+      terrainId: "grass",
+      passable: true,
+      movementCostMilli: 1e3,
+      occupancyMode: "exclusive",
+      capacity: 1,
+      flags: []
+    }
+  });
+  assertEqual(created.ok, true, JSON.stringify(created.result ?? ""));
+  const wall = updateTile(w, MAP_ID, {
+    x: WALL.x,
+    y: WALL.y,
+    terrainId: "wall",
+    passable: false,
+    movementCostMilli: 1e3,
+    occupancyMode: "exclusive",
+    capacity: 1,
+    flags: []
+  });
+  assertEqual(wall.ok, true, JSON.stringify(wall.result ?? ""));
+  assertEqual(placeEntity(w, "npc_000001", MAP_ID, playerPos[0], playerPos[1]).ok, true);
+  assertEqual(placeEntity(w, "npc_000002", MAP_ID, 3, 2).ok, true);
+  assertEqual(placeEntity(w, "npc_000003", MAP_ID, 1, 4).ok, true);
+  return w;
+}
+function pressKey(w, adapter, key) {
+  const intent2 = adapter.handleKey({ key }, { issuedAtTick: w.getState().currentTime.tick });
+  assert(intent2 !== null, "key " + key + " harus menjadi intent");
+  return submitPlayerIntent(w, intent2, { executor: createStepMoveExecutor() });
+}
+function getPixelIntegrationTests() {
+  return [
+    {
+      name: "Koreksi E1: bootstrap \u2192 read model committed memuat maps (termasuk wall) & posisi dari occupancies",
+      run() {
+        const w = bootstrap("koreksi-e-bootstrap", 6101);
+        const model = buildWorldReadModel(w.getState());
+        assertEqual(model.maps.length, 1);
+        assertEqual(model.maps[0].id, MAP_ID);
+        assertEqual(model.maps[0].tiles.length, 192);
+        const wallTile = model.maps[0].tiles.find((t) => t.x === WALL.x && t.y === WALL.y);
+        assertEqual(wallTile.passable, false);
+        assertEqual(wallTile.terrainId, "wall");
+        assertDeepEqual(
+          getCharacterView(model, "npc_000001").position,
+          { mapId: MAP_ID, x: 2, y: 2 }
+        );
+        assertDeepEqual(
+          getCharacterView(model, "npc_000002").position,
+          { mapId: MAP_ID, x: 3, y: 2 }
+        );
+        assertEqual(
+          getCharacterView(model, "npc_000004").position,
+          null,
+          "karakter tak terpasang tampil jujur tanpa posisi"
+        );
+      }
+    },
+    {
+      name: "Koreksi E2: buildFrame dari read model \u2014 sprite pemain terposisi, tile okupan benar, tak berposisi tercatat",
+      run() {
+        const w = bootstrap("koreksi-e-frame", 6102);
+        const store = createWorldReadModelStore(w);
+        const frame = buildFrame(store.update(), {
+          camera: { x: 0, y: 0 },
+          viewport: { widthTiles: 16, heightTiles: 12 },
+          mapId: MAP_ID
+        });
+        const sprite = frame.sprites.find((s) => s.entityId === "npc_000001");
+        assert(sprite, "sprite pemain ada");
+        assertEqual(sprite.screenX, 2);
+        assertEqual(sprite.screenY, 2);
+        assertEqual(sprite.visible, true);
+        const playerTile = frame.tiles.find((t) => t.x === 2 && t.y === 2);
+        assertDeepEqual([...playerTile.occupantIds], ["npc_000001"]);
+        assertDeepEqual([...frame.unpositionedEntityIds], ["npc_000004"]);
+      }
+    },
+    {
+      name: "Koreksi E3: gerak valid (south lalu east, tick dunia sama) benar-benar berpindah & tercatat sebagai intent accepted",
+      run() {
+        const w = bootstrap("koreksi-e-move", 6103);
+        const adapter = createPixel2DInputAdapter({ playerId: "npc_000001" });
+        const store = createWorldReadModelStore(w);
+        const first = pressKey(w, adapter, "s");
+        assertEqual(first.ok, true, JSON.stringify(first.reasonCode ?? ""));
+        assertEqual(first.record.status, "accepted");
+        assertDeepEqual(first.executorResult.detail.to, { mapId: MAP_ID, x: 2, y: 3 });
+        assertDeepEqual(
+          findEntityPosition(w.getState(), "npc_000001"),
+          { mapId: MAP_ID, x: 2, y: 3 }
+        );
+        const second = pressKey(w, adapter, "d");
+        assertEqual(second.ok, true, JSON.stringify(second.reasonCode ?? ""));
+        assertDeepEqual(
+          findEntityPosition(w.getState(), "npc_000001"),
+          { mapId: MAP_ID, x: 3, y: 3 }
+        );
+        const model = store.update();
+        assertDeepEqual(
+          getCharacterView(model, "npc_000001").position,
+          { mapId: MAP_ID, x: 3, y: 3 },
+          "read model committed mengikuti posisi baru"
+        );
+        assertEqual(
+          w.getState().currentTime.tick,
+          0,
+          "gerak keyboard tidak memajukan waktu dunia"
+        );
+      }
+    },
+    {
+      name: "Koreksi E4: gerak ke wall tile ditolak (TILE_IMPASSABLE) \u2014 posisi tetap, tanpa movement aktif/blocked tersisa",
+      run() {
+        const w = bootstrap("koreksi-e-wall", 6104);
+        const adapter = createPixel2DInputAdapter({ playerId: "npc_000001" });
+        const res = pressKey(w, adapter, "w");
+        assertEqual(res.ok, false);
+        assertEqual(res.executorResult.detail, "TILE_IMPASSABLE", JSON.stringify(res.executorResult));
+        assertDeepEqual(
+          findEntityPosition(w.getState(), "npc_000001"),
+          { mapId: MAP_ID, x: 2, y: 2 },
+          "posisi tidak berubah"
+        );
+        assertEqual(findMovementByEntity(w.getState(), "npc_000001"), null);
+      }
+    },
+    {
+      name: "Koreksi E5: gerak ke tile terisi NPC ditolak (TILE_OCCUPIED, movement blocked dibatalkan) \u2014 posisi tetap; gerak berikut ke tile kosong berhasil",
+      run() {
+        const w = bootstrap("koreksi-e-occupied", 6105);
+        const adapter = createPixel2DInputAdapter({ playerId: "npc_000001" });
+        const blocked = pressKey(w, adapter, "d");
+        assertEqual(blocked.ok, false);
+        assertEqual(
+          blocked.executorResult.detail,
+          "TILE_OCCUPIED",
+          JSON.stringify(blocked.executorResult)
+        );
+        assertDeepEqual(
+          findEntityPosition(w.getState(), "npc_000001"),
+          { mapId: MAP_ID, x: 2, y: 2 },
+          "posisi tidak berubah"
+        );
+        assertEqual(
+          findMovementByEntity(w.getState(), "npc_000001"),
+          null,
+          "movement blocked dibatalkan \u2014 intent berikut bebas mencoba lagi"
+        );
+        const retry = pressKey(w, adapter, "s");
+        assertEqual(retry.ok, true, JSON.stringify(retry.reasonCode ?? ""));
+        assertDeepEqual(
+          findEntityPosition(w.getState(), "npc_000001"),
+          { mapId: MAP_ID, x: 2, y: 3 }
+        );
+      }
+    },
+    {
+      name: "Koreksi E6: gerak keluar batas peta ditolak (OUT_OF_BOUNDS) \u2014 posisi tetap",
+      run() {
+        const w = bootstrap("koreksi-e-oob", 6106, [0, 0]);
+        const adapter = createPixel2DInputAdapter({ playerId: "npc_000001" });
+        const res = pressKey(w, adapter, "a");
+        assertEqual(res.ok, false);
+        assertEqual(
+          res.executorResult.detail,
+          "OUT_OF_BOUNDS",
+          JSON.stringify(res.executorResult)
+        );
+        assertDeepEqual(
+          findEntityPosition(w.getState(), "npc_000001"),
+          { mapId: MAP_ID, x: 0, y: 0 }
+        );
+      }
+    },
+    {
+      name: "Koreksi E7: renderer murni pada dunia ter-bootstrap \u2014 buildFrame + drawFrame tidak mengubah hash",
+      run() {
+        const w = bootstrap("koreksi-e-pure", 6107);
+        const hashBefore = w.hash();
+        const model = buildWorldReadModel(w.getState());
+        const frame = buildFrame(model, {
+          viewport: { widthTiles: 16, heightTiles: 12 },
+          mapId: MAP_ID
+        });
+        const calls = [];
+        const ctx2 = { fillStyle: "", fillRect: (...a) => calls.push(a) };
+        drawFrame(ctx2, frame, { tileSize: 32 });
+        assert(calls.length > 0, "frame benar-benar digambar");
+        assertEqual(w.hash(), hashBefore, "state & hash simulasi identik sebelum/sesudah render");
+        assertEqual(findMap(w.getState(), MAP_ID).tiles.length, 192);
+        assertEqual(getTile(findMap(w.getState(), MAP_ID), WALL.x, WALL.y).passable, false);
+      }
+    },
+    {
+      name: "Koreksi E8: NPC berubah lewat WorldRuntime (lifeStates maju 180 menit), bukan oleh renderer",
+      run() {
+        const w = bootstrap("koreksi-e-runtime", 6108);
+        const lifeBefore = JSON.stringify(w.getState().lifeStates ?? []);
+        const hashBefore = w.hash();
+        const model = buildWorldReadModel(w.getState());
+        const frame = buildFrame(model, { mapId: MAP_ID });
+        const ctx2 = { fillStyle: "", fillRect: () => {
+        } };
+        drawFrame(ctx2, frame, { tileSize: 32 });
+        assertEqual(w.hash(), hashBefore, "render tidak mengubah dunia");
+        assertEqual(JSON.stringify(w.getState().lifeStates ?? []), lifeBefore);
+        const rt = createWorldRuntime({
+          manager: w,
+          handlers: [createLegacyLifeSimulationHandler()]
+        });
+        const res = rt.advanceWorld({ minutes: 180, cause: "ADMIN_ADVANCE", idempotencyKey: "e8-180" });
+        assertEqual(res.ok, true, JSON.stringify(res.error ?? ""));
+        assertEqual(w.getState().currentTime.tick, 180);
+        assertNotDeepEqual(
+          w.getState().lifeStates,
+          JSON.parse(lifeBefore),
+          "lifeStates NPC berubah karena runtime memajukan dunia"
+        );
+      }
+    }
+  ];
+}
+
+// living-world/tests/system-boundary.test.js
+var CURRENCIES5 = [
+  { currencyId: "coin", minorUnitScale: 100, maxBalance: 1e6 },
+  { currencyId: "gem", minorUnitScale: 1, maxBalance: 1e3 }
+];
+function manifest5(over = {}) {
+  return {
+    systemId: "world-core",
+    contractVersion: 1,
+    implementationVersion: "1.0.0",
+    owns: [],
+    reads: [],
+    dependsOn: [],
+    publishes: [],
+    consumes: [],
+    replayModes: {},
+    deterministic: true,
+    policyVersions: {},
+    ...over
+  };
+}
+function registryWithoutEconomyReads() {
+  return createSystemRegistry({
+    domainOwners: {},
+    manifests: [
+      manifest5({
+        systemId: "world-core",
+        owns: ["world.time", "world.locations"],
+        reads: ["world.time"],
+        publishes: ["TIME_ADVANCED"],
+        replayModes: { TIME_ADVANCED: "state-reducer" }
+      }),
+      manifest5({ systemId: "economy-engine", owns: ["economy.accounts"], reads: [] })
+    ]
+  });
+}
+function stateHash(manager15) {
+  return computeHash(manager15.getState());
+}
+function timeCommand(manager15, minutes, overrides = {}) {
+  const state = manager15.getState();
+  const to = manager15.clock.advance(state.currentTime, minutes);
+  return {
+    systemId: "world-core",
+    reads: ["world.time"],
+    // TIME_ADVANCED sengaja di luar peta otoritas (wajib meta eksplisit
+    // per situs — keputusan Tahap A); jalur resmi menyatakannya lewat
+    // writes eksplisit yang dimiliki actor.
+    writes: ["world.time"],
+    event: {
+      type: "TIME_ADVANCED",
+      timestamp: to,
+      payload: { minutes, fromTime: canonicalClone(state.currentTime), toTime: canonicalClone(to) },
+      effects: [{ system: "world-core", description: "Uji batas Tahap G: " + minutes + " menit" }]
+    },
+    mutator: (draft) => {
+      draft.currentTime = canonicalClone(to);
+    },
+    ...overrides
+  };
+}
+function getSystemBoundaryTests() {
+  return [
+    {
+      name: "Tahap G-A1: command valid (TIME_ADVANCED oleh world-core, writes eksplisit milik actor) commit tepat satu event",
+      run() {
+        const m = new WorldManager({ worldId: "tahap-g-boundary", seed: 101 });
+        const before = m.getState();
+        const result = dispatchSystemCommand(m, timeCommand(m, 15));
+        assertEqual(result.ok, true, JSON.stringify(result.errors));
+        assertEqual(result.event.type, "TIME_ADVANCED");
+        assertEqual(m.getState().currentTime.tick, before.currentTime.tick + 15);
+        assertEqual(m.getState().eventLog.length, before.eventLog.length + 1);
+        assertEqual(m.getState().revision, before.revision + 1);
+      }
+    },
+    {
+      name: "Tahap G-A2: event di luar peta otoritas dengan writes eksplisit milik actor berhak commit",
+      run() {
+        const m = new WorldManager({ worldId: "tahap-g-boundary", seed: 102 });
+        const result = dispatchSystemCommand(m, {
+          systemId: "economy-engine",
+          reads: ["economy.accounts"],
+          writes: ["economy.accounts"],
+          event: { type: "ECONOMY_BOUNDARY_MARKER", payload: { note: "uji" }, effects: [{ system: "economy-engine", description: "marker uji Tahap G" }] },
+          mutator: (draft) => {
+            draft.ledgerAccounts = draft.ledgerAccounts ?? [];
+          }
+        });
+        assertEqual(result.ok, true, JSON.stringify(result.errors));
+        assertEqual(result.event.type, "ECONOMY_BOUNDARY_MARKER");
+      }
+    },
+    {
+      name: "Tahap G-A3: actor bukan writer terdaftar event terpetakan (SCHEDULED_TASK_SCHEDULED milik world-orchestrator) \u2192 WRITE_AUTHORITY_MISMATCH, mutator tak berjalan, tanpa commit",
+      run() {
+        const m = new WorldManager({ worldId: "tahap-g-boundary", seed: 103 });
+        const hashBefore = stateHash(m);
+        let mutated = false;
+        assertThrows(() => dispatchSystemCommand(m, {
+          systemId: "economy-engine",
+          reads: ["economy.accounts"],
+          event: { type: "SCHEDULED_TASK_SCHEDULED", payload: {}, effects: [{ system: "economy-engine", description: "coba actor salah" }] },
+          mutator: () => {
+            mutated = true;
+          }
+        }), "WRITE_AUTHORITY_MISMATCH", "actor salah harus ditolak");
+        assertEqual(mutated, false, "mutator tidak boleh berjalan");
+        assertEqual(stateHash(m), hashBefore, "state tidak berubah");
+      }
+    },
+    {
+      name: "Tahap G-A4: writes domain milik sistem lain \u2192 SYSTEM_WRITE_NOT_OWNED; writes kosong pada event tak terpetakan \u2192 WRITE_AUTHORITY_MISSING",
+      run() {
+        const m = new WorldManager({ worldId: "tahap-g-boundary", seed: 104 });
+        const base = {
+          systemId: "economy-engine",
+          reads: ["economy.accounts"],
+          event: { type: "ECONOMY_BOUNDARY_MARKER", payload: {}, effects: [{ system: "economy-engine", description: "uji" }] },
+          mutator: (draft) => {
+            draft.ledgerAccounts = draft.ledgerAccounts ?? [];
+          }
+        };
+        assertThrows(() => dispatchSystemCommand(m, { ...base, writes: ["spatial.maps"] }), "SYSTEM_WRITE_NOT_OWNED", "tulis domain orang lain harus ditolak");
+        assertThrows(() => dispatchSystemCommand(m, { ...base, writes: [] }), "WRITE_AUTHORITY_MISSING", "writes wajib dinyatakan eksplisit");
+        assertThrows(() => dispatchSystemCommand(m, { ...base, systemId: "sistem-hantu" }), "SYSTEM_UNKNOWN", "sistem tak terdaftar harus ditolak");
+      }
+    },
+    {
+      name: "Tahap G-A5: reads tak terdeklarasi pada command \u2192 SYSTEM_READ_NOT_DECLARED sebelum commit apa pun",
+      run() {
+        const m = new WorldManager({ worldId: "tahap-g-boundary", seed: 105 });
+        const hashBefore = stateHash(m);
+        const cmd = timeCommand(m, 5, { reads: ["economy.accounts"] });
+        assertThrows(() => dispatchSystemCommand(m, cmd), "SYSTEM_READ_NOT_DECLARED", "read tak terdeklarasi harus ditolak");
+        assertEqual(stateHash(m), hashBefore);
+      }
+    },
+    {
+      name: "Tahap G-A6: expectedRevision basi \u2192 hasil gagal EXPECTED_REVISION_MISMATCH tanpa event/commit parsial",
+      run() {
+        const m = new WorldManager({ worldId: "tahap-g-boundary", seed: 106 });
+        const hashBefore = stateHash(m);
+        const logBefore = m.getState().eventLog.length;
+        const cmd = timeCommand(m, 5, { expectedRevision: m.getState().revision + 7 });
+        const result = dispatchSystemCommand(m, cmd);
+        assertEqual(result.ok, false);
+        assert(result.errors[0].includes("EXPECTED_REVISION_MISMATCH"), result.errors[0]);
+        assertEqual(result.event, null);
+        assertEqual(stateHash(m), hashBefore, "tanpa commit parsial");
+        assertEqual(m.getState().eventLog.length, logBefore, "tidak ada event sukses palsu");
+      }
+    },
+    {
+      name: "Tahap G-A7: idempotencyKey sama+request sama \u2192 duplicate tanpa event kedua; key sama+request beda \u2192 IDEMPOTENCY_KEY_CONFLICT",
+      run() {
+        const m = new WorldManager({ worldId: "tahap-g-boundary", seed: 107 });
+        const cmd = timeCommand(m, 10, { idempotencyKey: "tahap-g-idem-1" });
+        const first = dispatchSystemCommand(m, cmd);
+        assertEqual(first.ok, true, JSON.stringify(first.errors));
+        const logAfterFirst = m.getState().eventLog.length;
+        const second = dispatchSystemCommand(m, cmd);
+        assertEqual(second.ok, true);
+        assertEqual(second.duplicate, true, "retry identik harus ditandai duplicate");
+        assertEqual(second.event.id, first.event.id, "event yang sama, bukan event baru");
+        assertEqual(m.getState().eventLog.length, logAfterFirst, "tidak ada event kedua");
+        const conflict = dispatchSystemCommand(m, timeCommand(m, 20, { idempotencyKey: "tahap-g-idem-1" }));
+        assertEqual(conflict.ok, false);
+        assert(conflict.errors[0].includes("IDEMPOTENCY_KEY_CONFLICT"), conflict.errors[0]);
+        assertEqual(m.getState().eventLog.length, logAfterFirst, "konflik tidak commit");
+      }
+    },
+    {
+      name: "Tahap G-A8: manager tanpa registry \u2192 SYSTEM_REGISTRY_MISSING; tapi jalur compatibility lama (generatePopulation+advanceMinutes) tetap jalan di fixture",
+      run() {
+        const fixture2 = new WorldManager({ worldId: "tahap-g-fixture", seed: 108, allowNoRegistryFixture: true });
+        assertThrows(() => dispatchSystemCommand(fixture2, timeCommand(fixture2, 5)), "SYSTEM_REGISTRY_MISSING", "command sistem wajib registry");
+        assertThrows(() => createManagerReadView(fixture2, "world-core"), "SYSTEM_REGISTRY_MISSING", "read view wajib registry");
+        generatePopulation(fixture2, 2);
+        const adv = fixture2.advanceMinutes(30);
+        assertEqual(adv.ok, true, "compatibility advanceMinutes tetap berfungsi");
+        assertEqual(fixture2.getState().currentTime.tick, 30);
+        assertEqual(fixture2.getState().characters.length, 2);
+      }
+    },
+    {
+      name: "Tahap G-A9: dispatchNew telanjang event wajib-meta tanpa otoritas tetap ditolak barrier pada manager ber-registry (compatibility tidak bypass)",
+      run() {
+        const m = new WorldManager({ worldId: "tahap-g-boundary", seed: 109 });
+        const state = m.getState();
+        const to = m.clock.advance(state.currentTime, 5);
+        const result = m.dispatchNew({
+          type: "TIME_ADVANCED",
+          timestamp: to,
+          payload: { minutes: 5, fromTime: canonicalClone(state.currentTime), toTime: canonicalClone(to) },
+          effects: [{ system: "world-core", description: "coba bypass" }]
+        }, (draft) => {
+          draft.currentTime = canonicalClone(to);
+        });
+        assertEqual(result.ok, false, "dispatchNew tanpa writer eksplisit harus ditolak untuk event wajib-meta");
+      }
+    },
+    {
+      name: "Tahap G-C1: read view menolak domain tak terdeklarasi dan membekukan slice (mutasi gagal, state aktif utuh)",
+      run() {
+        const m = new WorldManager({ worldId: "tahap-g-boundary", seed: 110 });
+        const created = createAccount(m, { ownerRef: "characters:char-1", currencyId: "coin", accountType: "cash", balanceMinor: 100 }, { currencies: CURRENCIES5 });
+        assertEqual(created.ok, true, JSON.stringify(created.errors));
+        const { view, revision } = createManagerReadView(m, "economy-engine");
+        assertEqual(revision, m.getState().revision);
+        assertThrows(() => view.read("spatial.maps"), "SYSTEM_READ_NOT_DECLARED", "domain tak terdeklarasi harus ditolak");
+        const slice = view.read("economy.accounts");
+        assertEqual(slice.length, 1, "domain yang diizinkan tetap terbaca");
+        assert(Object.isFrozen(slice), "slice hasil read view wajib beku");
+        const hashBefore = stateHash(m);
+        let threw = false;
+        try {
+          slice.push({ accountId: "acct_palsu" });
+        } catch {
+          threw = true;
+        }
+        assert(threw || slice.length === 1, "upaya mutasi slice beku harus gagal");
+        try {
+          if (slice[0]) slice[0].balanceMinor = 999999;
+        } catch {
+        }
+        assertEqual(stateHash(m), hashBefore, "state aktif tidak terpengaruh mutasi read view");
+        assertEqual(m.getState().ledgerAccounts[0].balanceMinor, 100);
+      }
+    },
+    {
+      name: "Tahap G-C2: layanan nyata (createAccount) pada registry tanpa deklarasi read economy menolak eksplisit",
+      run() {
+        const m = new WorldManager({ worldId: "tahap-g-boundary", seed: 111, registry: registryWithoutEconomyReads() });
+        assertThrows(
+          () => createAccount(m, { ownerRef: "characters:char-1", currencyId: "coin", accountType: "cash", balanceMinor: 5 }, { currencies: CURRENCIES5 }),
+          "SYSTEM_READ_NOT_DECLARED",
+          "createAccount tanpa deklarasi read harus gagal eksplisit, bukan diam-diam membaca state penuh"
+        );
+      }
+    }
+  ];
+}
+
+// living-world/tests/session-persistence.test.js
+function fakeClock3(start = 0) {
+  let now = start;
+  return {
+    nowMs: () => now,
+    advance(ms) {
+      now += ms;
+      return now;
+    }
+  };
+}
+function scriptedRuntime2(behaviors) {
+  const calls = [];
+  let index = 0;
+  return {
+    calls,
+    advanceWorld(request) {
+      calls.push({ ...request });
+      const behavior = behaviors[Math.min(index, behaviors.length - 1)];
+      index++;
+      return { ...behavior };
+    }
+  };
+}
+function getSessionPersistenceTests() {
+  return [
+    {
+      name: "Tahap G-D1: sessionState envelope tertutup persis {status, remainderNumerator} \u2014 tanpa field pending",
+      run() {
+        const m = new WorldManager({ worldId: "tahap-g-session", seed: 201 });
+        m.advanceMinutes(10);
+        const env = envelopeFromManager(m, { sessionState: { status: "ACTIVE", remainderNumerator: 123 } });
+        assertDeepEqual(Object.keys(env.sessionState).sort(), [...SESSION_STATE_FIELDS].sort());
+        assert(!("pendingWorldMinutes" in env.sessionState), "pending tidak boleh ada di envelope");
+        assert(!("pendingRequestId" in env.sessionState), "pendingRequestId tidak boleh ada di envelope");
+        assertEqual(env.sessionState.status, "ACTIVE");
+        assertEqual(env.sessionState.remainderNumerator, 123);
+        assertEqual(validateSnapshotEnvelopeV2(env).valid, true, JSON.stringify(validateSnapshotEnvelopeV2(env).errors));
+      }
+    },
+    {
+      name: "Tahap G-D2: snapshot saat pending ada \u2192 reload: pending nol, remainder terpulihkan, tick == committed terakhir, tanpa catch-up",
+      run() {
+        const m1 = new WorldManager({ worldId: "tahap-g-session", seed: 202 });
+        m1.advanceMinutes(5);
+        const clock1 = fakeClock3(0);
+        const runtime1 = scriptedRuntime2([
+          { ok: false, requestedFromTick: 0, committedThroughTick: 5, segmentsCommitted: 1, eventsCommitted: 1, interrupted: true, error: { code: "VALIDATION_GD", message: "gagal di tengah" } }
+        ]);
+        const d1 = createSessionDriver({ runtime: runtime1, hostClock: clock1, maxFrameDeltaMs: 12e4 });
+        assert(d1.start().ok);
+        clock1.advance(6e4);
+        const frame = d1.onFrame();
+        assertEqual(frame.ok, false);
+        assertEqual(frame.pendingWorldMinutes, 7, "sisa 12-5 pending di sesi lama");
+        const status1 = d1.getStatus();
+        const env = envelopeFromManager(m1, {
+          sessionState: { status: status1.status, remainderNumerator: status1.remainderNumerator }
+        });
+        assertEqual(validateSnapshotEnvelopeV2(env).valid, true);
+        const m2 = new WorldManager({ worldId: "tahap-g-session", seed: 999 });
+        const restored = restoreEnvelopeIntoManager(m2, env);
+        assertEqual(restored.ok, true);
+        assertEqual(m2.getState().currentTime.tick, 5, "tick reload == committed terakhir, bukan 12 (tanpa catch-up)");
+        const clock2 = fakeClock3(1e6);
+        const committedMarks = [];
+        const runtime2 = {
+          advanceWorld(req) {
+            committedMarks.push({ from: req.requestedFromTick ?? null, minutes: req.minutes, key: req.idempotencyKey });
+            return { ok: true, requestedFromTick: 5, committedThroughTick: 5 + req.minutes, segmentsCommitted: 1, eventsCommitted: 1, interrupted: false };
+          }
+        };
+        const d2 = createSessionDriver({
+          runtime: runtime2,
+          hostClock: clock2,
+          maxFrameDeltaMs: 12e4,
+          initialState: { remainderNumerator: env.sessionState.remainderNumerator }
+        });
+        assertEqual(d2.getStatus().pendingWorldMinutes, 0, "pending sesi lama TIDAK ikut ke sesi baru (sesi-scoped by design)");
+        assertEqual(d2.getStatus().remainderNumerator, status1.remainderNumerator, "remainder persisten terpulihkan");
+        assert(d2.start().ok);
+        const idleFrame = d2.onFrame();
+        assertEqual(committedMarks.length, 0, "frame tanpa elapsed tidak memanggil runtime: tidak ada catch-up waktu tertutup/nonaktif");
+        assertEqual(idleFrame.pendingWorldMinutes, 0);
+        assertEqual(m2.getState().currentTime.tick, 5, "tick tetap committed terakhir");
+      }
+    },
+    {
+      name: "Tahap G-D3: retry eksplisit setelah reload hanya memajukan request baru sebesar yang diminta ulang \u2014 segmen committed tak terulang",
+      run() {
+        const clock = fakeClock3(0);
+        const runtime = scriptedRuntime2([
+          { ok: true, requestedFromTick: 5, committedThroughTick: 12, segmentsCommitted: 1, eventsCommitted: 1, interrupted: false }
+        ]);
+        const d = createSessionDriver({
+          runtime,
+          hostClock: clock,
+          maxFrameDeltaMs: 12e4,
+          initialState: { remainderNumerator: 0 }
+        });
+        assert(d.start().ok);
+        clock.advance(35e3);
+        const frame = d.onFrame();
+        assertEqual(frame.ok, true);
+        assertEqual(runtime.calls.length, 1);
+        assertEqual(runtime.calls[0].minutes, 7, "hanya request baru (7) yang maju \u2014 5 menit committed sesi lama tidak diulang, total bukan 12");
+        assertEqual(frame.pendingWorldMinutes, 0);
+      }
+    },
+    {
+      name: "Tahap G-D4: snapshot lama (sessionState default) tetap termuat persis",
+      run() {
+        const m1 = new WorldManager({ worldId: "tahap-g-session", seed: 204 });
+        m1.advanceMinutes(42);
+        const env = createSnapshotEnvelopeV2(m1.snapshot());
+        assertEqual(env.sessionState.status, "STOPPED");
+        const loaded = loadSnapshotEnvelopeV2(env);
+        assertEqual(loaded.ok, true);
+        assertEqual(loaded.manager.getState().currentTime.tick, 42);
+        assertEqual(computeHash(loaded.manager.getState()), computeHash(m1.getState()));
+      }
+    },
+    {
+      name: "Tahap G-D5: envelope rusak (state diutak-atik) ditolak dan manager aktif tidak berubah",
+      run() {
+        const m1 = new WorldManager({ worldId: "tahap-g-session", seed: 205 });
+        m1.advanceMinutes(9);
+        const env = envelopeFromManager(m1);
+        const tampered = canonicalClone(env);
+        tampered.state.currentTime.tick = 8888;
+        assertEqual(validateSnapshotEnvelopeV2(tampered).valid, false, "envelope terutak-atik harus tidak valid");
+        const m2 = new WorldManager({ worldId: "tahap-g-session", seed: 206 });
+        m2.advanceMinutes(3);
+        const hashBefore = computeHash(m2.getState());
+        assertThrows(() => restoreEnvelopeIntoManager(m2, tampered), "ENVELOPE_INVALID", "restore envelope rusak harus ditolak");
+        assertEqual(computeHash(m2.getState()), hashBefore, "manager aktif utuh setelah penolakan");
+        assertEqual(m2.getState().currentTime.tick, 3);
       }
     }
   ];
@@ -39649,6 +43075,228 @@ function getSnapshotEnvelopeTests() {
   ];
 }
 
+// living-world/tests/journal-ambiguous.test.js
+function managerAt2(worldId, seed, advance2 = 30) {
+  const w = new WorldManager({ worldId, seed });
+  generatePopulation(w, 2);
+  w.advanceMinutes(advance2);
+  return w;
+}
+function clone(v) {
+  return JSON.parse(JSON.stringify(v));
+}
+function faultAdapter() {
+  const store = /* @__PURE__ */ new Map();
+  const flags = { pointerMode: "normal", failPointerGet: false };
+  const adapter = {
+    store,
+    flags,
+    async get(key) {
+      if (flags.failPointerGet && flags.pointerWriteAttempted && key.endsWith(":activePointer")) {
+        throw new Error("simulasi get pointer gagal");
+      }
+      const value = store.get(key);
+      return value === void 0 ? null : clone(value);
+    },
+    async set(key, value) {
+      if (!key.endsWith(":activePointer")) {
+        store.set(key, clone(value));
+        return;
+      }
+      const mode = flags.pointerMode;
+      flags.pointerWriteAttempted = true;
+      if (mode === "fail-before") {
+        throw new Error("simulasi gagal tulis pointer sebelum menyimpan");
+      }
+      if (mode === "wrong-generation") {
+        const wrong = {
+          ...clone(value),
+          generation: value.generation + 7,
+          slotKey: value.slotKey.replace("slot:" + value.generation, "slot:" + (value.generation + 7))
+        };
+        store.set(key, wrong);
+        return;
+      }
+      store.set(key, clone(value));
+      if (mode === "corrupt-slot") {
+        const slot = store.get(value.slotKey);
+        if (slot) {
+          const corrupted = clone(slot);
+          corrupted.state = { ...corrupted.state, worldId: "dunia-korup" };
+          store.set(value.slotKey, corrupted);
+        }
+      }
+      if (mode === "slot-mismatch") {
+        const prevGen = value.generation - 1;
+        const prevKey = value.slotKey.replace("slot:" + value.generation, "slot:" + prevGen);
+        const prev = store.get(prevKey);
+        if (prev) store.set(value.slotKey, clone(prev));
+      }
+      if (mode === "store-then-throw" || mode === "corrupt-slot" || mode === "slot-mismatch") {
+        throw new Error("simulasi pointer tersimpan lalu error");
+      }
+    }
+  };
+  return adapter;
+}
+async function seededJournal(worldId, seed = 7001) {
+  const adapter = faultAdapter();
+  const journal = createTwoSlotJournal(adapter);
+  const w = managerAt2(worldId, seed);
+  const env0 = envelopeFromManager(w);
+  const saved0 = await journal.saveEnvelope(worldId, env0);
+  assertEqual(saved0.ok, true, JSON.stringify(saved0));
+  w.advanceMinutes(10);
+  const env1 = envelopeFromManager(w);
+  return { adapter, journal, w, env0, env1 };
+}
+function getJournalAmbiguousTests() {
+  return [
+    {
+      name: "Koreksi D1: tulis pointer gagal sebelum menyimpan \u2192 POINTER_WRITE_FAILED, pointer lama tetap aktif terverifikasi",
+      async run() {
+        const { adapter, journal, env0, env1 } = await seededJournal("dunia_d1");
+        adapter.flags.pointerMode = "fail-before";
+        const res = await journal.saveEnvelope("dunia_d1", env1);
+        assertEqual(res.ok, false);
+        assertEqual(res.reason, "POINTER_WRITE_FAILED", JSON.stringify(res));
+        assertEqual(res.pointerUnchanged, true);
+        const loaded = await journal.loadActiveEnvelope("dunia_d1");
+        assertEqual(loaded.ok, true);
+        assertEqual(loaded.generation, 0);
+        assertEqual(loaded.envelope.envelopeHash, env0.envelopeHash);
+      }
+    },
+    {
+      name: "Koreksi D2: pointer tersimpan lalu adapter melempar \u2192 committed terverifikasi (ambiguousCommitRecovered), load aktif = envelope baru",
+      async run() {
+        const { adapter, journal, env1 } = await seededJournal("dunia_d2");
+        adapter.flags.pointerMode = "store-then-throw";
+        const res = await journal.saveEnvelope("dunia_d2", env1);
+        assertEqual(res.ok, true, JSON.stringify(res));
+        assertEqual(res.ambiguousCommitRecovered, true);
+        assertEqual(res.generation, 1);
+        const loaded = await journal.loadActiveEnvelope("dunia_d2");
+        assertEqual(loaded.ok, true);
+        assertEqual(loaded.generation, 1);
+        assertEqual(loaded.envelope.envelopeHash, env1.envelopeHash);
+      }
+    },
+    {
+      name: "Koreksi D3: read-back pointer gagal setelah tulis ambigu \u2192 POINTER_COMMIT_UNKNOWN (tidak diklaim sukses/perubahan lama)",
+      async run() {
+        const { adapter, journal, env1 } = await seededJournal("dunia_d3");
+        adapter.flags.pointerMode = "store-then-throw";
+        adapter.flags.failPointerGet = true;
+        adapter.flags.pointerWriteAttempted = false;
+        const res = await journal.saveEnvelope("dunia_d3", env1);
+        assertEqual(res.ok, false);
+        assertEqual(res.reason, "POINTER_COMMIT_UNKNOWN", JSON.stringify(res));
+      }
+    },
+    {
+      name: "Koreksi D4: pointer berubah ke generation salah \u2192 POINTER_COMMIT_UNKNOWN",
+      async run() {
+        const { adapter, journal, env1 } = await seededJournal("dunia_d4");
+        adapter.flags.pointerMode = "wrong-generation";
+        const res = await journal.saveEnvelope("dunia_d4", env1);
+        assertEqual(res.ok, false);
+        assertEqual(res.reason, "POINTER_COMMIT_UNKNOWN", JSON.stringify(res));
+      }
+    },
+    {
+      name: "Koreksi D5: slot baru corrupt setelah pointer berubah \u2192 POINTER_COMMIT_UNKNOWN (pointer tujuan tidak terverifikasi)",
+      async run() {
+        const { adapter, journal, env1 } = await seededJournal("dunia_d5");
+        adapter.flags.pointerMode = "corrupt-slot";
+        const res = await journal.saveEnvelope("dunia_d5", env1);
+        assertEqual(res.ok, false);
+        assertEqual(res.reason, "POINTER_COMMIT_UNKNOWN", JSON.stringify(res));
+      }
+    },
+    {
+      name: "Koreksi D6: slot tujuan valid tetapi envelopeHash tidak cocok pointer \u2192 POINTER_COMMIT_UNKNOWN",
+      async run() {
+        const { adapter, journal, env1 } = await seededJournal("dunia_d6");
+        adapter.flags.pointerMode = "slot-mismatch";
+        const res = await journal.saveEnvelope("dunia_d6", env1);
+        assertEqual(res.ok, false);
+        assertEqual(res.reason, "POINTER_COMMIT_UNKNOWN", JSON.stringify(res));
+      }
+    },
+    {
+      name: "Koreksi D7: rollback dengan tulis pointer store-then-throw \u2192 rollback terverifikasi committed, load aktif kembali ke generasi lama",
+      async run() {
+        const { adapter, journal, env0, env1 } = await seededJournal("dunia_d7");
+        const saved1 = await journal.saveEnvelope("dunia_d7", env1);
+        assertEqual(saved1.ok, true);
+        adapter.flags.pointerMode = "store-then-throw";
+        const rolled = await journal.rollbackToPreviousSlot("dunia_d7");
+        assertEqual(rolled.ok, true, JSON.stringify(rolled));
+        assertEqual(rolled.ambiguousCommitRecovered, true);
+        assertEqual(rolled.generation, 0);
+        const loaded = await journal.loadActiveEnvelope("dunia_d7");
+        assertEqual(loaded.ok, true);
+        assertEqual(loaded.envelope.envelopeHash, env0.envelopeHash);
+      }
+    },
+    {
+      name: "Koreksi D8: generation safety \u2014 eksplisit <= aktif ditolak GENERATION_UNSAFE; default melewati orphan ber-hash berbeda",
+      async run() {
+        const { adapter, journal, w, env1 } = await seededJournal("dunia_d8");
+        const unsafe = await journal.saveEnvelope("dunia_d8", env1, { generation: 0 });
+        assertEqual(unsafe.ok, false);
+        assertEqual(unsafe.reason, "GENERATION_UNSAFE", JSON.stringify(unsafe));
+        adapter.flags.pointerMode = "fail-before";
+        const failedPointer = await journal.saveEnvelope("dunia_d8", env1);
+        assertEqual(failedPointer.reason, "POINTER_WRITE_FAILED");
+        adapter.flags.pointerMode = "normal";
+        w.advanceMinutes(5);
+        const env2 = envelopeFromManager(w);
+        const saved = await journal.saveEnvelope("dunia_d8", env2);
+        assertEqual(saved.ok, true, JSON.stringify(saved));
+        assert(saved.generation > 1, "generation default melewati slot orphan berbeda hash, dapat: " + saved.generation);
+        const loaded = await journal.loadActiveEnvelope("dunia_d8");
+        assertEqual(loaded.envelope.envelopeHash, env2.envelopeHash);
+      }
+    },
+    {
+      name: "Koreksi D9: save worldId berbeda tidak saling mengganggu (pointer & slot terpisah per world)",
+      async run() {
+        const adapter = faultAdapter();
+        const journal = createTwoSlotJournal(adapter);
+        const wa = managerAt2("dunia_a9", 8001);
+        const wb = managerAt2("dunia_b9", 8002);
+        const envA = envelopeFromManager(wa);
+        const envB = envelopeFromManager(wb);
+        const [ra, rb] = await Promise.all([
+          journal.saveEnvelope("dunia_a9", envA),
+          journal.saveEnvelope("dunia_b9", envB)
+        ]);
+        assertEqual(ra.ok, true);
+        assertEqual(rb.ok, true);
+        assertEqual(ra.generation, 0);
+        assertEqual(rb.generation, 0);
+        const la = await journal.loadActiveEnvelope("dunia_a9");
+        const lb = await journal.loadActiveEnvelope("dunia_b9");
+        assertEqual(la.envelope.envelopeHash, envA.envelopeHash);
+        assertEqual(lb.envelope.envelopeHash, envB.envelopeHash);
+        wa.advanceMinutes(3);
+        const envA2 = envelopeFromManager(wa);
+        const [r1, r2] = await Promise.all([
+          journal.saveEnvelope("dunia_a9", envA2),
+          journal.saveEnvelope("dunia_a9", envA)
+        ]);
+        assertEqual(r1.ok, true);
+        assertEqual(r2.ok, true);
+        assert(r1.generation !== r2.generation, "generasi concurrent world sama berbeda");
+        const finalLoad = await journal.loadActiveEnvelope("dunia_a9");
+        assertEqual(finalLoad.generation, Math.max(r1.generation, r2.generation));
+      }
+    }
+  ];
+}
+
 // living-world/tests/lod-policy.test.js
 function fullRunner(input2) {
   let quantity = input2.startQty;
@@ -39805,8 +43453,11 @@ var SUITES = [
   ["system-registry", getSystemRegistryTests],
   ["transaction-ownership", getTransactionOwnershipTests],
   ["session-driver", getSessionDriverTests],
+  ["session-pending", getSessionPendingTests],
   ["global-scheduler", getGlobalSchedulerTests],
   ["world-runtime", getWorldRuntimeTests],
+  ["ownership-barrier", getOwnershipBarrierTests],
+  ["runtime-purity", getRuntimePurityTests],
   ["life-state", getLifeStateTests],
   ["biology-simulation", getBiologySimulationTests],
   ["life-state-migration", getLifeStateMigrationTests],
@@ -39846,7 +43497,11 @@ var SUITES = [
   ["ai-gateway", getAIGatewayTests],
   ["world-read-model", getWorldReadModelTests],
   ["pixel2d", getPixel2DTests],
+  ["pixel-integration", getPixelIntegrationTests],
+  ["system-boundary", getSystemBoundaryTests],
+  ["session-persistence", getSessionPersistenceTests],
   ["snapshot-envelope", getSnapshotEnvelopeTests],
+  ["journal-ambiguous", getJournalAmbiguousTests],
   ["lod-policy", getLodPolicyTests]
 ];
 async function runM0Tests() {
@@ -39885,9 +43540,9 @@ function runDeterministicScenario(seed = 12345) {
     ["advanceMinutes", 90],
     ["advanceDays", 27]
   ];
-  const manager14 = new WorldManager({ worldId: "living-village-01", seed });
-  for (const [method, amount] of steps) manager14[method](amount);
-  const state = manager14.getState();
+  const manager15 = new WorldManager({ worldId: "living-village-01", seed });
+  for (const [method, amount] of steps) manager15[method](amount);
+  const state = manager15.getState();
   return {
     kind: "living-world-m0-scenario",
     engineVersion: ENGINE_VERSION,
@@ -39900,7 +43555,7 @@ function runDeterministicScenario(seed = 12345) {
     revision: state.revision,
     eventIds: state.eventLog.map((e) => e.id),
     eventTypes: state.eventLog.map((e) => e.type),
-    finalHash: manager14.hash()
+    finalHash: manager15.hash()
   };
 }
 export {
@@ -39964,6 +43619,7 @@ export {
   DEFAULT_CALENDAR,
   DEFAULT_CAMERA,
   DEFAULT_DECISION_POLICY_VERSION,
+  DEFAULT_DOMAIN_ACCESSORS,
   DEFAULT_ENTITY_TYPE,
   DEFAULT_INVENTORY_RESERVATION_TTL_TICKS,
   DEFAULT_KEYMAP,
@@ -39993,6 +43649,7 @@ export {
   EMOTION_V2_FIELDS,
   ENGINE_VERSION,
   EVENT_CONTRACT_VERSION,
+  EVENT_WRITE_AUTHORITY,
   EVIDENCE_LINK_FIELDS,
   EVIDENCE_STANCES,
   EVIDENCE_TOTAL_CAP,
@@ -40153,6 +43810,7 @@ export {
   SNAPSHOT_KIND,
   SNAPSHOT_V1_TO_V2_MIGRATION,
   SNAPSHOT_VERSION,
+  STEP_MOVE_DELTAS,
   SUPPORTED_CHARACTER_SCHEMA_VERSIONS,
   SYSTEM_IDS,
   SYSTEM_MANIFEST_FIELDS,
@@ -40412,6 +44070,7 @@ export {
   createLegacyLifeSimulationHandler,
   createLifeStateV2,
   createLodPolicy,
+  createManagerReadView,
   createMap,
   createMemoryCaptureRuleRegistry,
   createMemoryDatabase,
@@ -40446,6 +44105,8 @@ export {
   createScheduledTaskId,
   createSessionDriver,
   createSnapshotEnvelopeV2,
+  createStepMoveExecutor,
+  createSystemReadView,
   createSystemRegistry,
   createTimeControls,
   createTradeOffer,
@@ -40465,6 +44126,7 @@ export {
   describeTimeControls,
   detectSnapshotSchemaVersion,
   dismissCrime,
+  dispatchSystemCommand,
   dissolveGroup,
   drawFrame,
   emotionDecayAppliedReducer,
@@ -40525,6 +44187,7 @@ export {
   findWar,
   findWorldFlag,
   formatProfileReport,
+  freezeDeep,
   generateCharacterId,
   generateGoalCandidates,
   generatePersonalityTraits,
@@ -40703,6 +44366,7 @@ export {
   resolveConflict,
   resolveConflictPolicy,
   resolveCurrencyRegistry,
+  resolveEventWriteAuthority,
   resolveGoalRules,
   resolveGroupDecision,
   resolveInternalConflict,
