@@ -7,7 +7,7 @@
 
 GitHub documentation is a reference source for project intent, architecture, implementation order, decisions, milestone acceptance criteria, and recorded progress.
 
-The Perchance AI assistant MAY read the relevant Markdown documentation from the GitHub repository using read-only access, when that capability is available.
+The Sane AI assistant MAY read the relevant Markdown documentation from the GitHub repository using read-only access, when that capability is available.
 
 This permission is limited to documentation and status review. It does NOT authorize the Perchance runtime or implementation to:
 - fetch, import, execute, or depend on application code from GitHub;
@@ -66,10 +66,10 @@ The roadmap is a dependency guide, not proof that a phase has been implemented. 
 
 ## 5. Responsibilities and workflow
 
-- **Perchance AI assistant:** may read project documentation, explain the current documented state, compare a proposed task against architecture/roadmap constraints, and prepare implementation work inside the Perchance workflow. It must not write to GitHub unless the project owner explicitly changes this policy.
-- **Perchance implementation/runtime:** executes the project in Perchance and produces implementation/test evidence there.
+- **Sane AI assistant:** may read project documentation, explain the current documented state, compare a proposed task against architecture/roadmap constraints, and prepare implementation work inside the Perchance workflow. It must not write to GitHub unless the project owner explicitly changes this policy.
+- **Sane implementation / Perchance runtime:** executes the project in Perchance and produces implementation/test evidence there.
 - **Project owner:** publishes the relevant implementation snapshot and test reports to GitHub or supplies them for review.
-- **ChatGPT reviewer:** inspects the published GitHub copy, distinguishes static inspection from actual execution, evaluates milestone evidence, and maintains project documentation on the dedicated documentation branch after review/acceptance.
+- **Pegi reviewer:** inspects the published GitHub copy, distinguishes static inspection from actual execution, evaluates milestone evidence, and maintains project documentation on the dedicated documentation branch after review/acceptance.
 
 The documentation branch is `docs/project-documentation`; documentation changes are kept separate from implementation changes. The existing documentation pull request is the review path for those documentation commits.
 
