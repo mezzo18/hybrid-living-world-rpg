@@ -27,4 +27,4 @@ Artefak publik M2.2.1:
 - report : https://user.uploads.dev/file/6dc6e89f26bf4352f7388abe79a079c8.json
 - runner : https://user.uploads.dev/file/ec111c4ffec33e8708714025d5c4c50c.js
 
-Batas M2.2.1: tanpa stimulus/decay/interpretasi AI; emosi belum memengaruhi scheduler. Berhenti di sini menunggu review ChatGPT sebelum M2.2.2.
+Batas M2.2.1: tanpa stimulus/decay/interpretasi AI; emosi belum memengaruhi scheduler. Berhenti di sini menunggu review Pegi sebelum M2.2.2.
