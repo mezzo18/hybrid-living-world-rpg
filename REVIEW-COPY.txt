@@ -1,4 +1,4 @@
-Hybrid Living World RPG — salinan review M2.3.0 Memory Core Foundation (engine m2.3.0, suite M2.3.0, 364 tes).
+Hybrid Living World RPG — salinan review M2.3.0 Memory Core Foundation (engine m2.3.0, suite M2.3.0, 368 tes).
 Spesifikasi: docs/specs/M2.3.0-MEMORY-CORE-FOUNDATION.md (branch docs/project-documentation).
 
 Perchance adalah sumber runtime; GitHub adalah salinan audit. Struktur zip mengikuti repo:
@@ -13,3 +13,5 @@ storeMemory/setWorkingMemory dan event MEMORY_STORED/WORKING_MEMORY_UPDATED; sna
 tanpa memory fields restore hash-identik. Tanpa perception/retrieval/consolidation/
 compression/forgetting/beliefs/cognition/AI memory. Golden 32c31f71fe07a438 (tick 43650)
 dan integrasi 35ed6058a4c17d20 tidak berubah.
+
+Review fix integritas snapshot (saran audit Pegi sebelum penerimaan M2.3.0, versi tetap m2.3.0): state-validator mengikat setiap MemoryRecord ke event MEMORY_STORED penyimpanannya dua arah (id mem_<event.id>, payload sama persis, targetIds [ownerId], timestamp sama persis, eventId sumber sebelum event penyimpanan; setiap event penyimpanan wajib memiliki record). Snapshot yang diedit lalu stateHash dihitung ulang tetap ditolak. Penerimaan M2.3.0 menunggu audit ulang Pegi.

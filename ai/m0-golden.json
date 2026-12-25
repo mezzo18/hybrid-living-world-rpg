@@ -2,8 +2,8 @@
   "kind": "living-world-m0-golden",
   "engineVersion": "m2.3.0",
   "tests": {
-    "total": 364,
-    "passed": 364,
+    "total": 368,
+    "passed": 368,
     "ok": true,
     "categories": {
       "existing": {
@@ -83,8 +83,8 @@
         "passed": 17
       },
       "memory": {
-        "total": 17,
-        "passed": 17
+        "total": 21,
+        "passed": 21
       },
       "memorySimulation": {
         "total": 26,
@@ -92,8 +92,8 @@
       }
     },
     "regressionSecondRun": {
-      "total": 364,
-      "passed": 364,
+      "total": 368,
+      "passed": 368,
       "ok": true
     }
   },
@@ -203,8 +203,8 @@
     }
   },
   "verifiedIn": [
-    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (364/364 x2 identik) + tombol Jalankan Tes Engine di UI (364/364)",
-    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.3.0), dua run penuh identik (364/364); runner publik independen --twice goldenMatch"
+    "browser preview (Perchance iframe): suite memory 21/21 dijalankan langsung termasuk 4 tes review-fix baru; run sinkron suite penuh di preview membeku pada harness (dikenal sejak M2.3.0) sehingga verifikasi penuh pasca-review-fix dilakukan di Worker (bundle) dua run identik + runner publik --twice + GitHub Actions saat push",
+    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.3.0 + review fix), dua run penuh identik (368/368); runner publik independen --twice goldenMatch"
   ],
   "characterM102": {
     "stage": "M1.0.2 — World Ruleset Adoption & Constructor Safety",
@@ -247,7 +247,7 @@
     "scheduler": "Tidak berubah — personality belum memengaruhi selectAction/aksi/rate M1.1 (batasan wajib M2.1).",
     "compatibility": "ENGINE_VERSION m1.1.0 -> m2.1.0; kebijakan snapshot diperluas ke m2.*; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah.",
     "tests": {
-      "total": 364,
+      "total": 368,
       "personalitySuite": {
         "total": 39,
         "passed": 39,
@@ -261,7 +261,7 @@
     "ownership": "WorldState.personalities = sumber kebenaran personality aktif M2.1; CharacterState.psychology.personality.traits = legacy M1.0 yang tidak dibaca/ditulis M2.1 dan tidak bersaing sebagai sumber kebenaran; field legacy & schema v1 tidak diubah.",
     "compatibility": "ENGINE_VERSION m2.1.0 -> m2.1.1; format snapshot tidak berubah; snapshot lama tetap dimuat (migrasi M2.1); event historis tak lengkap gagal replay eksplisit.",
     "tests": {
-      "total": 364,
+      "total": 368,
       "personalitySuite": {
         "total": 39,
         "passed": 39,
@@ -280,7 +280,7 @@
     "readApi": "WorldManager.getEmotion(characterId) clone entri / baseline default untuk karakter terdaftar tanpa entri / null untuk tak dikenal; getEmotions() clone collection urutan tersimpan. Tanpa API mutasi publik.",
     "compatibility": "ENGINE_VERSION m2.1.1 -> m2.2.0; TEST_SUITE_VERSION M2.1.1 -> M2.2.0; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; scheduler M1.1 tetap 7200 aksi/30 hari untuk 10 NPC.",
     "tests": {
-      "total": 364,
+      "total": 368,
       "emotionSuite": {
         "total": 43,
         "passed": 43,
@@ -294,7 +294,7 @@
     "fix": "parseEngineVersion numerik m<major>.<minor>.<patch>; pra-emotion iff versi < m2.2.0 secara numerik (absen = legacy pra-emotion; malformed = bukan pra-emotion di fungsi klasifikasi). validateSnapshot menolak format malformed (pesan format tidak valid) sambil mempertahankan penolakan lineage m9 sebagai tidak kompatibel. Format historis sah (m0.1.0, m1.0.0, m1.1.0, m2.0.0, m2.1.x, m2.2.0) tidak berubah.",
     "compatibility": "ENGINE_VERSION tetap m2.2.0, TEST_SUITE_VERSION tetap M2.2.0; schema emosi/personality/scheduler/RNG/replay tidak berubah; snapshot m2.1.1 tetap termigrasi, snapshot m2.2.0+ (termasuk m2.10.0/m2.20.0) tetap tanpa migrasi.",
     "tests": {
-      "total": 364,
+      "total": 368,
       "emotionSuite": {
         "total": 43,
         "passed": 43,
@@ -309,7 +309,7 @@
     "replay": "Reducer EMOTION_STIMULUS_APPLIED & EMOTION_DECAY_APPLIED memakai helper murni yang sama dengan service; validasi penuh sebelum draft disentuh (target/timestamp/payload); event decay no-op ditolak saat replay; event historis M0..M2.2.1 tidak rusak.",
     "compatibility": "ENGINE_VERSION m2.2.0 -> m2.2.2; TEST_SUITE_VERSION M2.2.0 -> M2.2.2; schema snapshot tetap versi 1 & struktur entri emosi tidak berubah (tanpa migrasi baru); snapshot m2.2.0 & m2.2.2 termuat apa adanya bila emotions hadir; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; scheduler 7200 aksi/30 hari untuk 10 NPC tidak berubah oleh emosi.",
     "tests": {
-      "total": 364,
+      "total": 368,
       "emotionSimulationSuite": {
         "total": 27,
         "passed": 27,
@@ -325,7 +325,7 @@
     "invariants": "Migrasi tidak mengubah eventLog/revision/nextEventSeq/RNG, tidak menerbitkan event sintetis, tidak memanggil dispatch/AI/Math.random/Date.now; input snapshot/events tidak dimutasi; format malformed & lineage tak didukung tetap gagal pada validateSnapshot yang sudah ada sebelum migrasi.",
     "compatibility": "ENGINE_VERSION m2.2.2 -> m2.2.3; TEST_SUITE_VERSION M2.2.2 -> M2.2.3; snapshot schema tetap versi 1, struktur entri emosi tidak berubah, tanpa event baru; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; perilaku replay mentah & dynamics M2.2.2 utuh.",
     "tests": {
-      "total": 364,
+      "total": 368,
       "emotionReplaySuite": {
         "total": 17,
         "passed": 17,
@@ -342,10 +342,10 @@
     "readApi": "WorldManager.getMemory(memoryId) clone|null, getMemories(ownerId) clone insertion-order ([] terdaftar tanpa record, null tak dikenal), getWorkingMemory(ownerId) clone MemoryRecord[] sesuai urutan memoryIds ([] kosong, null tak dikenal); input ID invalid TypeError; read-only tanpa efek hash/RNG.",
     "compatibility": "ENGINE_VERSION m2.2.3 -> m2.3.0; TEST_SUITE_VERSION M2.2.3 -> M2.3.0; snapshot schema tetap versi 1 & struktur entri emosi/personality tidak berubah; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; scheduler tidak berubah (memory tidak memengaruhi action selection).",
     "tests": {
-      "total": 364,
+      "total": 368,
       "memorySuite": {
-        "total": 17,
-        "passed": 17,
+        "total": 21,
+        "passed": 21,
         "failed": 0
       },
       "memorySimulationSuite": {
@@ -354,5 +354,21 @@
         "failed": 0
       }
     }
+  },
+  "memoryReviewFixM230": {
+    "stage": "M2.3.0 review fix — integritas snapshot record<->event penyimpanan (saran audit Pegi sebelum penerimaan M2.3.0; bukan milestone/fitur baru, versi tetap m2.3.0/M2.3.0)",
+    "finding": "checkMemories semula hanya memeriksa bentuk record dan keberadaan referensi di state (termasuk eventId sumber ada di eventLog). Snapshot yang MemoryRecord-nya diedit (content/id/owner/timestamp/eventId) lalu stateHash dihitung ulang tetap lolos validateWorldState/validateSnapshot/WorldManager.restore — checksum saja tidak mengikat record ke fakta event yang menciptakannya.",
+    "fix": "state-validator kini memeriksa ikatan dua arah (checkMemoryEventLinks) setiap validateWorldState: record.id wajib mem_<event.id> dari event MEMORY_STORED di eventLog; payload event sama persis dengan record (stableStringify); targetIds event tepat [ownerId]; timestamp event sama persis record.timestamp; eventId sumber bila ada harus berindeks log lebih awal dari event penyimpanan; sebaliknya setiap MEMORY_STORED wajib memiliki MemoryRecord yang sesuai (termasuk bila key memories dihapus dari snapshot). Kode error: MEMORY_ID_INVALID, MEMORY_EVENT_NOT_FOUND, MEMORY_EVENT_PAYLOAD_MISMATCH, MEMORY_EVENT_TARGET_MISMATCH, MEMORY_EVENT_TIMESTAMP_MISMATCH, MEMORY_SOURCE_EVENT_ORDER_INVALID, MEMORY_RECORD_MISSING.",
+    "safety": "TransactionManager mendorong event ke draft.eventLog sebelum validateWorldState dan replay melakukan hal yang sama sebelum validasi kandidat — state sah hasil transaksi/replay selalu lolos; tanpa MEMORY_STORED/memories helper tidak aktif (snapshot lama tetap valid, tanpa migrasi/default sintetis). Working-memory linkage tidak diubah pada review fix ini.",
+    "tests": {
+      "total": 368,
+      "memorySuite": {
+        "total": 21,
+        "passed": 21,
+        "failed": 0
+      },
+      "newIntegrityTests": 4
+    },
+    "acceptance": "Penerimaan M2.3.0 menunggu audit ulang Pegi atas review fix ini; changelog penerimaan milestone belum ditulis sebelum audit ulang tersebut."
   }
 }

@@ -11,10 +11,11 @@
 // options.characterRules yang eksplisit; tidak ada global mutable rules.
 import { WorldClock } from './world-clock.js';
 import { computeHash } from '../shared/utilities/hash.js';
+import { stableStringify } from '../shared/utilities/stable-stringify.js';
 import { validateCharacter } from '../character/character-validator.js';
 import { validatePersonalityEntry } from '../character/personality.js';
 import { validateEmotionEntry } from '../character/emotion.js';
-import { validateMemoryRecord, validateWorkingMemoryEntry } from '../character/memory.js';
+import { validateMemoryRecord, validateWorkingMemoryEntry, createMemoryId } from '../character/memory.js';
 
 export const SNAPSHOT_KIND = 'living-world-snapshot';
 export const SNAPSHOT_VERSION = 1;
@@ -337,6 +338,84 @@ function checkWorkingMemories(entries, state, errors, currentTick) {
   });
 }
 
+function sameJsonValue(a, b) {
+  try {
+    return stableStringify(a) === stableStringify(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * M2.3.0 review fix (integritas snapshot, saran audit Pegi): setiap
+ * MemoryRecord wajib terikat ke tepat satu event penyimpanan
+ * MEMORY_STORED di eventLog — id tepat mem_<event.id> (createMemoryId),
+ * payload event sama persis dengan record, targetIds tepat [ownerId],
+ * timestamp event sama persis dengan record.timestamp, dan eventId
+ * sumber (bila ada) tercatat SEBELUM event penyimpanan di log.
+ * Sebaliknya setiap event MEMORY_STORED wajib memiliki MemoryRecord
+ * yang sesuai. Snapshot yang record/event-nya diedit lalu checksum
+ * dihitung ulang (stateHash diperbarui) tetap tertangkap di sini.
+ * Aman bagi jalur resmi: TransactionManager dan replay mendorong event
+ * ke draft.eventLog SEBELUM validateWorldState dijalankan, sehingga
+ * state hasil transaksi/replay yang sah selalu lolos. Tanpa
+ * MEMORY_STORED dan tanpa memories helper ini tidak melakukan apa pun
+ * (snapshot lama tetap valid).
+ */
+function checkMemoryEventLinks(state, errors) {
+  const eventLog = Array.isArray(state.eventLog) ? state.eventLog : [];
+  const records = Array.isArray(state.memories) ? state.memories : [];
+  if (eventLog.length === 0 && records.length === 0) return;
+  const storedById = new Map();
+  const indexByEventId = new Map();
+  eventLog.forEach((entry, i) => {
+    if (!isPlainObject(entry) || typeof entry.id !== 'string' || entry.id.trim().length === 0) return;
+    if (!indexByEventId.has(entry.id)) indexByEventId.set(entry.id, i);
+    if (entry.type === 'MEMORY_STORED' && !storedById.has(entry.id)) {
+      storedById.set(entry.id, { event: entry, index: i });
+    }
+  });
+  if (records.length === 0 && storedById.size === 0) return;
+  const recordIds = new Set();
+  records.forEach((entry, i) => {
+    const p = 'state.memories[' + i + ']';
+    if (!isPlainObject(entry) || typeof entry.id !== 'string' || entry.id.trim().length === 0) return;
+    recordIds.add(entry.id);
+    const derivedEventId = entry.id.startsWith('mem_') ? entry.id.slice(4) : '';
+    if (derivedEventId.length === 0) {
+      errors.push(p + '.id harus berbentuk mem_<eventId penyimpanan> (MEMORY_ID_INVALID: ' + entry.id + ')');
+      return;
+    }
+    const stored = storedById.get(derivedEventId);
+    if (!stored) {
+      errors.push(p + ' tidak memiliki event penyimpanan MEMORY_STORED di eventLog (MEMORY_EVENT_NOT_FOUND: ' + derivedEventId + ')');
+      return;
+    }
+    const ev = stored.event;
+    if (!sameJsonValue(ev.payload, entry)) {
+      errors.push(p + ' tidak sama persis dengan payload event penyimpanannya (MEMORY_EVENT_PAYLOAD_MISMATCH @ ' + derivedEventId + ')');
+    }
+    if (!Array.isArray(ev.targetIds) || ev.targetIds.length !== 1 || ev.targetIds[0] !== entry.ownerId) {
+      errors.push(p + '.ownerId tidak cocok dengan targetIds event penyimpanan (MEMORY_EVENT_TARGET_MISMATCH @ ' + derivedEventId + ')');
+    }
+    if (!sameJsonValue(ev.timestamp, entry.timestamp)) {
+      errors.push(p + '.timestamp tidak sama persis dengan timestamp event penyimpanan (MEMORY_EVENT_TIMESTAMP_MISMATCH @ ' + derivedEventId + ')');
+    }
+    if (typeof entry.eventId === 'string' && indexByEventId.has(entry.eventId)) {
+      if (indexByEventId.get(entry.eventId) >= stored.index) {
+        errors.push(p + '.eventId sumber harus tercatat sebelum event penyimpanan (MEMORY_SOURCE_EVENT_ORDER_INVALID @ ' + derivedEventId + ')');
+      }
+    }
+  });
+  storedById.forEach(({ event, index }) => {
+    const expectedId = createMemoryId(event.id);
+    if (!recordIds.has(expectedId)) {
+      errors.push('state.eventLog[' + index + '] MEMORY_STORED (' + event.id
+        + ') tidak memiliki MemoryRecord yang sesuai di state.memories (MEMORY_RECORD_MISSING: ' + expectedId + ')');
+    }
+  });
+}
+
 /**
  * Validasi invariant WorldState secara utuh (§2.2).
  * Field tambahan di luar daftar wajib diizinkan (kompatibilitas ke depan),
@@ -409,6 +488,10 @@ export function validateWorldState(state, clock = null, options = {}) {
   }
   if (state.memories !== undefined) checkMemories(state.memories, state, errors, effectiveClock, memoryCurrentTick);
   if (state.workingMemories !== undefined) checkWorkingMemories(state.workingMemories, state, errors, memoryCurrentTick);
+  // M2.3.0 review fix: ikatan record<->event penyimpanan (dua arah) — selalu
+  // diperiksa bila ada MEMORY_STORED di log atau record tersimpan, bahkan
+  // bila key memories dihapus dari snapshot yang dimanipulasi.
+  checkMemoryEventLinks(state, errors);
   for (const field of ['resources', 'factions', 'activeEvents']) {
     if (Array.isArray(state[field])) {
       state[field].forEach((entry, i) => {

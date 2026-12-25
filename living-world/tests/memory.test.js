@@ -74,6 +74,18 @@ function assertStateErrorsContain(state, needle, label) {
     (label || needle) + ' — errors: ' + errors.join('; '));
 }
 
+// Review fix M2.3.0: helper untuk tes integritas snapshot record<->event.
+function firstStoredEvent(state) {
+  return state.eventLog.find(e => e && e.type === 'MEMORY_STORED');
+}
+
+function resignSnapshot(w, mutator) {
+  const snap = JSON.parse(JSON.stringify(w.snapshot()));
+  mutator(snap.state);
+  snap.stateHash = computeHash(snap.state); // checksum ditandatangani ulang: hanya validator ikatan yang bisa menangkap
+  return snap;
+}
+
 export function getMemoryTests() {
   return [
     {
@@ -372,6 +384,105 @@ export function getMemoryTests() {
         assertEqual(w.getWorkingMemory('npc_000001')[0].content, 'C.', 'getWorkingMemory clone');
         assertEqual(stableStringify(w.getState().workingMemories),
           stableStringify([{ ownerId: 'npc_000001', memoryIds: [cc.id, a.id, b.id], lastUpdatedTick: w.getState().currentTime.tick }]));
+      },
+    },
+    {
+      name: 'M2.3.0 review-fix §integritas record<->event: edit record/event (content, id, owner, targetIds, timestamp event) ditolak validator state',
+      run() {
+        const w = populated(3);
+        assert(storeMemory(w, storeInput()).ok);
+        assertDeepEqual(validateWorldState(w.getState()), [], 'state sah dari jalur resmi lolos');
+        assertStateErrorsContain(tamperedState(w, s => { s.memories[0].content = 'Konten hasil editan.'; }),
+          'MEMORY_EVENT_PAYLOAD_MISMATCH', 'content record diedit');
+        assertStateErrorsContain(tamperedState(w, s => { s.memories[0].id = 'mem_evt_999999'; }),
+          'MEMORY_EVENT_NOT_FOUND', 'id record menunjuk event yang tidak ada');
+        assertStateErrorsContain(tamperedState(w, s => { s.memories[0].id = 'record-biasa'; }),
+          'MEMORY_ID_INVALID', 'id record tanpa bentuk mem_<eventId>');
+        assertStateErrorsContain(tamperedState(w, s => { firstStoredEvent(s).payload.content = 'Payload event diedit.'; }),
+          'MEMORY_EVENT_PAYLOAD_MISMATCH', 'payload event penyimpanan diedit');
+        assertStateErrorsContain(tamperedState(w, s => { firstStoredEvent(s).targetIds = ['npc_000002']; }),
+          'MEMORY_EVENT_TARGET_MISMATCH', 'targetIds event penyimpanan diedit');
+        assertStateErrorsContain(tamperedState(w, s => { firstStoredEvent(s).timestamp = w.clock.fromTick(60); }),
+          'MEMORY_EVENT_TIMESTAMP_MISMATCH', 'timestamp event penyimpanan diedit');
+        assertStateErrorsContain(tamperedState(w, s => { s.memories[0].ownerId = 'npc_000002'; }),
+          'MEMORY_EVENT_TARGET_MISMATCH', 'owner record diedit');
+      },
+    },
+    {
+      name: 'M2.3.0 review-fix §integritas dua arah: record/event penyimpanan dihapus atau key memories hilang tertangkap',
+      run() {
+        const w = populated(3);
+        assert(storeMemory(w, storeInput()).ok);
+        assertStateErrorsContain(tamperedState(w, s => { s.memories = []; }),
+          'MEMORY_RECORD_MISSING', 'record dihapus, event penyimpanan tersisa');
+        assertStateErrorsContain(tamperedState(w, s => { delete s.memories; }),
+          'MEMORY_RECORD_MISSING', 'key memories dihapus, event penyimpanan tersisa');
+        assertStateErrorsContain(tamperedState(w, s => {
+          const ev = firstStoredEvent(s);
+          s.eventLog = s.eventLog.filter(e => e.id !== ev.id);
+        }), 'MEMORY_EVENT_NOT_FOUND', 'event penyimpanan dihapus, record tersisa');
+      },
+    },
+    {
+      name: 'M2.3.0 review-fix §integritas urutan: eventId sumber harus tercatat sebelum event penyimpanan',
+      run() {
+        const w = populated(3);
+        assert(storeMemory(w, storeInput({ content: 'Memory pertama.' })).ok);
+        const firstEventId = firstStoredEvent(w.getState()).id;
+        const second = storeMemory(w, storeInput({
+          content: 'Kedua, bersumber dari event pertama.', eventId: firstEventId,
+        }));
+        assert(second.ok, JSON.stringify(second.errors));
+        assertDeepEqual(validateWorldState(w.getState()), [], 'urutan sumber yang sah lolos');
+        const retargetSource = (s, newSourceId) => {
+          // Record dan payload eventnya diedit konsisten — hanya urutan log yang bisa menangkap.
+          s.memories[0].eventId = newSourceId;
+          s.eventLog.find(e => e && e.type === 'MEMORY_STORED').payload.eventId = newSourceId;
+        };
+        assertStateErrorsContain(tamperedState(w, s => {
+          const stored = s.eventLog.filter(e => e && e.type === 'MEMORY_STORED');
+          retargetSource(s, stored[1].id);
+        }), 'MEMORY_SOURCE_EVENT_ORDER_INVALID', 'sumber terjadi setelah event penyimpanan');
+        assertStateErrorsContain(tamperedState(w, s => {
+          const stored = s.eventLog.filter(e => e && e.type === 'MEMORY_STORED');
+          retargetSource(s, stored[0].id);
+        }), 'MEMORY_SOURCE_EVENT_ORDER_INVALID', 'sumber adalah event penyimpanan itu sendiri');
+      },
+    },
+    {
+      name: 'M2.3.0 review-fix §snapshot dimanipulasi: checksum dihitung ulang tetap ditolak validator & restore; manager aktif utuh',
+      run() {
+        const w = populated(3);
+        const m1 = storeMemory(w, storeInput({ content: 'Memory asli satu.' })).memory;
+        const m2 = storeMemory(w, storeInput({ content: 'Memory asli dua.' })).memory;
+        assert(setWorkingMemory(w, { ownerId: 'npc_000001', memoryIds: [m1.id, m2.id] }).ok);
+        const host = populated(2, 777);
+        const hashBefore = host.hash();
+        const clean = resignSnapshot(w, () => {});
+        assertDeepEqual(validateSnapshot(clean), [], 'kontrol: snapshot utuh hasil sign ulang lolos');
+        assertEqual(WorldManager.restore(clean).hash(), clean.stateHash, 'kontrol restore persis');
+        const variants = [
+          ['content record diedit', s => { s.memories[0].content = 'Konten palsu.'; }, 'MEMORY_EVENT_PAYLOAD_MISMATCH'],
+          ['timestamp record diedit', s => { s.memories[0].timestamp = w.clock.fromTick(60); }, 'MEMORY_EVENT_PAYLOAD_MISMATCH'],
+          ['record pertama dihapus', s => {
+            s.memories.splice(0, 1);
+            s.workingMemories[0].memoryIds = [m2.id];
+          }, 'MEMORY_RECORD_MISSING'],
+          ['event penyimpanan pertama dihapus', s => {
+            const ev = firstStoredEvent(s);
+            s.eventLog = s.eventLog.filter(e => e.id !== ev.id);
+          }, 'MEMORY_EVENT_NOT_FOUND'],
+          ['key memories dihapus', s => { delete s.memories; delete s.workingMemories; }, 'MEMORY_RECORD_MISSING'],
+        ];
+        for (const [label, mutator, needle] of variants) {
+          const snap = resignSnapshot(w, mutator);
+          const errors = validateSnapshot(snap);
+          assert(errors.some(e => e.includes(needle)),
+            label + ' harus tertangkap validator — errors: ' + errors.join('; '));
+          assertThrows(() => WorldManager.restore(snap));
+          assertThrows(() => host.loadSnapshot(snap));
+          assertEqual(host.hash(), hashBefore, label + ': manager aktif tidak berubah');
+        }
       },
     },
   ];

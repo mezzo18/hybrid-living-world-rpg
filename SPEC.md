@@ -569,12 +569,25 @@ diputuskan layak disimpan.
 - **Snapshot:** schema tetap versi 1, TANPA migrasi/default sintetis baru —
   snapshot m2.2.3 tanpa memory fields restore hash-identik; state-validator
   memvalidasi memories/workingMemories bila hadir (referensi, keunikan,
-  timestamp <= tick kini).
+  timestamp <= tick kini) DAN ikatan record<->event penyimpanan (review fix
+  di bawah).
+- **Review fix integritas snapshot (saran audit Pegi, sebelum penerimaan):**
+  `checkMemoryEventLinks` di state-validator mengikat dua arah di setiap
+  `validateWorldState`: record.id tepat `mem_<event.id>`, payload event
+  `MEMORY_STORED` sama persis dengan record, `targetIds` tepat `[ownerId]`,
+  timestamp event sama persis `record.timestamp`, `eventId` sumber tercatat
+  sebelum event penyimpanan di eventLog; sebaliknya setiap event
+  `MEMORY_STORED` wajib memiliki MemoryRecord yang sesuai (termasuk bila key
+  `memories` dihapus). Snapshot yang diedit lalu `stateHash` dihitung ulang
+  tetap ditolak `validateSnapshot`/`WorldManager.restore`. Aman karena
+  TransactionManager & replay mendorong event ke `eventLog` sebelum validasi;
+  snapshot lama tanpa `MEMORY_STORED` tidak terpengaruh. 4 tes tamper baru.
+  Penerimaan M2.3.0 menunggu audit ulang Pegi.
 - **Versi:** ENGINE_VERSION m2.2.3 -> m2.3.0; TEST_SUITE_VERSION M2.2.3 ->
   M2.3.0. Golden M0 `32c31f71fe07a438` (tick 43650), integrasi A/B
   `35ed6058a4c17d20`, dan scheduler (7200 aksi/30 hari) tidak berubah —
-  memory tidak memengaruhi action selection. 321 tes lama + 43 tes baru
-  (memory 17 + memory-simulation 26) = 364 tes.
+  memory tidak memengaruhi action selection. 321 tes lama + 47 tes baru
+  (memory 21 — 17 fondasi + 4 review-fix integritas; memory-simulation 26) = 368 tes.
 
 ## Milestone berikutnya (urutan blueprint §20)
 
