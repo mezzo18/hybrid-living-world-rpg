@@ -15,8 +15,8 @@ Nama Perchance tetap dipakai ketika merujuk secara faktual pada platform/runtime
 
 ## Perubahan
 
-- Mengganti atribusi peran ChatGPT/Chatgpt menjadi Pegi.
-- Mengganti atribusi Perchance AI/Prechance sebagai pelaksana menjadi Sane.
+- Mengganti atribusi peran arsitek/auditor dari label lama menjadi Pegi.
+- Mengganti atribusi peran implementer dari label lama menjadi Sane.
 - Mempertahankan penyebutan Perchance untuk konteks platform, runtime, iframe, generator, dan workflow teknis.
 - Menambahkan `docs/TEAM-ROLES.md` sebagai sumber acuan tunggal pembagian peran.
 - Menyesuaikan README, SPEC, AI-TEST, handoff, protokol status AI, arsitektur, spesifikasi M2.2.2/M2.2.3/M2.3.0, dan changelog M2.2.1–M2.2.3.
