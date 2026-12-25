@@ -20,7 +20,7 @@ Seluruh dokumentasi, spesifikasi, laporan, changelog, dan instruksi kerja proyek
 
 ## Pembedaan nama
 
-- **Pegi** adalah nama samaran peran arsitek/auditor yang sebelumnya disebut ChatGPT.
+- **Pegi** adalah nama samaran peran arsitek/auditor yang sebelumnya menggunakan label lama.
 - **Sane** adalah nama samaran peran implementer yang bekerja melalui platform Perchance.
 - **Perchance** tetap disebut hanya ketika merujuk pada platform, runtime, atau lingkungan teknisnya; bukan sebagai nama samaran pelaksana.
 - **mezzo18** adalah identitas pemilik proyek yang digunakan dalam dokumentasi.
