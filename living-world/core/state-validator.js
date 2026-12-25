@@ -14,6 +14,7 @@ import { computeHash } from '../shared/utilities/hash.js';
 import { validateCharacter } from '../character/character-validator.js';
 import { validatePersonalityEntry } from '../character/personality.js';
 import { validateEmotionEntry } from '../character/emotion.js';
+import { validateMemoryRecord, validateWorkingMemoryEntry } from '../character/memory.js';
 
 export const SNAPSHOT_KIND = 'living-world-snapshot';
 export const SNAPSHOT_VERSION = 1;
@@ -222,6 +223,121 @@ function checkEmotions(entries, state, errors) {
 }
 
 /**
+ * M2.3.0 Memory Core: memories adalah field opsional terpisah (pola
+ * personalities/emotions) — absen pada snapshot lama diterima tanpa default
+ * sintetis; bila hadir divalidasi ketat lewat satu sumber aturan di
+ * character/memory.js PLUS referensi silang terhadap state: id unik, owner/
+ * lokasi/source/related-character terdaftar, eventId sumber tercatat,
+ * timestamp valid menurut kalender dan tidak melampaui tick dunia kini.
+ * relatedBeliefIds hanya divalidasi bentuk/keunikan (domain Belief belum
+ * ada — tanpa klaim referensi terverifikasi).
+ */
+function checkMemories(entries, state, errors, clock, currentTick) {
+  if (!Array.isArray(entries)) {
+    errors.push('state.memories harus berupa array bila tersedia');
+    return;
+  }
+  const characterIds = new Set((Array.isArray(state.characters) ? state.characters : [])
+    .map(x => x && x.identity && x.identity.id).filter(x => typeof x === 'string'));
+  const locationIds = new Set((Array.isArray(state.locations) ? state.locations : [])
+    .map(x => x && x.id).filter(x => typeof x === 'string'));
+  const eventIds = new Set((Array.isArray(state.eventLog) ? state.eventLog : [])
+    .map(x => x && x.id).filter(x => typeof x === 'string'));
+  const seenIds = new Set();
+  entries.forEach((entry, i) => {
+    const p = 'state.memories[' + i + ']';
+    const res = validateMemoryRecord(entry, p);
+    for (const e of res.errors) {
+      errors.push(p + ': ' + e.code + ' @ ' + e.path + ' (' + e.expected + ')');
+    }
+    if (!isPlainObject(entry)) return;
+    if (typeof entry.id === 'string' && entry.id.trim().length > 0) {
+      if (seenIds.has(entry.id)) errors.push(p + '.id duplikat: ' + entry.id);
+      else seenIds.add(entry.id);
+    }
+    if (typeof entry.ownerId !== 'string' || !characterIds.has(entry.ownerId)) {
+      errors.push(p + '.ownerId harus merujuk karakter yang terdaftar');
+    }
+    if (entry.locationId !== undefined
+      && (typeof entry.locationId !== 'string' || !locationIds.has(entry.locationId))) {
+      errors.push(p + '.locationId harus merujuk lokasi yang terdaftar');
+    }
+    if (entry.sourceCharacterId !== undefined
+      && (typeof entry.sourceCharacterId !== 'string' || !characterIds.has(entry.sourceCharacterId))) {
+      errors.push(p + '.sourceCharacterId harus merujuk karakter yang terdaftar');
+    }
+    if (Array.isArray(entry.relatedCharacterIds)) {
+      for (const id of entry.relatedCharacterIds) {
+        if (typeof id === 'string' && !characterIds.has(id)) {
+          errors.push(p + '.relatedCharacterIds harus merujuk karakter yang terdaftar: ' + id);
+        }
+      }
+    }
+    if (entry.eventId !== undefined
+      && (typeof entry.eventId !== 'string' || !eventIds.has(entry.eventId))) {
+      errors.push(p + '.eventId harus merujuk event yang tercatat di eventLog');
+    }
+    if (isPlainObject(entry.timestamp) && Number.isInteger(entry.timestamp.tick) && entry.timestamp.tick >= 0) {
+      if (clock && !clock.isValidTime(entry.timestamp)) {
+        errors.push(p + '.timestamp tidak valid menurut kalender ruleset');
+      } else if (currentTick !== null && entry.timestamp.tick > currentTick) {
+        errors.push(p + '.timestamp melampaui tick dunia saat ini (' + currentTick + ')');
+      }
+    }
+  });
+}
+
+/**
+ * M2.3.0 Working Memory: workingMemories adalah field opsional terpisah —
+ * absen diterima; bila hadir divalidasi lewat character/memory.js PLUS
+ * referensi: satu entry per owner terdaftar, memoryIds unik/maksimum 8,
+ * setiap ID menunjuk record yang ada milik owner yang sama, dan
+ * lastUpdatedTick integer tidak melampaui tick dunia kini. Entry dengan
+ * working set kosong tidak pernah sah tersimpan (clear = entry dihapus).
+ */
+function checkWorkingMemories(entries, state, errors, currentTick) {
+  if (!Array.isArray(entries)) {
+    errors.push('state.workingMemories harus berupa array bila tersedia');
+    return;
+  }
+  const characterIds = new Set((Array.isArray(state.characters) ? state.characters : [])
+    .map(x => x && x.identity && x.identity.id).filter(x => typeof x === 'string'));
+  const memoryById = new Map((Array.isArray(state.memories) ? state.memories : [])
+    .filter(x => x && typeof x.id === 'string').map(x => [x.id, x]));
+  const seenOwners = new Set();
+  entries.forEach((entry, i) => {
+    const p = 'state.workingMemories[' + i + ']';
+    const res = validateWorkingMemoryEntry(entry, p);
+    for (const e of res.errors) {
+      errors.push(p + ': ' + e.code + ' @ ' + e.path + ' (' + e.expected + ')');
+    }
+    if (!isPlainObject(entry)) return;
+    if (typeof entry.ownerId !== 'string' || !characterIds.has(entry.ownerId)) {
+      errors.push(p + '.ownerId harus merujuk karakter yang terdaftar');
+    } else if (seenOwners.has(entry.ownerId)) {
+      errors.push(p + '.ownerId duplikat (satu entry per owner): ' + entry.ownerId);
+    } else {
+      seenOwners.add(entry.ownerId);
+    }
+    if (Array.isArray(entry.memoryIds)) {
+      for (const id of entry.memoryIds) {
+        if (typeof id !== 'string') continue;
+        const record = memoryById.get(id);
+        if (!record) {
+          errors.push(p + '.memoryIds harus merujuk MemoryRecord yang tersimpan: ' + id);
+        } else if (record.ownerId !== entry.ownerId) {
+          errors.push(p + '.memoryIds menunjuk record milik owner lain: ' + id);
+        }
+      }
+    }
+    if (Number.isInteger(entry.lastUpdatedTick) && entry.lastUpdatedTick >= 0
+      && currentTick !== null && entry.lastUpdatedTick > currentTick) {
+      errors.push(p + '.lastUpdatedTick melampaui tick dunia saat ini (' + currentTick + ')');
+    }
+  });
+}
+
+/**
  * Validasi invariant WorldState secara utuh (§2.2).
  * Field tambahan di luar daftar wajib diizinkan (kompatibilitas ke depan),
  * tetapi seluruh nilai tetap harus finite, JSON-safe, dan tidak melingkar.
@@ -283,6 +399,16 @@ export function validateWorldState(state, clock = null, options = {}) {
   if (state.lifeStates !== undefined) checkLifeStates(state.lifeStates, state, errors);
   if (state.personalities !== undefined) checkPersonalities(state.personalities, state, errors);
   if (state.emotions !== undefined) checkEmotions(state.emotions, state, errors);
+  // M2.3.0: memories/workingMemories opsional (pola emotions) — absen berarti
+  // tidak ada memory tersimpan; TIDAK ada default sintetis yang disuntikkan.
+  let memoryCurrentTick = null;
+  if (effectiveClock && isPlainObject(state.currentTime) && effectiveClock.isValidTime(state.currentTime)) {
+    try { memoryCurrentTick = effectiveClock.tickOf(state.currentTime); } catch { memoryCurrentTick = null; }
+  } else if (isPlainObject(state.currentTime) && Number.isInteger(state.currentTime.tick) && state.currentTime.tick >= 0) {
+    memoryCurrentTick = state.currentTime.tick;
+  }
+  if (state.memories !== undefined) checkMemories(state.memories, state, errors, effectiveClock, memoryCurrentTick);
+  if (state.workingMemories !== undefined) checkWorkingMemories(state.workingMemories, state, errors, memoryCurrentTick);
   for (const field of ['resources', 'factions', 'activeEvents']) {
     if (Array.isArray(state[field])) {
       state[field].forEach((entry, i) => {

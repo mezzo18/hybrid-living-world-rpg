@@ -24,6 +24,12 @@ import { TransactionManager } from './transaction-manager.js';
 import { validateSnapshot, validateWorldState } from './state-validator.js';
 import { validatePersonalityEntry } from '../character/personality.js';
 import { validateEmotionEntry, applyEmotionMigration, isPreEmotionSnapshot } from '../character/emotion.js';
+import { validateMemoryRecord, validateWorkingMemoryIds, createMemoryId } from '../character/memory.js';
+import {
+  applyMemoryStoredToDraft,
+  applyWorkingMemoryToDraft,
+  WORKING_MEMORY_UPDATE_FIELDS,
+} from '../character/memory-simulation.js';
 import {
   EMOTION_STIMULUS_PAYLOAD_FIELDS,
   applyEmotionStimulusToDraft,
@@ -105,6 +111,8 @@ export const DEFAULT_REPLAY_REDUCERS = Object.freeze({
   NPC_POPULATION_CREATED: npcPopulationCreatedReducer,
   EMOTION_STIMULUS_APPLIED: emotionStimulusAppliedReducer,
   EMOTION_DECAY_APPLIED: emotionDecayAppliedReducer,
+  MEMORY_STORED: memoryStoredReducer,
+  WORKING_MEMORY_UPDATED: workingMemoryUpdatedReducer,
 });
 
 /**
@@ -390,6 +398,139 @@ export function emotionDecayAppliedReducer(draft, event, ctx) {
   if (!anyChange) fail('EMOTION_DECAY_NOOP', 'event decay tidak mengubah entri mana pun; event no-op tidak boleh diterbitkan');
   // Fase terapkan.
   draft.emotions = planned;
+}
+
+/**
+ * M2.3.0 replay MEMORY_STORED — seluruh payload (MemoryRecord lengkap)
+ * divalidasi sebelum draft disentuh: kontrak bentuk §3.1, targetIds tepat
+ * [ownerId], timestamp event == waktu draft dan record.timestamp sama
+ * persis dengan timestamp event, id tepat mem_<event.id> (tidak dapat
+ * dipalsukan), referensi owner/lokasi/source/related terdaftar, eventId
+ * sumber sudah tercatat sebelumnya, dan memory ID belum pernah ada.
+ * Setelah lulus, record ditambahkan append-only (array dibuat bila belum ada).
+ */
+export function memoryStoredReducer(draft, event, ctx) {
+  const fail = (code, message) => { throw new Error(code + ': ' + message); };
+  const clock = ctx && ctx.clock;
+  const record = event.payload;
+  if (!isObject(record)) fail('MEMORY_RECORD_INVALID', 'payload MEMORY_STORED wajib MemoryRecord lengkap');
+  const shape = validateMemoryRecord(record, 'memory');
+  if (!shape.valid) {
+    fail('MEMORY_RECORD_INVALID', shape.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
+  }
+  if (!Array.isArray(event.targetIds) || event.targetIds.length !== 1 || event.targetIds[0] !== record.ownerId) {
+    fail('MEMORY_TARGET_MISMATCH', 'targetIds MEMORY_STORED harus tepat [ownerId]');
+  }
+  if (!clock || !clock.isValidTime(event.timestamp)) {
+    fail('MEMORY_TIMESTAMP_INVALID', 'timestamp event tidak valid menurut kalender ruleset');
+  }
+  const eventTick = clock.tickOf(event.timestamp);
+  if (eventTick !== clock.tickOf(draft.currentTime)) {
+    fail('MEMORY_TIMESTAMP_MISMATCH', 'tick event (' + eventTick + ') != waktu dunia draft (' + clock.tickOf(draft.currentTime) + ')');
+  }
+  if (!clock.isValidTime(record.timestamp)) {
+    fail('MEMORY_TIMESTAMP_INVALID', 'record.timestamp tidak valid menurut kalender ruleset');
+  }
+  if (stableStringify(record.timestamp) !== stableStringify(event.timestamp)) {
+    fail('MEMORY_TIMESTAMP_MISMATCH', 'record.timestamp harus sama persis dengan timestamp event penyimpanan');
+  }
+  if (record.id !== createMemoryId(event.id)) {
+    fail('MEMORY_ID_MISMATCH', 'record.id harus tepat mem_<event.id>; diterima: ' + String(record.id));
+  }
+  const characterIds = new Set((Array.isArray(draft.characters) ? draft.characters : [])
+    .map(c => c && c.identity && c.identity.id).filter(x => typeof x === 'string'));
+  if (!characterIds.has(record.ownerId)) {
+    fail('MEMORY_OWNER_NOT_FOUND', 'ownerId tidak merujuk karakter terdaftar: ' + record.ownerId);
+  }
+  if (record.locationId !== undefined) {
+    const locationIds = new Set((Array.isArray(draft.locations) ? draft.locations : [])
+      .map(x => x && x.id).filter(x => typeof x === 'string'));
+    if (!locationIds.has(record.locationId)) {
+      fail('MEMORY_LOCATION_NOT_FOUND', 'locationId tidak merujuk lokasi terdaftar: ' + record.locationId);
+    }
+  }
+  if (record.sourceCharacterId !== undefined && !characterIds.has(record.sourceCharacterId)) {
+    fail('MEMORY_SOURCE_CHARACTER_NOT_FOUND', 'sourceCharacterId tidak merujuk karakter terdaftar: ' + record.sourceCharacterId);
+  }
+  for (const id of record.relatedCharacterIds) {
+    if (!characterIds.has(id)) {
+      fail('MEMORY_RELATED_CHARACTER_NOT_FOUND', 'relatedCharacterIds tidak merujuk karakter terdaftar: ' + id);
+    }
+  }
+  if (record.eventId !== undefined) {
+    const recorded = new Set((Array.isArray(draft.eventLog) ? draft.eventLog : [])
+      .map(e => e && e.id).filter(x => typeof x === 'string'));
+    if (!recorded.has(record.eventId)) {
+      fail('MEMORY_SOURCE_EVENT_NOT_FOUND', 'eventId sumber belum tercatat sebelum event ini: ' + record.eventId);
+    }
+  }
+  const existing = Array.isArray(draft.memories) ? draft.memories : [];
+  if (existing.some(x => x && x.id === record.id)) {
+    fail('MEMORY_DUPLICATE_ID', 'memory ID sudah pernah ada: ' + record.id);
+  }
+  applyMemoryStoredToDraft(draft, record);
+}
+
+/**
+ * M2.3.0 replay WORKING_MEMORY_UPDATED — payload tertutup {ownerId,
+ * memoryIds} divalidasi sebelum draft disentuh: owner terdaftar, targetIds
+ * tepat [ownerId], timestamp event == waktu dunia draft, memoryIds unik
+ * maksimum 8 dan setiap ID menunjuk record milik owner tersebut, serta
+ * perubahan harus nyata (event no-op ditolak — service tidak pernah
+ * menerbitkannya). Setelah lulus: upsert satu entry owner (lastUpdatedTick
+ * dari timestamp event) atau hapus entry bila kosong; MemoryRecord tidak
+ * diubah.
+ */
+export function workingMemoryUpdatedReducer(draft, event, ctx) {
+  const fail = (code, message) => { throw new Error(code + ': ' + message); };
+  const clock = ctx && ctx.clock;
+  const payload = event.payload;
+  if (!isObject(payload)) fail('WORKING_MEMORY_PAYLOAD_INVALID', 'payload WORKING_MEMORY_UPDATED wajib objek {ownerId, memoryIds}');
+  for (const key of Object.keys(payload)) {
+    if (!WORKING_MEMORY_UPDATE_FIELDS.includes(key)) {
+      fail('WORKING_MEMORY_UNKNOWN_FIELD', 'field asing dalam payload working memory: ' + key);
+    }
+  }
+  if (typeof payload.ownerId !== 'string' || payload.ownerId.trim().length === 0) {
+    fail('WORKING_MEMORY_OWNER_INVALID', 'payload.ownerId wajib string tidak kosong');
+  }
+  if (!Array.isArray(event.targetIds) || event.targetIds.length !== 1 || event.targetIds[0] !== payload.ownerId) {
+    fail('WORKING_MEMORY_TARGET_MISMATCH', 'targetIds WORKING_MEMORY_UPDATED harus tepat [ownerId]');
+  }
+  if (!clock || !clock.isValidTime(event.timestamp)) {
+    fail('WORKING_MEMORY_TIMESTAMP_INVALID', 'timestamp event tidak valid menurut kalender ruleset');
+  }
+  const eventTick = clock.tickOf(event.timestamp);
+  if (eventTick !== clock.tickOf(draft.currentTime)) {
+    fail('WORKING_MEMORY_TIMESTAMP_MISMATCH', 'tick event (' + eventTick + ') != waktu dunia draft (' + clock.tickOf(draft.currentTime) + ')');
+  }
+  const characterIds = new Set((Array.isArray(draft.characters) ? draft.characters : [])
+    .map(c => c && c.identity && c.identity.id).filter(x => typeof x === 'string'));
+  if (!characterIds.has(payload.ownerId)) {
+    fail('WORKING_MEMORY_OWNER_NOT_FOUND', 'ownerId tidak merujuk karakter terdaftar: ' + payload.ownerId);
+  }
+  const idsCheck = validateWorkingMemoryIds(payload.memoryIds, 'memoryIds', { allowEmpty: true });
+  if (!idsCheck.valid) {
+    fail('WORKING_MEMORY_IDS_INVALID', idsCheck.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
+  }
+  const byId = new Map((Array.isArray(draft.memories) ? draft.memories : [])
+    .filter(x => x && typeof x.id === 'string').map(x => [x.id, x]));
+  for (const id of payload.memoryIds) {
+    const record = byId.get(id);
+    if (!record) fail('WORKING_MEMORY_REFERENCE_NOT_FOUND', 'memory ID tidak tersimpan: ' + id);
+    if (record.ownerId !== payload.ownerId) {
+      fail('WORKING_MEMORY_OWNER_MISMATCH', 'memory ' + id + ' dimiliki ' + record.ownerId + ', bukan ' + payload.ownerId);
+    }
+  }
+  const currentEntry = (Array.isArray(draft.workingMemories) ? draft.workingMemories : [])
+    .find(e => e && e.ownerId === payload.ownerId);
+  const currentIds = currentEntry ? currentEntry.memoryIds : [];
+  const isNoop = currentIds.length === payload.memoryIds.length
+    && currentIds.every((id, i) => id === payload.memoryIds[i]);
+  if (isNoop) {
+    fail('WORKING_MEMORY_NOOP', 'event working memory no-op tidak boleh diterbitkan; perubahan harus nyata');
+  }
+  applyWorkingMemoryToDraft(draft, payload, eventTick);
 }
 
 const STATE_KEY_ORDER = ['worldId', 'rulesetVersion', 'currentTime', 'calendar', 'locations', 'characters', 'resources', 'factions', 'activeEvents', 'eventLog', 'revision', 'nextEventSeq', 'seed'];

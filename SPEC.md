@@ -524,6 +524,58 @@ data emosi, TANPA mengubah semantik `replayEvents()`.
   Golden M0 `32c31f71fe07a438` (tick 43650) dan integrasi A/B
   `35ed6058a4c17d20` tidak berubah; 304 tes lama + 17 tes baru = 321 tes.
 
+## M2.3.0 — Memory Core Foundation
+
+Fondasi penyimpanan long-term memory + working-memory index (spesifikasi:
+`docs/specs/M2.3.0-MEMORY-CORE-FOUNDATION.md` di branch dokumentasi repo).
+Milestone ini SENGAJA tidak mengimplementasikan automatic perception,
+retrieval, consolidation, compression, forgetting, beliefs, cognition,
+maupun AI memory — pemanggil secara eksplisit memberikan record yang sudah
+diputuskan layak disimpan.
+
+- **Data:** dua koleksi opsional top-level WorldState (pola
+  personalities/emotions; BUKAN nested Character Schema, schema v1 utuh):
+  `memories?: MemoryRecord[]` (append-only, immutable pada milestone ini)
+  dan `workingMemories?: WorkingMemoryEntry[]`. Key hanya dibuat transaksi
+  pertama yang relevan; absen = kosong bagi validator/API baca.
+- **MemoryRecord (kontrak tertutup):** `{id, ownerId, eventId?, content
+  1..2000, memoryType 1..64 extensible, timestamp WorldTime, locationId?,
+  sourceType direct|reported|inferred, sourceCharacterId?, confidence/
+  importance finite 0..1, emotionalImpact finite -1..1,
+  relatedCharacterIds[] unik terdaftar, relatedBeliefIds[] unik opaque}`.
+  ID deterministik `mem_<event.id>` dari `manager.createEvent()` (caller
+  tidak pernah mengirim id/timestamp); `eventId` sumber harus sudah tercatat
+  sebelum event penyimpanan; reported wajib sourceCharacterId terdaftar
+  selain owner.
+- **WorkingMemoryEntry:** `{ownerId unik, memoryIds terurut unik maks 8
+  (MAX_WORKING_MEMORY_ITEMS), lastUpdatedTick dari timestamp event}` —
+  indeks referensi ke record milik owner yang sama, bukan salinan konten.
+  Working set kosong berarti entry dihapus (bukan disimpan kosong).
+- **API:** `storeMemory(manager, input)` (validasi bentuk+referensi awal,
+  lalu satu transaksi `MEMORY_STORED`; sukses `{ok,event,memory}`, gagal
+  bentuk resmi manager); `setWorkingMemory(manager, {ownerId, memoryIds})`
+  (ganti atomik sesuai urutan; set sama & clear-saat-kosong no-op sukses
+  tanpa event; reorder adalah perubahan). Baca: `WorldManager.getMemory/
+  getMemories/getWorkingMemory` (clone; ID invalid TypeError; tak dikenal
+  null).
+- **Event & replay:** `MEMORY_STORED` (payload record lengkap; reducer
+  memvalidasi bentuk, targetIds tepat [ownerId], timestamp event == waktu
+  draft == record.timestamp, id tepat mem_<event.id>, seluruh referensi,
+  keunikan ID — lalu append) dan `WORKING_MEMORY_UPDATED` (payload tertutup
+  {ownerId, memoryIds}; reducer memvalidasi ownership/kapasitas dan menolak
+  event no-op). Helper draft murni bersama service & reducer
+  (`applyMemoryStoredToDraft`/`applyWorkingMemoryToDraft`); tanpa AI/RNG/
+  EventBus/dispatch/waktu sistem pada reducer.
+- **Snapshot:** schema tetap versi 1, TANPA migrasi/default sintetis baru —
+  snapshot m2.2.3 tanpa memory fields restore hash-identik; state-validator
+  memvalidasi memories/workingMemories bila hadir (referensi, keunikan,
+  timestamp <= tick kini).
+- **Versi:** ENGINE_VERSION m2.2.3 -> m2.3.0; TEST_SUITE_VERSION M2.2.3 ->
+  M2.3.0. Golden M0 `32c31f71fe07a438` (tick 43650), integrasi A/B
+  `35ed6058a4c17d20`, dan scheduler (7200 aksi/30 hari) tidak berubah —
+  memory tidak memengaruhi action selection. 321 tes lama + 43 tes baru
+  (memory 17 + memory-simulation 26) = 364 tes.
+
 ## Milestone berikutnya (urutan blueprint §20)
 
 - M1 Character Foundation: skema+generator NPC berbasis seed, biology, needs dasar,

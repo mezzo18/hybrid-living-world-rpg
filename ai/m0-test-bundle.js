@@ -1,7 +1,7 @@
-// m0-test-bundle.js — Hybrid Living World RPG, engine m2.2.3 (M2.2.3 Emotion Replay Compatibility) SATU FILE.
+// m0-test-bundle.js — Hybrid Living World RPG, engine m2.3.0 (M2.3.0 Memory Core Foundation) SATU FILE.
 // Untuk AI/runtime JS lain (Node, Deno, Bun, Worker, browser) TANPA Perchance:
-//   import { runM0Tests, runDeterministicScenario, runIntegratedScenario, replayEvents, createCharacter, validateCharacter, registerCharacter, generatePopulation, advanceLifeSimulation } from "./m0-test-bundle.js";
-//   const tests = await runM0Tests();            // harus: ok=true, 321/321
+//   import { runM0Tests, runDeterministicScenario, runIntegratedScenario, replayEvents, replayEventsWithEmotionMigration, createCharacter, validateCharacter, registerCharacter, generatePopulation, advanceLifeSimulation, storeMemory, setWorkingMemory } from "./m0-test-bundle.js";
+//   const tests = await runM0Tests();            // harus: ok=true, 364/364
 //   const s = runDeterministicScenario(12345);   // harus: finalHash 32c31f71fe07a438, finalTick 43650
 //   const i = await runIntegratedScenario(12345);// harus: allEqual=true, finalHash 35ed6058a4c17d20
 // Dibangkitkan dari src/living-world/ dengan esbuild. Jangan edit manual —
@@ -1245,10 +1245,252 @@ function isPreEmotionSnapshot(engineVersion) {
   return compareEngineVersion(parsed, EMOTION_MIGRATION_BOUNDARY) < 0;
 }
 
+// ws:ws:src/living-world/character/memory.js
+var MEMORY_CONTENT_MAX_LENGTH = 2e3;
+var MEMORY_TYPE_MAX_LENGTH = 64;
+var MAX_WORKING_MEMORY_ITEMS = 8;
+var MEMORY_SOURCE_TYPES = Object.freeze(["direct", "reported", "inferred"]);
+var MEMORY_RECORD_FIELDS = Object.freeze([
+  "id",
+  "ownerId",
+  "eventId",
+  "content",
+  "memoryType",
+  "timestamp",
+  "locationId",
+  "sourceType",
+  "sourceCharacterId",
+  "confidence",
+  "importance",
+  "emotionalImpact",
+  "relatedCharacterIds",
+  "relatedBeliefIds"
+]);
+var MEMORY_RECORD_REQUIRED_FIELDS = Object.freeze([
+  "id",
+  "ownerId",
+  "content",
+  "memoryType",
+  "timestamp",
+  "sourceType",
+  "confidence",
+  "importance",
+  "emotionalImpact",
+  "relatedCharacterIds",
+  "relatedBeliefIds"
+]);
+var WORKING_MEMORY_ENTRY_FIELDS = Object.freeze([
+  "ownerId",
+  "memoryIds",
+  "lastUpdatedTick"
+]);
+function isPlainObject4(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+function isNonEmptyString(v) {
+  return typeof v === "string" && v.trim().length > 0;
+}
+function createMemoryId(eventId) {
+  if (!isNonEmptyString(eventId)) {
+    throw new TypeError("createMemoryId: eventId wajib string tidak kosong");
+  }
+  return "mem_" + eventId;
+}
+function checkStringArray(errors, value, path, { allowEmpty = true } = {}) {
+  if (!Array.isArray(value)) {
+    errors.push(characterError("CHARACTER_FIELD_TYPE_INVALID", path, "array string", value));
+    return;
+  }
+  if (!allowEmpty && value.length === 0) {
+    errors.push(characterError("CHARACTER_VALUE_OUT_OF_RANGE", path, "array tidak kosong", value));
+  }
+  const seen = /* @__PURE__ */ new Set();
+  value.forEach((item, i) => {
+    const p = path + "[" + i + "]";
+    if (!isNonEmptyString(item)) {
+      errors.push(characterError("CHARACTER_FIELD_TYPE_INVALID", p, "string tidak kosong", item));
+    } else if (seen.has(item)) {
+      errors.push(characterError("CHARACTER_VALUE_OUT_OF_RANGE", p, "nilai unik (tanpa duplikat)", item));
+    } else {
+      seen.add(item);
+    }
+  });
+}
+function validateWorkingMemoryIds(memoryIds, path = "memoryIds", { allowEmpty = false } = {}) {
+  const errors = [];
+  if (!Array.isArray(memoryIds)) {
+    errors.push(characterError(
+      "CHARACTER_FIELD_TYPE_INVALID",
+      path,
+      "array string memory ID (maksimum " + MAX_WORKING_MEMORY_ITEMS + ")",
+      memoryIds
+    ));
+    return { valid: false, errors };
+  }
+  if (!allowEmpty && memoryIds.length === 0) {
+    errors.push(characterError(
+      "CHARACTER_VALUE_OUT_OF_RANGE",
+      path,
+      "array tidak kosong (entry working set kosong harus dihapus, bukan disimpan)",
+      memoryIds
+    ));
+  }
+  if (memoryIds.length > MAX_WORKING_MEMORY_ITEMS) {
+    errors.push(characterError(
+      "CHARACTER_VALUE_OUT_OF_RANGE",
+      path,
+      "maksimum " + MAX_WORKING_MEMORY_ITEMS + " memory ID per owner",
+      memoryIds.length
+    ));
+  }
+  const seen = /* @__PURE__ */ new Set();
+  memoryIds.forEach((item, i) => {
+    const p = path + "[" + i + "]";
+    if (!isNonEmptyString(item)) {
+      errors.push(characterError("CHARACTER_FIELD_TYPE_INVALID", p, "string tidak kosong", item));
+    } else if (seen.has(item)) {
+      errors.push(characterError("CHARACTER_VALUE_OUT_OF_RANGE", p, "nilai unik (tanpa duplikat)", item));
+    } else {
+      seen.add(item);
+    }
+  });
+  return { valid: errors.length === 0, errors };
+}
+function validateMemoryRecord(record, path = "memory") {
+  const errors = [];
+  const err = (code, p, expected, actual) => errors.push(characterError(code, p, expected, actual));
+  if (!isPlainObject4(record)) {
+    err("CHARACTER_FIELD_TYPE_INVALID", path, "object MemoryRecord {" + MEMORY_RECORD_FIELDS.join(", ") + "}", record);
+    return { valid: false, errors };
+  }
+  for (const key of Object.keys(record)) {
+    if (!MEMORY_RECORD_FIELDS.includes(key)) {
+      err("CHARACTER_UNKNOWN_FIELD", path + "." + key, "field diizinkan: " + MEMORY_RECORD_FIELDS.join(", "), key);
+    }
+  }
+  const has2 = (k) => Object.prototype.hasOwnProperty.call(record, k);
+  for (const field of MEMORY_RECORD_REQUIRED_FIELDS) {
+    if (!has2(field)) err("CHARACTER_FIELD_MISSING", path + "." + field, "field wajib tersedia", void 0);
+  }
+  const checkRequiredString = (field, maxLength) => {
+    if (!has2(field)) return;
+    const v = record[field];
+    const p = path + "." + field;
+    if (typeof v !== "string" || v.trim().length === 0) {
+      err("CHARACTER_FIELD_TYPE_INVALID", p, "string tidak kosong" + (maxLength ? " maksimum " + maxLength + " karakter" : ""), v);
+    } else if (maxLength !== void 0 && v.length > maxLength) {
+      err("CHARACTER_VALUE_OUT_OF_RANGE", p, "maksimum " + maxLength + " karakter", "panjang " + v.length);
+    }
+  };
+  checkRequiredString("id");
+  checkRequiredString("ownerId");
+  checkRequiredString("content", MEMORY_CONTENT_MAX_LENGTH);
+  checkRequiredString("memoryType", MEMORY_TYPE_MAX_LENGTH);
+  for (const field of ["eventId", "locationId", "sourceCharacterId"]) {
+    if (record[field] !== void 0 && !isNonEmptyString(record[field])) {
+      err("CHARACTER_FIELD_TYPE_INVALID", path + "." + field, "string tidak kosong bila tersedia", record[field]);
+    }
+  }
+  if (has2("timestamp")) {
+    const ts = record.timestamp;
+    const p = path + ".timestamp";
+    if (!isPlainObject4(ts)) {
+      err("CHARACTER_FIELD_TYPE_INVALID", p, "objek WorldTime", ts);
+    } else if (!Number.isInteger(ts.tick) || ts.tick < 0) {
+      err("CHARACTER_FIELD_TYPE_INVALID", p + ".tick", "integer >= 0", ts.tick);
+    }
+  }
+  if (has2("sourceType") && !MEMORY_SOURCE_TYPES.includes(record.sourceType)) {
+    err(
+      "CHARACTER_VALUE_OUT_OF_RANGE",
+      path + ".sourceType",
+      "salah satu: " + MEMORY_SOURCE_TYPES.join(", "),
+      record.sourceType
+    );
+  }
+  if (record.sourceType === "reported") {
+    if (record.sourceCharacterId === void 0) {
+      err(
+        "CHARACTER_FIELD_MISSING",
+        path + ".sourceCharacterId",
+        "wajib tersedia untuk sourceType reported (karakter selain owner)",
+        void 0
+      );
+    } else if (isNonEmptyString(record.sourceCharacterId) && isNonEmptyString(record.ownerId) && record.sourceCharacterId === record.ownerId) {
+      err(
+        "CHARACTER_VALUE_OUT_OF_RANGE",
+        path + ".sourceCharacterId",
+        "harus karakter selain owner untuk sourceType reported",
+        record.sourceCharacterId
+      );
+    }
+  }
+  const checkFiniteRange = (field, min, max) => {
+    if (!has2(field)) return;
+    const v = record[field];
+    const p = path + "." + field;
+    if (typeof v !== "number" || !Number.isFinite(v)) {
+      err("CHARACTER_FIELD_TYPE_INVALID", p, "finite number " + min + ".." + max, v);
+    } else if (v < min || v > max) {
+      err("CHARACTER_VALUE_OUT_OF_RANGE", p, "finite number " + min + ".." + max, v);
+    }
+  };
+  checkFiniteRange("confidence", 0, 1);
+  checkFiniteRange("importance", 0, 1);
+  checkFiniteRange("emotionalImpact", -1, 1);
+  if (has2("relatedCharacterIds")) {
+    checkStringArray(errors, record.relatedCharacterIds, path + ".relatedCharacterIds");
+  }
+  if (has2("relatedBeliefIds")) {
+    checkStringArray(errors, record.relatedBeliefIds, path + ".relatedBeliefIds");
+  }
+  return { valid: errors.length === 0, errors };
+}
+function validateWorkingMemoryEntry(entry, path = "workingMemory") {
+  const errors = [];
+  const err = (code, p, expected, actual) => errors.push(characterError(code, p, expected, actual));
+  if (!isPlainObject4(entry)) {
+    err(
+      "CHARACTER_FIELD_TYPE_INVALID",
+      path,
+      "object WorkingMemoryEntry {ownerId, memoryIds, lastUpdatedTick}",
+      entry
+    );
+    return { valid: false, errors };
+  }
+  for (const key of Object.keys(entry)) {
+    if (!WORKING_MEMORY_ENTRY_FIELDS.includes(key)) {
+      err(
+        "CHARACTER_UNKNOWN_FIELD",
+        path + "." + key,
+        "field diizinkan: " + WORKING_MEMORY_ENTRY_FIELDS.join(", "),
+        key
+      );
+    }
+  }
+  const has2 = (k) => Object.prototype.hasOwnProperty.call(entry, k);
+  if (!has2("ownerId")) {
+    err("CHARACTER_FIELD_MISSING", path + ".ownerId", "field wajib tersedia", void 0);
+  } else if (!isNonEmptyString(entry.ownerId)) {
+    err("CHARACTER_FIELD_TYPE_INVALID", path + ".ownerId", "string tidak kosong", entry.ownerId);
+  }
+  if (!has2("memoryIds")) {
+    err("CHARACTER_FIELD_MISSING", path + ".memoryIds", "field wajib tersedia", void 0);
+  } else {
+    for (const e of validateWorkingMemoryIds(entry.memoryIds, path + ".memoryIds").errors) errors.push(e);
+  }
+  if (!has2("lastUpdatedTick")) {
+    err("CHARACTER_FIELD_MISSING", path + ".lastUpdatedTick", "field wajib tersedia", void 0);
+  } else if (!Number.isInteger(entry.lastUpdatedTick) || entry.lastUpdatedTick < 0) {
+    err("CHARACTER_FIELD_TYPE_INVALID", path + ".lastUpdatedTick", "integer >= 0", entry.lastUpdatedTick);
+  }
+  return { valid: errors.length === 0, errors };
+}
+
 // ws:ws:src/living-world/core/state-validator.js
 var SNAPSHOT_KIND = "living-world-snapshot";
 var SNAPSHOT_VERSION = 1;
-function isPlainObject4(v) {
+function isPlainObject5(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function clockFromCalendar(calendar, errors) {
@@ -1285,7 +1527,7 @@ function walkValue(value, path, ancestors, errors) {
 function checkIdList(entries, field, errors) {
   const seen = /* @__PURE__ */ new Set();
   entries.forEach((entry, i) => {
-    if (!isPlainObject4(entry)) {
+    if (!isPlainObject5(entry)) {
       errors.push("state." + field + "[" + i + "] harus berupa objek");
       return;
     }
@@ -1301,7 +1543,7 @@ function checkIdList(entries, field, errors) {
 function checkCharacters(entries, errors, state, characterRules) {
   const seen = /* @__PURE__ */ new Set();
   entries.forEach((entry, i) => {
-    if (!isPlainObject4(entry)) {
+    if (!isPlainObject5(entry)) {
       errors.push("state.characters[" + i + "] harus berupa objek");
       return;
     }
@@ -1311,7 +1553,7 @@ function checkCharacters(entries, errors, state, characterRules) {
     for (const e of res.errors) {
       errors.push("state.characters[" + i + "]: " + e.code + " @ " + e.path + " (" + e.expected + ")");
     }
-    const nestedId = isPlainObject4(entry.identity) ? entry.identity.id : void 0;
+    const nestedId = isPlainObject5(entry.identity) ? entry.identity.id : void 0;
     const id = typeof nestedId === "string" && nestedId.length > 0 ? nestedId : entry.id;
     if (typeof id === "string" && id.length > 0 && seen.has(id)) {
       errors.push("state.characters memiliki id duplikat: " + id);
@@ -1331,7 +1573,7 @@ function checkLifeStates(entries, state, errors) {
   const needIds = ["hunger", "thirst", "fatigue"];
   entries.forEach((life, i) => {
     const p = "state.lifeStates[" + i + "]";
-    if (!isPlainObject4(life)) {
+    if (!isPlainObject5(life)) {
       errors.push(p + " harus berupa objek");
       return;
     }
@@ -1340,12 +1582,12 @@ function checkLifeStates(entries, state, errors) {
     } else if (seen.has(life.characterId)) {
       errors.push(p + ".characterId duplikat: " + life.characterId);
     } else seen.add(life.characterId);
-    if (!isPlainObject4(life.needs)) errors.push(p + ".needs harus berupa objek");
+    if (!isPlainObject5(life.needs)) errors.push(p + ".needs harus berupa objek");
     else for (const id of needIds) {
       const value = life.needs[id];
       if (!Number.isFinite(value) || value < 0 || value > 100) errors.push(p + ".needs." + id + " harus finite dalam rentang 0..100");
     }
-    if (!isPlainObject4(life.inventory)) errors.push(p + ".inventory harus berupa objek");
+    if (!isPlainObject5(life.inventory)) errors.push(p + ".inventory harus berupa objek");
     else for (const key of ["foodUnits", "waterUnits"]) {
       if (!Number.isInteger(life.inventory[key]) || life.inventory[key] < 0) errors.push(p + ".inventory." + key + " harus integer >= 0");
     }
@@ -1355,7 +1597,7 @@ function checkLifeStates(entries, state, errors) {
       if (typeof life[key] !== "string" || !locationIds.has(life[key])) errors.push(p + "." + key + " harus merujuk lokasi yang tersedia");
     }
     if (typeof life.jobId !== "string" || !life.jobId) errors.push(p + ".jobId harus string tidak kosong");
-    if (!isPlainObject4(life.activity) || !["IDLE", "EAT", "DRINK", "SLEEP", "WORK", "REST"].includes(life.activity.id) || !Number.isInteger(life.activity.startedTick) || life.activity.startedTick < 0 || !Number.isInteger(life.activity.lastTick) || life.activity.lastTick < life.activity.startedTick) {
+    if (!isPlainObject5(life.activity) || !["IDLE", "EAT", "DRINK", "SLEEP", "WORK", "REST"].includes(life.activity.id) || !Number.isInteger(life.activity.startedTick) || life.activity.startedTick < 0 || !Number.isInteger(life.activity.lastTick) || life.activity.lastTick < life.activity.startedTick) {
       errors.push(p + ".activity tidak valid");
     }
     if (!Number.isInteger(life.workHours) || life.workHours < 0) errors.push(p + ".workHours harus integer >= 0");
@@ -1375,7 +1617,7 @@ function checkPersonalities(entries, state, errors) {
     for (const e of res.errors) {
       errors.push(p + ": " + e.code + " @ " + e.path + " (" + e.expected + ")");
     }
-    if (isPlainObject4(entry)) {
+    if (isPlainObject5(entry)) {
       if (typeof entry.characterId !== "string" || !characterIds2.has(entry.characterId)) {
         errors.push(p + ".characterId harus merujuk karakter yang terdaftar");
       } else if (seen.has(entry.characterId)) {
@@ -1397,7 +1639,7 @@ function checkEmotions(entries, state, errors) {
     for (const e of res.errors) {
       errors.push(p + ": " + e.code + " @ " + e.path + " (" + e.expected + ")");
     }
-    if (isPlainObject4(entry)) {
+    if (isPlainObject5(entry)) {
       if (typeof entry.characterId !== "string" || !characterIds2.has(entry.characterId)) {
         errors.push(p + ".characterId harus merujuk karakter yang terdaftar");
       } else if (seen.has(entry.characterId)) {
@@ -1406,9 +1648,95 @@ function checkEmotions(entries, state, errors) {
     }
   });
 }
+function checkMemories(entries, state, errors, clock, currentTick) {
+  if (!Array.isArray(entries)) {
+    errors.push("state.memories harus berupa array bila tersedia");
+    return;
+  }
+  const characterIds2 = new Set((Array.isArray(state.characters) ? state.characters : []).map((x) => x && x.identity && x.identity.id).filter((x) => typeof x === "string"));
+  const locationIds = new Set((Array.isArray(state.locations) ? state.locations : []).map((x) => x && x.id).filter((x) => typeof x === "string"));
+  const eventIds = new Set((Array.isArray(state.eventLog) ? state.eventLog : []).map((x) => x && x.id).filter((x) => typeof x === "string"));
+  const seenIds = /* @__PURE__ */ new Set();
+  entries.forEach((entry, i) => {
+    const p = "state.memories[" + i + "]";
+    const res = validateMemoryRecord(entry, p);
+    for (const e of res.errors) {
+      errors.push(p + ": " + e.code + " @ " + e.path + " (" + e.expected + ")");
+    }
+    if (!isPlainObject5(entry)) return;
+    if (typeof entry.id === "string" && entry.id.trim().length > 0) {
+      if (seenIds.has(entry.id)) errors.push(p + ".id duplikat: " + entry.id);
+      else seenIds.add(entry.id);
+    }
+    if (typeof entry.ownerId !== "string" || !characterIds2.has(entry.ownerId)) {
+      errors.push(p + ".ownerId harus merujuk karakter yang terdaftar");
+    }
+    if (entry.locationId !== void 0 && (typeof entry.locationId !== "string" || !locationIds.has(entry.locationId))) {
+      errors.push(p + ".locationId harus merujuk lokasi yang terdaftar");
+    }
+    if (entry.sourceCharacterId !== void 0 && (typeof entry.sourceCharacterId !== "string" || !characterIds2.has(entry.sourceCharacterId))) {
+      errors.push(p + ".sourceCharacterId harus merujuk karakter yang terdaftar");
+    }
+    if (Array.isArray(entry.relatedCharacterIds)) {
+      for (const id of entry.relatedCharacterIds) {
+        if (typeof id === "string" && !characterIds2.has(id)) {
+          errors.push(p + ".relatedCharacterIds harus merujuk karakter yang terdaftar: " + id);
+        }
+      }
+    }
+    if (entry.eventId !== void 0 && (typeof entry.eventId !== "string" || !eventIds.has(entry.eventId))) {
+      errors.push(p + ".eventId harus merujuk event yang tercatat di eventLog");
+    }
+    if (isPlainObject5(entry.timestamp) && Number.isInteger(entry.timestamp.tick) && entry.timestamp.tick >= 0) {
+      if (clock && !clock.isValidTime(entry.timestamp)) {
+        errors.push(p + ".timestamp tidak valid menurut kalender ruleset");
+      } else if (currentTick !== null && entry.timestamp.tick > currentTick) {
+        errors.push(p + ".timestamp melampaui tick dunia saat ini (" + currentTick + ")");
+      }
+    }
+  });
+}
+function checkWorkingMemories(entries, state, errors, currentTick) {
+  if (!Array.isArray(entries)) {
+    errors.push("state.workingMemories harus berupa array bila tersedia");
+    return;
+  }
+  const characterIds2 = new Set((Array.isArray(state.characters) ? state.characters : []).map((x) => x && x.identity && x.identity.id).filter((x) => typeof x === "string"));
+  const memoryById = new Map((Array.isArray(state.memories) ? state.memories : []).filter((x) => x && typeof x.id === "string").map((x) => [x.id, x]));
+  const seenOwners = /* @__PURE__ */ new Set();
+  entries.forEach((entry, i) => {
+    const p = "state.workingMemories[" + i + "]";
+    const res = validateWorkingMemoryEntry(entry, p);
+    for (const e of res.errors) {
+      errors.push(p + ": " + e.code + " @ " + e.path + " (" + e.expected + ")");
+    }
+    if (!isPlainObject5(entry)) return;
+    if (typeof entry.ownerId !== "string" || !characterIds2.has(entry.ownerId)) {
+      errors.push(p + ".ownerId harus merujuk karakter yang terdaftar");
+    } else if (seenOwners.has(entry.ownerId)) {
+      errors.push(p + ".ownerId duplikat (satu entry per owner): " + entry.ownerId);
+    } else {
+      seenOwners.add(entry.ownerId);
+    }
+    if (Array.isArray(entry.memoryIds)) {
+      for (const id of entry.memoryIds) {
+        if (typeof id !== "string") continue;
+        const record = memoryById.get(id);
+        if (!record) {
+          errors.push(p + ".memoryIds harus merujuk MemoryRecord yang tersimpan: " + id);
+        } else if (record.ownerId !== entry.ownerId) {
+          errors.push(p + ".memoryIds menunjuk record milik owner lain: " + id);
+        }
+      }
+    }
+    if (Number.isInteger(entry.lastUpdatedTick) && entry.lastUpdatedTick >= 0 && currentTick !== null && entry.lastUpdatedTick > currentTick) {
+      errors.push(p + ".lastUpdatedTick melampaui tick dunia saat ini (" + currentTick + ")");
+    }
+  });
+}
 function validateWorldState(state, clock = null, options = {}) {
   const errors = [];
-  if (!isPlainObject4(state)) return ["state harus berupa objek"];
+  if (!isPlainObject5(state)) return ["state harus berupa objek"];
   const required = ["worldId", "rulesetVersion", "currentTime", "calendar", "locations", "characters", "resources", "factions", "activeEvents", "eventLog", "revision", "nextEventSeq", "seed"];
   for (const field of required) {
     if (state[field] === void 0) errors.push("state." + field + " wajib tersedia");
@@ -1430,7 +1758,7 @@ function validateWorldState(state, clock = null, options = {}) {
   }
   const effectiveClock = clock || (state.calendar !== void 0 ? clockFromCalendar(state.calendar, errors) : null);
   if (state.currentTime !== void 0) {
-    if (!isPlainObject4(state.currentTime)) {
+    if (!isPlainObject5(state.currentTime)) {
       errors.push("state.currentTime harus berupa objek WorldTime");
     } else if (effectiveClock) {
       if (!effectiveClock.isValidTime(state.currentTime)) {
@@ -1454,17 +1782,29 @@ function validateWorldState(state, clock = null, options = {}) {
   if (state.lifeStates !== void 0) checkLifeStates(state.lifeStates, state, errors);
   if (state.personalities !== void 0) checkPersonalities(state.personalities, state, errors);
   if (state.emotions !== void 0) checkEmotions(state.emotions, state, errors);
+  let memoryCurrentTick = null;
+  if (effectiveClock && isPlainObject5(state.currentTime) && effectiveClock.isValidTime(state.currentTime)) {
+    try {
+      memoryCurrentTick = effectiveClock.tickOf(state.currentTime);
+    } catch {
+      memoryCurrentTick = null;
+    }
+  } else if (isPlainObject5(state.currentTime) && Number.isInteger(state.currentTime.tick) && state.currentTime.tick >= 0) {
+    memoryCurrentTick = state.currentTime.tick;
+  }
+  if (state.memories !== void 0) checkMemories(state.memories, state, errors, effectiveClock, memoryCurrentTick);
+  if (state.workingMemories !== void 0) checkWorkingMemories(state.workingMemories, state, errors, memoryCurrentTick);
   for (const field of ["resources", "factions", "activeEvents"]) {
     if (Array.isArray(state[field])) {
       state[field].forEach((entry, i) => {
-        if (!isPlainObject4(entry)) errors.push("state." + field + "[" + i + "] harus berupa objek");
+        if (!isPlainObject5(entry)) errors.push("state." + field + "[" + i + "] harus berupa objek");
       });
     }
   }
   if (Array.isArray(state.eventLog)) {
     checkIdList(state.eventLog, "eventLog", errors);
     state.eventLog.forEach((entry, i) => {
-      if (!isPlainObject4(entry)) return;
+      if (!isPlainObject5(entry)) return;
       if (typeof entry.type !== "string" || entry.type.length === 0) {
         errors.push("state.eventLog[" + i + "].type wajib berupa string tidak kosong");
       }
@@ -1480,7 +1820,7 @@ function validateWorldState(state, clock = null, options = {}) {
   return errors;
 }
 function validateRngState(rngState, errors) {
-  if (!isPlainObject4(rngState)) {
+  if (!isPlainObject5(rngState)) {
     errors.push("snapshot.rngState harus berupa objek");
     return;
   }
@@ -1495,7 +1835,7 @@ function validateRngState(rngState, errors) {
 }
 function validateSnapshot(snapshot, options = {}) {
   const errors = [];
-  if (!isPlainObject4(snapshot)) return ["snapshot harus berupa objek"];
+  if (!isPlainObject5(snapshot)) return ["snapshot harus berupa objek"];
   if (snapshot.kind !== SNAPSHOT_KIND) {
     errors.push("snapshot.kind tidak dikenal: " + String(snapshot.kind));
   }
@@ -1521,7 +1861,7 @@ function validateSnapshot(snapshot, options = {}) {
   if (snapshot.savedAtTick !== void 0 && (!Number.isInteger(snapshot.savedAtTick) || snapshot.savedAtTick < 0)) {
     errors.push("snapshot.savedAtTick harus integer >= 0");
   }
-  if (!isPlainObject4(snapshot.state)) {
+  if (!isPlainObject5(snapshot.state)) {
     errors.push("snapshot.state harus berupa objek WorldState");
     return errors;
   }
@@ -1552,11 +1892,11 @@ function validateSnapshot(snapshot, options = {}) {
 }
 
 // ws:ws:src/living-world/core/transaction-manager.js
-function isPlainObject5(v) {
+function isPlainObject6(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function isPlainJsonObject(v) {
-  if (!isPlainObject5(v)) return false;
+  if (!isPlainObject6(v)) return false;
   const proto = Object.getPrototypeOf(v);
   return proto === Object.prototype || proto === null;
 }
@@ -1589,15 +1929,15 @@ var TransactionManager = class {
    */
   normalize(event) {
     const draft = canonicalClone(event);
-    if (!isPlainObject5(draft)) return draft;
+    if (!isPlainObject6(draft)) return draft;
     if (draft.effects === void 0) draft.effects = [];
-    if (isPlainObject5(draft.cause) && draft.cause.eventIds === void 0) draft.cause.eventIds = [];
+    if (isPlainObject6(draft.cause) && draft.cause.eventIds === void 0) draft.cause.eventIds = [];
     return draft;
   }
   /** @returns {string[]} daftar pelanggaran kontrak event (kosong = valid) */
   validate(event, state) {
     const errors = [];
-    if (!isPlainObject5(event)) return ["event harus berupa objek"];
+    if (!isPlainObject6(event)) return ["event harus berupa objek"];
     if (!state || typeof state !== "object") return ["state tidak valid"];
     if (typeof event.id !== "string" || event.id.length === 0) {
       errors.push("event.id wajib berupa string tidak kosong");
@@ -1612,13 +1952,13 @@ var TransactionManager = class {
     }
     if (this.clock) {
       if (!this.clock.isValidTime(event.timestamp)) errors.push("event.timestamp tidak valid menurut kalender ruleset");
-    } else if (!isPlainObject5(event.timestamp)) {
+    } else if (!isPlainObject6(event.timestamp)) {
       errors.push("event.timestamp wajib berupa objek WorldTime");
     }
-    if (!isPlainObject5(event.cause) || typeof event.cause.type !== "string" || event.cause.type.length === 0) {
+    if (!isPlainObject6(event.cause) || typeof event.cause.type !== "string" || event.cause.type.length === 0) {
       errors.push("event.cause.type wajib berupa string tidak kosong");
     }
-    if (isPlainObject5(event.cause)) {
+    if (isPlainObject6(event.cause)) {
       const refs = event.cause.eventIds;
       if (!Array.isArray(refs) || !refs.every((x) => typeof x === "string")) {
         errors.push("event.cause.eventIds harus array berisi string");
@@ -1676,7 +2016,7 @@ var TransactionManager = class {
       return failure(
         "NESTED_TRANSACTION",
         "Transaksi bersarang (nested transaction) ditolak: execute() dipanggil dari dalam mutator transaksi lain",
-        isPlainObject5(event) ? event : null,
+        isPlainObject6(event) ? event : null,
         state
       );
     }
@@ -1688,7 +2028,7 @@ var TransactionManager = class {
       } catch (err) {
         return failure("EVENT_INVALID", "event tidak dapat diserialisasi kanonik: " + String((err && err.message) ?? err), null, state);
       }
-      if (!isPlainObject5(normalized)) {
+      if (!isPlainObject6(normalized)) {
         return failure("EVENT_INVALID", "event harus berupa objek", null, state);
       }
       const eventErrors = this.validate(normalized, state);
@@ -1729,7 +2069,7 @@ var TransactionManager = class {
 };
 
 // ws:ws:src/living-world/core/world-manager.js
-var ENGINE_VERSION = "m2.2.3";
+var ENGINE_VERSION = "m2.3.0";
 function assertPositiveInt(value, label) {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + " harus integer positif");
 }
@@ -1851,6 +2191,46 @@ var WorldManager = class _WorldManager {
   /** M2.2.1 API baca: clone seluruh entri emosi tercatat dalam urutan tersimpan deterministik (urutan karakter). */
   getEmotions() {
     return canonicalClone(this._state.emotions ?? []);
+  }
+  /**
+   * M2.3.0 API baca memory (read-only): clone MemoryRecord berdasarkan ID,
+   * atau null bila tidak ditemukan. Tidak mengubah state/hash/RNG dan tidak
+   * mengembalikan referensi internal. Mutasi hanya lewat storeMemory().
+   */
+  getMemory(memoryId) {
+    if (typeof memoryId !== "string" || memoryId.trim().length === 0) {
+      throw new TypeError("WorldManager.getMemory: memoryId wajib string tidak kosong");
+    }
+    const record = (this._state.memories ?? []).find((x) => x && x.id === memoryId);
+    return record ? canonicalClone(record) : null;
+  }
+  /**
+   * M2.3.0 API baca: clone seluruh MemoryRecord milik owner dalam urutan
+   * penyimpanan (insertion order). Owner tak dikenal → null.
+   */
+  getMemories(ownerId) {
+    if (typeof ownerId !== "string" || ownerId.trim().length === 0) {
+      throw new TypeError("WorldManager.getMemories: ownerId wajib string tidak kosong");
+    }
+    const known = this._state.characters.some((c) => c && c.identity && c.identity.id === ownerId);
+    if (!known) return null;
+    return canonicalClone((this._state.memories ?? []).filter((x) => x && x.ownerId === ownerId));
+  }
+  /**
+   * M2.3.0 API baca: clone MemoryRecord[] sesuai urutan memoryIds working
+   * set owner (referensi saja — isi record tetap di long-term memory).
+   * Working set kosong → []. Owner tak dikenal → null.
+   */
+  getWorkingMemory(ownerId) {
+    if (typeof ownerId !== "string" || ownerId.trim().length === 0) {
+      throw new TypeError("WorldManager.getWorkingMemory: ownerId wajib string tidak kosong");
+    }
+    const known = this._state.characters.some((c) => c && c.identity && c.identity.id === ownerId);
+    if (!known) return null;
+    const entry = (this._state.workingMemories ?? []).find((x) => x && x.ownerId === ownerId);
+    if (!entry) return [];
+    const byId = new Map((this._state.memories ?? []).map((r) => [r && r.id, r]));
+    return entry.memoryIds.map((id) => byId.get(id)).filter(Boolean).map((r) => canonicalClone(r));
   }
   _nextEventId() {
     return "evt_" + String(this._state.nextEventSeq).padStart(6, "0");
@@ -1994,7 +2374,7 @@ var WorldManager = class _WorldManager {
       state = applyEmotionMigration(state);
     }
     const clock = new WorldClock(state.calendar);
-    const manager6 = new _WorldManager({
+    const manager8 = new _WorldManager({
       worldId: state.worldId,
       seed: state.seed ?? 1,
       rulesetVersion: state.rulesetVersion ?? 1,
@@ -2003,9 +2383,9 @@ var WorldManager = class _WorldManager {
       transactionManager,
       characterRules: effectiveRules
     });
-    manager6._state = canonicalClone(state);
-    if (snapshot.rngState) manager6.rng = SeededRNG.fromState(snapshot.rngState);
-    return manager6;
+    manager8._state = canonicalClone(state);
+    if (snapshot.rngState) manager8.rng = SeededRNG.fromState(snapshot.rngState);
+    return manager8;
   }
   /**
    * Restore-and-continue (M0.1.2): nama eksplisit untuk restore(snapshot) —
@@ -2046,6 +2426,297 @@ var WorldManager = class _WorldManager {
   }
 };
 
+// ws:ws:src/living-world/character/memory-simulation.js
+var MEMORY_STORE_INPUT_FIELDS = Object.freeze([
+  "ownerId",
+  "eventId",
+  "content",
+  "memoryType",
+  "locationId",
+  "sourceType",
+  "sourceCharacterId",
+  "confidence",
+  "importance",
+  "emotionalImpact",
+  "relatedCharacterIds",
+  "relatedBeliefIds"
+]);
+var WORKING_MEMORY_UPDATE_FIELDS = Object.freeze(["ownerId", "memoryIds"]);
+function isPlainObject7(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+function isNonEmptyString2(v) {
+  return typeof v === "string" && v.trim().length > 0;
+}
+function assertManager(manager8, fnName) {
+  if (!manager8 || typeof manager8.dispatch !== "function" || typeof manager8.createEvent !== "function" || typeof manager8.dispatchNew !== "function" || typeof manager8.getState !== "function" || !manager8.clock || !manager8.currentTime) {
+    throw new TypeError(fnName + ": manager wajib WorldManager (dengan createEvent/dispatch/getState/clock)");
+  }
+}
+function characterIdSet(state) {
+  return new Set((Array.isArray(state.characters) ? state.characters : []).map((c) => c && c.identity && c.identity.id).filter((x) => typeof x === "string"));
+}
+function stringArrayOf(value, field, fnName) {
+  if (!Array.isArray(value)) {
+    throw new TypeError(fnName + ": " + field + " wajib berupa array string");
+  }
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of value) {
+    if (!isNonEmptyString2(item)) {
+      throw new TypeError(fnName + ": " + field + " hanya boleh berisi string tidak kosong");
+    }
+    if (seen.has(item)) {
+      throw new RangeError(fnName + ": " + field + " tidak boleh berisi duplikat: " + item);
+    }
+    seen.add(item);
+  }
+  return [...value];
+}
+function validateStoreInput(manager8, input, fnName) {
+  if (!isPlainObject7(input)) throw new TypeError(fnName + ": input wajib berupa objek");
+  for (const key of Object.keys(input)) {
+    if (!MEMORY_STORE_INPUT_FIELDS.includes(key)) {
+      throw new TypeError(fnName + ": field tidak dikenal: " + key + " (id dan timestamp dibentuk service dari event; dilarang dikirim caller)");
+    }
+  }
+  for (const field of [
+    "ownerId",
+    "content",
+    "memoryType",
+    "sourceType",
+    "confidence",
+    "importance",
+    "emotionalImpact",
+    "relatedCharacterIds",
+    "relatedBeliefIds"
+  ]) {
+    if (!Object.prototype.hasOwnProperty.call(input, field)) {
+      throw new TypeError(fnName + ": field wajib tersedia: " + field);
+    }
+  }
+  if (!isNonEmptyString2(input.ownerId)) throw new TypeError(fnName + ": ownerId wajib string tidak kosong");
+  if (typeof input.content !== "string" || input.content.trim().length === 0) {
+    throw new TypeError(fnName + ": content wajib string tidak kosong");
+  }
+  if (input.content.length > MEMORY_CONTENT_MAX_LENGTH) {
+    throw new RangeError(fnName + ": content maksimum " + MEMORY_CONTENT_MAX_LENGTH + " karakter");
+  }
+  if (typeof input.memoryType !== "string" || input.memoryType.trim().length === 0) {
+    throw new TypeError(fnName + ": memoryType wajib string tidak kosong");
+  }
+  if (input.memoryType.length > MEMORY_TYPE_MAX_LENGTH) {
+    throw new RangeError(fnName + ": memoryType maksimum " + MEMORY_TYPE_MAX_LENGTH + " karakter");
+  }
+  if (!MEMORY_SOURCE_TYPES.includes(input.sourceType)) {
+    throw new RangeError(fnName + ": sourceType harus salah satu: " + MEMORY_SOURCE_TYPES.join(", "));
+  }
+  for (const field of ["eventId", "locationId", "sourceCharacterId"]) {
+    if (input[field] !== void 0 && !isNonEmptyString2(input[field])) {
+      throw new TypeError(fnName + ": " + field + " bila tersedia wajib string tidak kosong");
+    }
+  }
+  if (input.sourceType === "reported") {
+    if (input.sourceCharacterId === void 0) {
+      throw new TypeError(fnName + ": sourceCharacterId wajib untuk sourceType reported");
+    }
+    if (input.sourceCharacterId === input.ownerId) {
+      throw new RangeError(fnName + ": sourceCharacterId untuk reported harus karakter selain owner");
+    }
+  }
+  const checkRange = (field, min, max) => {
+    const v = input[field];
+    if (typeof v !== "number" || !Number.isFinite(v)) {
+      throw new TypeError(fnName + ": " + field + " wajib finite number " + min + ".." + max);
+    }
+    if (v < min || v > max) throw new RangeError(fnName + ": " + field + " di luar rentang " + min + ".." + max + ": " + v);
+    return v;
+  };
+  const confidence = checkRange("confidence", 0, 1);
+  const importance = checkRange("importance", 0, 1);
+  const emotionalImpact = checkRange("emotionalImpact", -1, 1);
+  const relatedCharacterIds = stringArrayOf(input.relatedCharacterIds, "relatedCharacterIds", fnName);
+  const relatedBeliefIds = stringArrayOf(input.relatedBeliefIds, "relatedBeliefIds", fnName);
+  const state = manager8.getState();
+  const known = characterIdSet(state);
+  if (!known.has(input.ownerId)) {
+    throw new Error("MEMORY_OWNER_NOT_FOUND: ownerId tidak merujuk karakter terdaftar: " + input.ownerId);
+  }
+  if (input.sourceCharacterId !== void 0 && !known.has(input.sourceCharacterId)) {
+    throw new Error("MEMORY_SOURCE_CHARACTER_NOT_FOUND: sourceCharacterId tidak merujuk karakter terdaftar: " + input.sourceCharacterId);
+  }
+  for (const id of relatedCharacterIds) {
+    if (!known.has(id)) {
+      throw new Error("MEMORY_RELATED_CHARACTER_NOT_FOUND: relatedCharacterIds tidak merujuk karakter terdaftar: " + id);
+    }
+  }
+  if (input.locationId !== void 0) {
+    const locationIds = new Set((Array.isArray(state.locations) ? state.locations : []).map((x) => x && x.id).filter((x) => typeof x === "string"));
+    if (!locationIds.has(input.locationId)) {
+      throw new Error("MEMORY_LOCATION_NOT_FOUND: locationId tidak merujuk lokasi terdaftar: " + input.locationId);
+    }
+  }
+  if (input.eventId !== void 0) {
+    const eventIds = new Set((Array.isArray(state.eventLog) ? state.eventLog : []).map((e) => e && e.id).filter((x) => typeof x === "string"));
+    if (!eventIds.has(input.eventId)) {
+      throw new Error("MEMORY_SOURCE_EVENT_NOT_FOUND: eventId sumber tidak tercatat di eventLog: " + input.eventId);
+    }
+  }
+  return {
+    ownerId: input.ownerId,
+    ...input.eventId !== void 0 ? { eventId: input.eventId } : {},
+    content: input.content,
+    memoryType: input.memoryType,
+    ...input.locationId !== void 0 ? { locationId: input.locationId } : {},
+    sourceType: input.sourceType,
+    ...input.sourceCharacterId !== void 0 ? { sourceCharacterId: input.sourceCharacterId } : {},
+    confidence,
+    importance,
+    emotionalImpact,
+    relatedCharacterIds,
+    relatedBeliefIds
+  };
+}
+function buildMemoryRecord(cleanInput, memoryId, timestamp) {
+  const record = {
+    id: memoryId,
+    ownerId: cleanInput.ownerId,
+    ...cleanInput.eventId !== void 0 ? { eventId: cleanInput.eventId } : {},
+    content: cleanInput.content,
+    memoryType: cleanInput.memoryType,
+    timestamp: canonicalClone(timestamp),
+    ...cleanInput.locationId !== void 0 ? { locationId: cleanInput.locationId } : {},
+    sourceType: cleanInput.sourceType,
+    ...cleanInput.sourceCharacterId !== void 0 ? { sourceCharacterId: cleanInput.sourceCharacterId } : {},
+    confidence: cleanInput.confidence,
+    importance: cleanInput.importance,
+    emotionalImpact: cleanInput.emotionalImpact,
+    relatedCharacterIds: [...cleanInput.relatedCharacterIds],
+    relatedBeliefIds: [...cleanInput.relatedBeliefIds]
+  };
+  const check = validateMemoryRecord(record, "memory");
+  if (!check.valid) {
+    throw new Error("MEMORY_RECORD_INVALID: record hasil bentukan service tidak valid: " + check.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  }
+  return record;
+}
+function applyMemoryStoredToDraft(draft, record) {
+  if (!Array.isArray(draft.memories)) draft.memories = [];
+  draft.memories.push(canonicalClone(record));
+  return canonicalClone(record);
+}
+function applyWorkingMemoryToDraft(draft, payload, tick) {
+  if (!Array.isArray(draft.workingMemories)) {
+    if (!payload.memoryIds || payload.memoryIds.length === 0) return null;
+    draft.workingMemories = [];
+  }
+  if (!payload.memoryIds || payload.memoryIds.length === 0) {
+    draft.workingMemories = draft.workingMemories.filter((e) => !(e && e.ownerId === payload.ownerId));
+    return null;
+  }
+  const entry = {
+    ownerId: payload.ownerId,
+    memoryIds: [...payload.memoryIds],
+    lastUpdatedTick: tick
+  };
+  const index = draft.workingMemories.findIndex((e) => e && e.ownerId === payload.ownerId);
+  if (index >= 0) draft.workingMemories[index] = entry;
+  else draft.workingMemories.push(entry);
+  return canonicalClone(entry);
+}
+function workingRecordsOf(state, ownerId) {
+  const entry = (Array.isArray(state.workingMemories) ? state.workingMemories : []).find((e) => e && e.ownerId === ownerId);
+  if (!entry) return [];
+  const byId = new Map((Array.isArray(state.memories) ? state.memories : []).map((r) => [r && r.id, r]));
+  return entry.memoryIds.map((id) => canonicalClone(byId.get(id))).filter(Boolean);
+}
+function storeMemory(manager8, input) {
+  const fn = "storeMemory";
+  assertManager(manager8, fn);
+  const clean = validateStoreInput(manager8, input, fn);
+  const probe = manager8.createEvent({ type: "MEMORY_STORED", targetIds: [clean.ownerId], payload: {} });
+  const memoryId = createMemoryId(probe.id);
+  const timestamp = canonicalClone(manager8.currentTime);
+  const record = buildMemoryRecord(clean, memoryId, timestamp);
+  const event = manager8.createEvent({
+    type: "MEMORY_STORED",
+    targetIds: [clean.ownerId],
+    causeType: "SYSTEM",
+    causeEventIds: clean.eventId !== void 0 ? [clean.eventId] : [],
+    payload: record,
+    effects: [{ system: "memory-engine", description: "Memory disimpan untuk " + clean.ownerId + " (" + memoryId + ")" }]
+  });
+  const result = manager8.dispatch(event, (draft) => {
+    applyMemoryStoredToDraft(draft, record);
+  });
+  if (!result.ok) return result;
+  return { ...result, memory: canonicalClone(record) };
+}
+function setWorkingMemory(manager8, input) {
+  const fn = "setWorkingMemory";
+  assertManager(manager8, fn);
+  if (!isPlainObject7(input)) throw new TypeError(fn + ": input wajib berupa objek {ownerId, memoryIds}");
+  for (const key of Object.keys(input)) {
+    if (!WORKING_MEMORY_UPDATE_FIELDS.includes(key)) {
+      throw new TypeError(fn + ": field tidak dikenal: " + key + " (tick/timestamp berasal dari event, tidak boleh dikirim caller)");
+    }
+  }
+  if (!isNonEmptyString2(input.ownerId)) throw new TypeError(fn + ": ownerId wajib string tidak kosong");
+  if (!Object.prototype.hasOwnProperty.call(input, "memoryIds")) {
+    throw new TypeError(fn + ": memoryIds wajib tersedia (array, boleh kosong untuk membersihkan)");
+  }
+  const idsCheck = validateWorkingMemoryIds(input.memoryIds, "memoryIds", { allowEmpty: true });
+  if (!idsCheck.valid) {
+    const first = idsCheck.errors[0];
+    throw new RangeError(fn + ": " + first.path + " tidak valid (" + first.expected + ")");
+  }
+  const state = manager8.getState();
+  if (!characterIdSet(state).has(input.ownerId)) {
+    throw new Error("WORKING_MEMORY_OWNER_NOT_FOUND: ownerId tidak merujuk karakter terdaftar: " + input.ownerId);
+  }
+  const byId = new Map((Array.isArray(state.memories) ? state.memories : []).map((r) => [r && r.id, r]));
+  for (const id of input.memoryIds) {
+    const record = byId.get(id);
+    if (!record) {
+      throw new Error("WORKING_MEMORY_REFERENCE_NOT_FOUND: memory ID tidak tersimpan: " + id);
+    }
+    if (record.ownerId !== input.ownerId) {
+      throw new Error("WORKING_MEMORY_OWNER_MISMATCH: memory " + id + " dimiliki " + record.ownerId + ", bukan " + input.ownerId);
+    }
+  }
+  const currentEntry = (Array.isArray(state.workingMemories) ? state.workingMemories : []).find((e) => e && e.ownerId === input.ownerId);
+  const currentIds = currentEntry ? [...currentEntry.memoryIds] : [];
+  const payload = { ownerId: input.ownerId, memoryIds: [...input.memoryIds] };
+  const sameWorkingSet = currentIds.length === payload.memoryIds.length && currentIds.every((id, i) => id === payload.memoryIds[i]);
+  if (sameWorkingSet) {
+    return {
+      ok: true,
+      errors: [],
+      errorDetails: [],
+      event: null,
+      state,
+      workingMemory: workingRecordsOf(state, input.ownerId)
+    };
+  }
+  const tick = state.currentTime.tick;
+  const result = manager8.dispatchNew(
+    {
+      type: "WORKING_MEMORY_UPDATED",
+      targetIds: [input.ownerId],
+      causeType: "SYSTEM",
+      payload,
+      effects: [{
+        system: "memory-engine",
+        description: "Working memory " + input.ownerId + " diperbarui (" + payload.memoryIds.length + " referensi aktif)"
+      }]
+    },
+    (draft) => {
+      applyWorkingMemoryToDraft(draft, payload, tick);
+    }
+  );
+  if (!result.ok) return result;
+  return { ...result, workingMemory: manager8.getWorkingMemory(input.ownerId) };
+}
+
 // ws:ws:src/living-world/character/emotion-simulation.js
 var EMOTION_BASELINE_VALENCE = EMOTION_DEFAULT_VALENCE;
 var EMOTION_BASELINE_AROUSAL = EMOTION_DEFAULT_AROUSAL;
@@ -2067,14 +2738,14 @@ var EMOTION_STIMULUS_PAYLOAD_FIELDS = Object.freeze([
   "arousalDelta",
   "sourceCharacterId"
 ]);
-function isPlainObject6(v) {
+function isPlainObject8(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 function clampEmotionValue(value) {
   return Math.max(0, Math.min(100, value));
 }
-function assertManager(manager6, fnName) {
-  if (!manager6 || typeof manager6.dispatchNew !== "function" || typeof manager6.getState !== "function" || !manager6.clock || !manager6.clock.calendar || !Number.isInteger(manager6.clock.calendar.minutesPerHour)) {
+function assertManager2(manager8, fnName) {
+  if (!manager8 || typeof manager8.dispatchNew !== "function" || typeof manager8.getState !== "function" || !manager8.clock || !manager8.clock.calendar || !Number.isInteger(manager8.clock.calendar.minutesPerHour)) {
     throw new TypeError(fnName + ": manager wajib WorldManager (dengan dispatchNew/getState/clock)");
   }
 }
@@ -2090,7 +2761,7 @@ function assertTargetTick(targetTick, fnName) {
 }
 function computeDecayedEmotion(entry, targetTick, minutesPerHour) {
   const fn = "computeDecayedEmotion";
-  if (!isPlainObject6(entry)) throw new TypeError(fn + ": entry wajib objek emosi");
+  if (!isPlainObject8(entry)) throw new TypeError(fn + ": entry wajib objek emosi");
   assertTargetTick(targetTick, fn);
   assertMinutesPerHour(minutesPerHour, fn);
   const out = canonicalClone(entry);
@@ -2119,7 +2790,7 @@ function computeStimulusEmotion(existingEntry, stimulus, targetTick, minutesPerH
   };
 }
 function validateStimulusFields(stimulus, fnName) {
-  if (!isPlainObject6(stimulus)) throw new TypeError(fnName + ": stimulus wajib objek {characterId, stimulusType, valenceDelta, arousalDelta, sourceEventId?, sourceCharacterId?}");
+  if (!isPlainObject8(stimulus)) throw new TypeError(fnName + ": stimulus wajib objek {characterId, stimulusType, valenceDelta, arousalDelta, sourceEventId?, sourceCharacterId?}");
   for (const key of Object.keys(stimulus)) {
     if (!EMOTION_STIMULUS_FIELDS.includes(key)) {
       throw new TypeError(fnName + ": field stimulus tidak dikenal: " + key + " (field diizinkan: " + EMOTION_STIMULUS_FIELDS.join(", ") + ")");
@@ -2179,11 +2850,11 @@ function applyEmotionDecayToDraft(draft, targetTick, minutesPerHour) {
   });
   return changed;
 }
-function applyEmotionStimulus(manager6, stimulus) {
+function applyEmotionStimulus(manager8, stimulus) {
   const fn = "applyEmotionStimulus";
-  assertManager(manager6, fn);
+  assertManager2(manager8, fn);
   validateStimulusFields(stimulus, fn);
-  const state = manager6.getState();
+  const state = manager8.getState();
   const knownIds = new Set(state.characters.map((c) => c && c.identity && c.identity.id).filter((x) => typeof x === "string"));
   if (!knownIds.has(stimulus.characterId)) {
     throw new Error("EMOTION_CHARACTER_NOT_FOUND: karakter tidak terdaftar: " + stimulus.characterId);
@@ -2192,7 +2863,7 @@ function applyEmotionStimulus(manager6, stimulus) {
     throw new Error("EMOTION_SOURCE_CHARACTER_NOT_FOUND: sourceCharacterId tidak merujuk karakter terdaftar: " + stimulus.sourceCharacterId);
   }
   const targetTick = state.currentTime.tick;
-  const minutesPerHour = manager6.clock.calendar.minutesPerHour;
+  const minutesPerHour = manager8.clock.calendar.minutesPerHour;
   const payload = {
     characterId: stimulus.characterId,
     stimulusType: stimulus.stimulusType,
@@ -2200,7 +2871,7 @@ function applyEmotionStimulus(manager6, stimulus) {
     arousalDelta: stimulus.arousalDelta,
     ...stimulus.sourceCharacterId !== void 0 ? { sourceCharacterId: stimulus.sourceCharacterId } : {}
   };
-  return manager6.dispatchNew(
+  return manager8.dispatchNew(
     {
       type: "EMOTION_STIMULUS_APPLIED",
       targetIds: [stimulus.characterId],
@@ -2214,12 +2885,12 @@ function applyEmotionStimulus(manager6, stimulus) {
     }
   );
 }
-function advanceEmotionDecay(manager6) {
+function advanceEmotionDecay(manager8) {
   const fn = "advanceEmotionDecay";
-  assertManager(manager6, fn);
-  const targetTick = manager6.currentTime.tick;
-  const minutesPerHour = manager6.clock.calendar.minutesPerHour;
-  const probe = manager6.getState();
+  assertManager2(manager8, fn);
+  const targetTick = manager8.currentTime.tick;
+  const minutesPerHour = manager8.clock.calendar.minutesPerHour;
+  const probe = manager8.getState();
   const probeChanged = (() => {
     const draft = canonicalClone(probe);
     return applyEmotionDecayToDraft(draft, targetTick, minutesPerHour);
@@ -2227,7 +2898,7 @@ function advanceEmotionDecay(manager6) {
   if (probeChanged.length === 0) {
     return { ok: true, errors: [], errorDetails: [], event: null, state: probe, changedCharacterIds: [] };
   }
-  const result = manager6.dispatchNew(
+  const result = manager8.dispatchNew(
     {
       type: "EMOTION_DECAY_APPLIED",
       targetIds: probeChanged,
@@ -2305,7 +2976,9 @@ var DEFAULT_REPLAY_REDUCERS = Object.freeze({
   LOCATIONS_CREATED: locationsCreatedReducer,
   NPC_POPULATION_CREATED: npcPopulationCreatedReducer,
   EMOTION_STIMULUS_APPLIED: emotionStimulusAppliedReducer,
-  EMOTION_DECAY_APPLIED: emotionDecayAppliedReducer
+  EMOTION_DECAY_APPLIED: emotionDecayAppliedReducer,
+  MEMORY_STORED: memoryStoredReducer,
+  WORKING_MEMORY_UPDATED: workingMemoryUpdatedReducer
 });
 function locationsCreatedReducer(draft, event) {
   const payload = event.payload;
@@ -2522,6 +3195,115 @@ function emotionDecayAppliedReducer(draft, event, ctx) {
   const anyChange = planned.some((entry, i) => entry.valence !== existing[i].valence || entry.arousal !== existing[i].arousal || entry.lastUpdatedTick !== existing[i].lastUpdatedTick);
   if (!anyChange) fail2("EMOTION_DECAY_NOOP", "event decay tidak mengubah entri mana pun; event no-op tidak boleh diterbitkan");
   draft.emotions = planned;
+}
+function memoryStoredReducer(draft, event, ctx) {
+  const fail2 = (code, message) => {
+    throw new Error(code + ": " + message);
+  };
+  const clock = ctx && ctx.clock;
+  const record = event.payload;
+  if (!isObject2(record)) fail2("MEMORY_RECORD_INVALID", "payload MEMORY_STORED wajib MemoryRecord lengkap");
+  const shape = validateMemoryRecord(record, "memory");
+  if (!shape.valid) {
+    fail2("MEMORY_RECORD_INVALID", shape.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  }
+  if (!Array.isArray(event.targetIds) || event.targetIds.length !== 1 || event.targetIds[0] !== record.ownerId) {
+    fail2("MEMORY_TARGET_MISMATCH", "targetIds MEMORY_STORED harus tepat [ownerId]");
+  }
+  if (!clock || !clock.isValidTime(event.timestamp)) {
+    fail2("MEMORY_TIMESTAMP_INVALID", "timestamp event tidak valid menurut kalender ruleset");
+  }
+  const eventTick = clock.tickOf(event.timestamp);
+  if (eventTick !== clock.tickOf(draft.currentTime)) {
+    fail2("MEMORY_TIMESTAMP_MISMATCH", "tick event (" + eventTick + ") != waktu dunia draft (" + clock.tickOf(draft.currentTime) + ")");
+  }
+  if (!clock.isValidTime(record.timestamp)) {
+    fail2("MEMORY_TIMESTAMP_INVALID", "record.timestamp tidak valid menurut kalender ruleset");
+  }
+  if (stableStringify(record.timestamp) !== stableStringify(event.timestamp)) {
+    fail2("MEMORY_TIMESTAMP_MISMATCH", "record.timestamp harus sama persis dengan timestamp event penyimpanan");
+  }
+  if (record.id !== createMemoryId(event.id)) {
+    fail2("MEMORY_ID_MISMATCH", "record.id harus tepat mem_<event.id>; diterima: " + String(record.id));
+  }
+  const characterIds2 = new Set((Array.isArray(draft.characters) ? draft.characters : []).map((c) => c && c.identity && c.identity.id).filter((x) => typeof x === "string"));
+  if (!characterIds2.has(record.ownerId)) {
+    fail2("MEMORY_OWNER_NOT_FOUND", "ownerId tidak merujuk karakter terdaftar: " + record.ownerId);
+  }
+  if (record.locationId !== void 0) {
+    const locationIds = new Set((Array.isArray(draft.locations) ? draft.locations : []).map((x) => x && x.id).filter((x) => typeof x === "string"));
+    if (!locationIds.has(record.locationId)) {
+      fail2("MEMORY_LOCATION_NOT_FOUND", "locationId tidak merujuk lokasi terdaftar: " + record.locationId);
+    }
+  }
+  if (record.sourceCharacterId !== void 0 && !characterIds2.has(record.sourceCharacterId)) {
+    fail2("MEMORY_SOURCE_CHARACTER_NOT_FOUND", "sourceCharacterId tidak merujuk karakter terdaftar: " + record.sourceCharacterId);
+  }
+  for (const id of record.relatedCharacterIds) {
+    if (!characterIds2.has(id)) {
+      fail2("MEMORY_RELATED_CHARACTER_NOT_FOUND", "relatedCharacterIds tidak merujuk karakter terdaftar: " + id);
+    }
+  }
+  if (record.eventId !== void 0) {
+    const recorded = new Set((Array.isArray(draft.eventLog) ? draft.eventLog : []).map((e) => e && e.id).filter((x) => typeof x === "string"));
+    if (!recorded.has(record.eventId)) {
+      fail2("MEMORY_SOURCE_EVENT_NOT_FOUND", "eventId sumber belum tercatat sebelum event ini: " + record.eventId);
+    }
+  }
+  const existing = Array.isArray(draft.memories) ? draft.memories : [];
+  if (existing.some((x) => x && x.id === record.id)) {
+    fail2("MEMORY_DUPLICATE_ID", "memory ID sudah pernah ada: " + record.id);
+  }
+  applyMemoryStoredToDraft(draft, record);
+}
+function workingMemoryUpdatedReducer(draft, event, ctx) {
+  const fail2 = (code, message) => {
+    throw new Error(code + ": " + message);
+  };
+  const clock = ctx && ctx.clock;
+  const payload = event.payload;
+  if (!isObject2(payload)) fail2("WORKING_MEMORY_PAYLOAD_INVALID", "payload WORKING_MEMORY_UPDATED wajib objek {ownerId, memoryIds}");
+  for (const key of Object.keys(payload)) {
+    if (!WORKING_MEMORY_UPDATE_FIELDS.includes(key)) {
+      fail2("WORKING_MEMORY_UNKNOWN_FIELD", "field asing dalam payload working memory: " + key);
+    }
+  }
+  if (typeof payload.ownerId !== "string" || payload.ownerId.trim().length === 0) {
+    fail2("WORKING_MEMORY_OWNER_INVALID", "payload.ownerId wajib string tidak kosong");
+  }
+  if (!Array.isArray(event.targetIds) || event.targetIds.length !== 1 || event.targetIds[0] !== payload.ownerId) {
+    fail2("WORKING_MEMORY_TARGET_MISMATCH", "targetIds WORKING_MEMORY_UPDATED harus tepat [ownerId]");
+  }
+  if (!clock || !clock.isValidTime(event.timestamp)) {
+    fail2("WORKING_MEMORY_TIMESTAMP_INVALID", "timestamp event tidak valid menurut kalender ruleset");
+  }
+  const eventTick = clock.tickOf(event.timestamp);
+  if (eventTick !== clock.tickOf(draft.currentTime)) {
+    fail2("WORKING_MEMORY_TIMESTAMP_MISMATCH", "tick event (" + eventTick + ") != waktu dunia draft (" + clock.tickOf(draft.currentTime) + ")");
+  }
+  const characterIds2 = new Set((Array.isArray(draft.characters) ? draft.characters : []).map((c) => c && c.identity && c.identity.id).filter((x) => typeof x === "string"));
+  if (!characterIds2.has(payload.ownerId)) {
+    fail2("WORKING_MEMORY_OWNER_NOT_FOUND", "ownerId tidak merujuk karakter terdaftar: " + payload.ownerId);
+  }
+  const idsCheck = validateWorkingMemoryIds(payload.memoryIds, "memoryIds", { allowEmpty: true });
+  if (!idsCheck.valid) {
+    fail2("WORKING_MEMORY_IDS_INVALID", idsCheck.errors.map((e) => e.path + " (" + e.expected + ")").join("; "));
+  }
+  const byId = new Map((Array.isArray(draft.memories) ? draft.memories : []).filter((x) => x && typeof x.id === "string").map((x) => [x.id, x]));
+  for (const id of payload.memoryIds) {
+    const record = byId.get(id);
+    if (!record) fail2("WORKING_MEMORY_REFERENCE_NOT_FOUND", "memory ID tidak tersimpan: " + id);
+    if (record.ownerId !== payload.ownerId) {
+      fail2("WORKING_MEMORY_OWNER_MISMATCH", "memory " + id + " dimiliki " + record.ownerId + ", bukan " + payload.ownerId);
+    }
+  }
+  const currentEntry = (Array.isArray(draft.workingMemories) ? draft.workingMemories : []).find((e) => e && e.ownerId === payload.ownerId);
+  const currentIds = currentEntry ? currentEntry.memoryIds : [];
+  const isNoop = currentIds.length === payload.memoryIds.length && currentIds.every((id, i) => id === payload.memoryIds[i]);
+  if (isNoop) {
+    fail2("WORKING_MEMORY_NOOP", "event working memory no-op tidak boleh diterbitkan; perubahan harus nyata");
+  }
+  applyWorkingMemoryToDraft(draft, payload, eventTick);
 }
 var STATE_KEY_ORDER = ["worldId", "rulesetVersion", "currentTime", "calendar", "locations", "characters", "resources", "factions", "activeEvents", "eventLog", "revision", "nextEventSeq", "seed"];
 function firstStateDifference(actual, expected) {
@@ -2882,11 +3664,11 @@ function rulesEqual(a, b) {
     return false;
   }
 }
-function registerCharacter(manager6, character, worldRules = null) {
-  if (!manager6 || typeof manager6.dispatchNew !== "function" || typeof manager6.getState !== "function") {
+function registerCharacter(manager8, character, worldRules = null) {
+  if (!manager8 || typeof manager8.dispatchNew !== "function" || typeof manager8.getState !== "function") {
     throw new TypeError("registerCharacter: manager wajib WorldManager (dengan dispatchNew/getState)");
   }
-  const managerRules = manager6.characterRules ?? null;
+  const managerRules = manager8.characterRules ?? null;
   if (worldRules !== null && worldRules !== void 0 && managerRules !== null && !rulesEqual(worldRules, managerRules)) {
     throw new CharacterValidationError([
       characterError("CHARACTER_INVALID", "worldRules", "sama persis dengan characterRules milik WorldManager (satu sumber aturan per manager)", worldRules)
@@ -2896,10 +3678,10 @@ function registerCharacter(manager6, character, worldRules = null) {
   if (managerRules === null && effectiveRules !== null) {
     const norm = normalizeWorldRules(effectiveRules);
     if (norm.errors.length > 0) throw new CharacterValidationError(norm.errors);
-    const existing = manager6.getState().characters;
+    const existing = manager8.getState().characters;
     const adoptionErrors = [];
     existing.forEach((entry, i) => {
-      const res = validateCharacter(entry, effectiveRules, { expectedWorldId: manager6.worldId });
+      const res = validateCharacter(entry, effectiveRules, { expectedWorldId: manager8.worldId });
       if (res.valid) return;
       const cid = entry && entry.identity && typeof entry.identity.id === "string" ? entry.identity.id : entry && typeof entry.id === "string" ? entry.id : null;
       for (const e of res.errors) {
@@ -2913,18 +3695,18 @@ function registerCharacter(manager6, character, worldRules = null) {
     });
     if (adoptionErrors.length > 0) throw new CharacterValidationError(adoptionErrors);
   }
-  const result = validateCharacter(character, effectiveRules, { expectedWorldId: manager6.worldId });
+  const result = validateCharacter(character, effectiveRules, { expectedWorldId: manager8.worldId });
   if (!result.valid) throw new CharacterValidationError(result.errors);
   const stored = canonicalClone(character);
   const id = stored.identity.id;
   const resolveId = (entry) => entry && entry.identity && typeof entry.identity.id === "string" ? entry.identity.id : entry && entry.id;
-  const currentIds = manager6.getState().characters.map(resolveId);
+  const currentIds = manager8.getState().characters.map(resolveId);
   if (currentIds.includes(id)) {
     throw new CharacterValidationError([
       characterError("CHARACTER_ID_INVALID", "identity.id", "id unik dalam world (sudah terdaftar)", id)
     ]);
   }
-  const dispatchResult = manager6.dispatchNew(
+  const dispatchResult = manager8.dispatchNew(
     { type: "CHARACTER_CREATED", targetIds: [id], payload: { characterId: id } },
     (draft) => {
       if (draft.characters.some((c) => resolveId(c) === id)) throw new Error("CHARACTER_ID_INVALID: id sudah terdaftar di draft: " + id);
@@ -2934,8 +3716,8 @@ function registerCharacter(manager6, character, worldRules = null) {
     }
   );
   if (dispatchResult.ok && managerRules === null && effectiveRules !== null) {
-    manager6.characterRules = effectiveRules;
-    if (manager6.transactions) manager6.transactions.characterRules = effectiveRules;
+    manager8.characterRules = effectiveRules;
+    if (manager8.transactions) manager8.transactions.characterRules = effectiveRules;
   }
   return dispatchResult;
 }
@@ -3033,9 +3815,9 @@ var WorldRepository = class {
     return keys.filter((k) => typeof k === "string" && k.startsWith(SNAPSHOT_KEY_PREFIX)).map((k) => k.slice(SNAPSHOT_KEY_PREFIX.length)).sort();
   }
   /** Simpan manager apa adanya (snapshot saat ini). */
-  async saveWorld(manager6) {
-    if (!manager6 || typeof manager6.snapshot !== "function") throw new TypeError("WorldRepository.saveWorld: butuh WorldManager");
-    return this.saveSnapshot(manager6.worldId, manager6.snapshot());
+  async saveWorld(manager8) {
+    if (!manager8 || typeof manager8.snapshot !== "function") throw new TypeError("WorldRepository.saveWorld: butuh WorldManager");
+    return this.saveSnapshot(manager8.worldId, manager8.snapshot());
   }
   /** @returns {Promise<WorldManager|null>} manager hasil restore, atau null bila tidak ada simpanan */
   async loadWorld(worldId, options) {
@@ -3273,11 +4055,11 @@ function getClockTests() {
 }
 
 // ws:ws:src/living-world/tests/world.test.js
-function manualEvent(manager6, overrides = {}) {
-  const now = manager6.getState().currentTime;
+function manualEvent(manager8, overrides = {}) {
+  const now = manager8.getState().currentTime;
   return {
     id: overrides.id ?? "evt_manual_001",
-    worldId: overrides.worldId ?? manager6.worldId,
+    worldId: overrides.worldId ?? manager8.worldId,
     type: overrides.type ?? "TEST_EVENT",
     timestamp: overrides.timestamp ?? now,
     targetIds: [],
@@ -3603,12 +4385,12 @@ function getDeterminismTests() {
 }
 
 // ws:ws:src/living-world/tests/transaction-integrity.test.js
-function manualEvent2(manager6, overrides = {}) {
+function manualEvent2(manager8, overrides = {}) {
   return {
     id: overrides.id ?? "evt_manual_tx",
-    worldId: overrides.worldId ?? manager6.worldId,
+    worldId: overrides.worldId ?? manager8.worldId,
     type: overrides.type ?? "TEST_EVENT",
-    timestamp: overrides.timestamp ?? manager6.getState().currentTime,
+    timestamp: overrides.timestamp ?? manager8.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: overrides.payload ?? {},
@@ -4089,33 +4871,33 @@ function getPersistenceTests() {
 }
 
 // ws:ws:src/living-world/tests/integration-scenario.js
-function rngDraw(manager6, drawId) {
-  return manager6.dispatchNew(
+function rngDraw(manager8, drawId) {
+  return manager8.dispatchNew(
     { type: "RNG_DRAW", payload: { draw: drawId } },
     (draft) => {
-      const value = manager6.rng.nextFloat();
+      const value = manager8.rng.nextFloat();
       draft.activeEvents.push({ id: drawId, value });
     }
   );
 }
-function injectFailures(manager6) {
-  manager6.dispatch({
+function injectFailures(manager8) {
+  manager8.dispatch({
     id: "evt_inject_wrong_world",
     worldId: "dunia-lain",
     type: "INJECTED",
-    timestamp: manager6.getState().currentTime,
+    timestamp: manager8.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: {},
     effects: []
   });
-  manager6.dispatchNew({ type: "INJECTED_FAIL" }, () => {
-    manager6.rng.nextFloat();
-    manager6.rng.nextFloat();
+  manager8.dispatchNew({ type: "INJECTED_FAIL" }, () => {
+    manager8.rng.nextFloat();
+    manager8.rng.nextFloat();
     throw new Error("injected failure");
   });
 }
-function runExtras(manager6) {
+function runExtras(manager8) {
   const records = [];
   const record = (step, amount, result) => records.push({
     step,
@@ -4124,26 +4906,26 @@ function runExtras(manager6) {
     eventId: result.event ? result.event.id : null,
     revision: result.state.revision
   });
-  record("advanceDays", 3, manager6.advanceDays(3));
-  record("RNG_DRAW", "second", rngDraw(manager6, "rng-draw-2"));
-  record("advanceMinutes", 90, manager6.advanceMinutes(90));
+  record("advanceDays", 3, manager8.advanceDays(3));
+  record("RNG_DRAW", "second", rngDraw(manager8, "rng-draw-2"));
+  record("advanceMinutes", 90, manager8.advanceMinutes(90));
   return records;
 }
-function capture(manager6, transactionResults) {
-  const state = manager6.getState();
+function capture(manager8, transactionResults) {
+  const state = manager8.getState();
   return {
     state,
-    finalHash: manager6.hash(),
+    finalHash: manager8.hash(),
     finalTime: state.currentTime,
     finalTick: state.currentTime.tick,
     revision: state.revision,
-    rngState: manager6.rng.getState(),
+    rngState: manager8.rng.getState(),
     eventIds: state.eventLog.map((e) => e.id),
     eventTypes: state.eventLog.map((e) => e.type),
     eventSequence: state.eventLog.map((e) => e.id + ":" + e.type),
     activeEvents: state.activeEvents,
     transactionResults,
-    finalChecksum: manager6.snapshot().stateHash
+    finalChecksum: manager8.snapshot().stateHash
   };
 }
 function summarize(c) {
@@ -4269,12 +5051,12 @@ function getIntegrationTests() {
 }
 
 // ws:ws:src/living-world/tests/event-contract.test.js
-function baseEvent(manager6, overrides = {}) {
+function baseEvent(manager8, overrides = {}) {
   return {
     id: "evt_contract_001",
-    worldId: manager6.worldId,
+    worldId: manager8.worldId,
     type: "TEST_EVENT",
-    timestamp: manager6.getState().currentTime,
+    timestamp: manager8.getState().currentTime,
     targetIds: [],
     cause: { type: "TEST", eventIds: [] },
     payload: {},
@@ -4282,15 +5064,15 @@ function baseEvent(manager6, overrides = {}) {
     ...overrides
   };
 }
-function rejected(manager6, event, messagePart) {
-  const before = manager6.hash();
-  const res = manager6.dispatch(event);
+function rejected(manager8, event, messagePart) {
+  const before = manager8.hash();
+  const res = manager8.dispatch(event);
   assert(!res.ok, "event harus ditolak");
   if (messagePart) {
     assert(res.errors.join(" ").includes(messagePart), 'error harus menyebut "' + messagePart + '": ' + res.errors.join("; "));
   }
-  assertEqual(manager6.hash(), before, "state tidak boleh berubah setelah penolakan");
-  assertEqual(manager6.getState().eventLog.length, 0);
+  assertEqual(manager8.hash(), before, "state tidak boleh berubah setelah penolakan");
+  assertEqual(manager8.getState().eventLog.length, 0);
   return res;
 }
 function getEventContractTests() {
@@ -6136,14 +6918,14 @@ function createInitialLifeState(characterId, tick, homeLocationId = "village-hom
     lastUpdatedTick: tick
   };
 }
-function createDefaultLocations(manager6, locations = DEFAULT_VILLAGE_LOCATIONS) {
-  if (!manager6 || typeof manager6.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
+function createDefaultLocations(manager8, locations = DEFAULT_VILLAGE_LOCATIONS) {
+  if (!manager8 || typeof manager8.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
   if (!Array.isArray(locations) || locations.length === 0) throw new TypeError("locations harus array tidak kosong");
-  const current = manager6.getState().locations;
+  const current = manager8.getState().locations;
   const ids = new Set(current.map((x) => x.id));
   const additions = locations.map((x) => canonicalClone(x)).filter((x) => !ids.has(x.id));
-  if (additions.length === 0) return { ok: true, event: null, state: manager6.getState() };
-  const result = manager6.dispatchNew(
+  if (additions.length === 0) return { ok: true, event: null, state: manager8.getState() };
+  const result = manager8.dispatchNew(
     // Payload membawa objek lokasi lengkap (aditif terhadap locationIds lama)
     // agar event ini dapat direplay persis — mutator closure tidak persisten.
     { type: "LOCATIONS_CREATED", payload: { locationIds: additions.map((x) => x.id), locations: canonicalClone(additions) } },
@@ -6161,16 +6943,16 @@ function createDefaultLocations(manager6, locations = DEFAULT_VILLAGE_LOCATIONS)
   );
   return result;
 }
-function buildGeneratedNpc(manager6, sequence, options = {}) {
-  if (!manager6 || typeof manager6.getState !== "function") throw new TypeError("manager wajib WorldManager");
+function buildGeneratedNpc(manager8, sequence, options = {}) {
+  if (!manager8 || typeof manager8.getState !== "function") throw new TypeError("manager wajib WorldManager");
   if (!Number.isInteger(sequence) || sequence < 1) throw new RangeError("sequence harus integer >= 1");
-  const state = manager6.getState();
-  const rng = manager6.rng.fork("m1-npc-" + sequence);
+  const state = manager8.getState();
+  const rng = manager8.rng.fork("m1-npc-" + sequence);
   const sex = rng.pick(["female", "male"]);
   const first = rng.pick(FIRST_NAMES);
   const last = rng.pick(LAST_NAMES);
   const ageYears = rng.nextInt(18, 56);
-  const ageTicks = ageYears * manager6.clock.daysPerYear * manager6.clock.minutesPerDay;
+  const ageTicks = ageYears * manager8.clock.daysPerYear * manager8.clock.minutesPerDay;
   const heightMeters = sex === "female" ? Number((1.48 + rng.nextFloat() * 0.27).toFixed(2)) : Number((1.58 + rng.nextFloat() * 0.32).toFixed(2));
   const massKg = Number((heightMeters * heightMeters * (19 + rng.nextFloat() * 9)).toFixed(1));
   const id = "npc_" + String(sequence).padStart(6, "0");
@@ -6190,11 +6972,11 @@ function buildGeneratedNpc(manager6, sequence, options = {}) {
     }
   };
   const character = createCharacter(input, {
-    worldId: manager6.worldId,
+    worldId: manager8.worldId,
     tick: state.currentTime.tick,
     createdBy: "seeded-npc-generator",
     source: "seeded-generation"
-  }, manager6.characterRules ?? null);
+  }, manager8.characterRules ?? null);
   const personality = createPersonalityEntry(id, generatePersonalityTraits(state.seed, id));
   const emotion = createDefaultEmotion(id, { tick: state.currentTime.tick });
   return {
@@ -6204,7 +6986,7 @@ function buildGeneratedNpc(manager6, sequence, options = {}) {
     emotion
   };
 }
-function generatePopulation(manager6, count, options = {}) {
+function generatePopulation(manager8, count, options = {}) {
   if (!Number.isInteger(count) || count < 1 || count > 100) throw new RangeError("count harus integer 1..100 (kapasitas lokasi awal)");
   const locations = options.locations ?? DEFAULT_VILLAGE_LOCATIONS;
   const homeLocationId = options.homeLocationId ?? "village-home";
@@ -6212,19 +6994,19 @@ function generatePopulation(manager6, count, options = {}) {
   if (!locations.some((x) => x.id === homeLocationId) || !locations.some((x) => x.id === workLocationId)) {
     throw new Error("LOCATION_CONFIGURATION_INVALID: home/work location harus tersedia dalam locations");
   }
-  const locationResult = createDefaultLocations(manager6, locations);
+  const locationResult = createDefaultLocations(manager8, locations);
   if (!locationResult.ok) return locationResult;
-  const state = manager6.getState();
+  const state = manager8.getState();
   const existing = new Set(state.characters.map(characterIdOf));
   const generated = [];
   for (let i = 0; i < count; i++) {
     const sequence = (options.startSequence ?? 1) + i;
-    const item = buildGeneratedNpc(manager6, sequence, { ...options, homeLocationId, workLocationId });
+    const item = buildGeneratedNpc(manager8, sequence, { ...options, homeLocationId, workLocationId });
     if (existing.has(characterIdOf(item.character))) throw new Error("NPC_DUPLICATE: " + characterIdOf(item.character));
     existing.add(characterIdOf(item.character));
     generated.push(item);
   }
-  const result = manager6.dispatchNew(
+  const result = manager8.dispatchNew(
     {
       type: "NPC_POPULATION_CREATED",
       targetIds: generated.map((x) => characterIdOf(x.character)),
@@ -6253,7 +7035,7 @@ function generatePopulation(manager6, count, options = {}) {
       for (const item of generated) {
         const id = characterIdOf(item.character);
         if (known.has(id) || knownLife.has(id) || knownPersonality.has(id) || knownEmotion.has(id)) throw new Error("NPC_DUPLICATE: " + id);
-        const validation = validateCharacter(item.character, manager6.characterRules ?? null, { expectedWorldId: draft.worldId });
+        const validation = validateCharacter(item.character, manager8.characterRules ?? null, { expectedWorldId: draft.worldId });
         if (!validation.valid) throw new Error("NPC_INVALID: " + JSON.stringify(validation.errors));
         known.add(id);
         knownLife.add(id);
@@ -6356,12 +7138,12 @@ function applySchedulerState(state, now, registry, elapsedMinutes = 60) {
   }
   return outcomes;
 }
-function tickCharacterScheduler(manager6, registry = createDefaultActionRegistry()) {
-  if (!manager6 || typeof manager6.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
-  const now = manager6.currentTime;
-  const prepared = manager6.getState();
-  const outcomes = applySchedulerState(prepared, now, registry, manager6.clock.calendar.minutesPerHour);
-  return manager6.dispatchNew(
+function tickCharacterScheduler(manager8, registry = createDefaultActionRegistry()) {
+  if (!manager8 || typeof manager8.dispatchNew !== "function") throw new TypeError("manager wajib WorldManager");
+  const now = manager8.currentTime;
+  const prepared = manager8.getState();
+  const outcomes = applySchedulerState(prepared, now, registry, manager8.clock.calendar.minutesPerHour);
+  return manager8.dispatchNew(
     { type: "NPC_SCHEDULE_TICK", timestamp: now, payload: { tick: now.tick, outcomes } },
     (draft) => {
       if (Array.isArray(prepared.lifeStates)) draft.lifeStates = canonicalClone(prepared.lifeStates);
@@ -6369,30 +7151,30 @@ function tickCharacterScheduler(manager6, registry = createDefaultActionRegistry
     }
   );
 }
-function advanceLifeSimulation(manager6, hours, registry = createDefaultActionRegistry()) {
+function advanceLifeSimulation(manager8, hours, registry = createDefaultActionRegistry()) {
   if (!Number.isInteger(hours) || hours < 0) throw new RangeError("hours harus integer >= 0");
   if (hours === 0) {
-    const state2 = manager6.getState();
+    const state2 = manager8.getState();
     return {
       hours: 0,
       tick: state2.currentTime.tick,
-      worldHash: manager6.hash(),
+      worldHash: manager8.hash(),
       characterCount: state2.characters.length,
       activeCount: (state2.lifeStates ?? []).filter((x) => x.status === "active").length,
       eventCount: state2.eventLog.length
     };
   }
-  const from = manager6.currentTime;
-  const minutes = hours * manager6.clock.calendar.minutesPerHour;
+  const from = manager8.currentTime;
+  const minutes = hours * manager8.clock.calendar.minutesPerHour;
   if (!Number.isSafeInteger(minutes)) throw new RangeError("durasi simulasi melampaui batas integer aman");
-  const to = manager6.clock.advance(from, minutes);
-  const prepared = manager6.getState();
+  const to = manager8.clock.advance(from, minutes);
+  const prepared = manager8.getState();
   const hourlyOutcomes = [];
   for (let i = 1; i <= hours; i++) {
-    const hourTime = manager6.clock.advance(from, i * manager6.clock.calendar.minutesPerHour);
-    hourlyOutcomes.push(...applySchedulerState(prepared, hourTime, registry, manager6.clock.calendar.minutesPerHour));
+    const hourTime = manager8.clock.advance(from, i * manager8.clock.calendar.minutesPerHour);
+    hourlyOutcomes.push(...applySchedulerState(prepared, hourTime, registry, manager8.clock.calendar.minutesPerHour));
   }
-  const result = manager6.dispatchNew(
+  const result = manager8.dispatchNew(
     {
       type: "TIME_ADVANCED",
       timestamp: to,
@@ -6422,11 +7204,11 @@ function advanceLifeSimulation(manager6, hours, registry = createDefaultActionRe
     }
   );
   if (!result.ok) throw new Error("LIFE_SIMULATION_FAILED: " + result.errors.join("; "));
-  const state = manager6.getState();
+  const state = manager8.getState();
   return {
     hours,
     tick: state.currentTime.tick,
-    worldHash: manager6.hash(),
+    worldHash: manager8.hash(),
     characterCount: state.characters.length,
     activeCount: (state.lifeStates ?? []).filter((x) => x.status === "active").length,
     eventCount: state.eventLog.length,
@@ -7592,7 +8374,7 @@ function getEmotionTests() {
         assertEqual(s.emotions.length, 10);
         for (const entry of s.emotions) assertDeepEqual(entry, baseline(entry.characterId));
         assert(validateEmotionCollection(s.emotions, s.characters).valid);
-        assertEqual(restored.snapshot().engineVersion, "m2.2.3");
+        assertEqual(restored.snapshot().engineVersion, "m2.3.0");
         assertDeepEqual(s.characters.map((x) => x.identity.id), before.characters.map((x) => x.identity.id));
       }
     },
@@ -8364,12 +9146,12 @@ function getEmotionSimulationTests() {
       }
     },
     {
-      name: "M2.2.2 \xA7snapshot: snapshot m2.2.3 termuat hash-identik; snapshot m2.2.0 tetap kompatibel tanpa migrasi emosi",
+      name: "M2.2.2 \xA7snapshot: snapshot m2.3.0 termuat hash-identik; snapshot m2.2.0 tetap kompatibel tanpa migrasi emosi",
       run() {
         const w = populated(3);
         stim(w, { valenceDelta: 15, arousalDelta: 5 });
         const snap = w.snapshot();
-        assertEqual(snap.engineVersion, "m2.2.3");
+        assertEqual(snap.engineVersion, "m2.3.0");
         const restored = WorldManager.restore(JSON.parse(JSON.stringify(snap)));
         assertEqual(restored.hash(), snap.stateHash);
         assertDeepEqual(restored.getState().emotions, w.getState().emotions);
@@ -8802,8 +9584,908 @@ function getEmotionReplayTests() {
   ];
 }
 
+// ws:ws:src/living-world/tests/memory.test.js
+function manager6(seed = 12345) {
+  return new WorldManager({ worldId: "m230-village", seed });
+}
+function populated2(count = 3, seed = 12345) {
+  const w = manager6(seed);
+  assert(generatePopulation(w, count).ok);
+  return w;
+}
+function validRecord(w, over = {}) {
+  return {
+    id: "mem_evt_000002",
+    ownerId: "npc_000001",
+    content: "Melihat kebakaran kecil di dekat workshop.",
+    memoryType: "episode",
+    timestamp: canonicalClone(w.currentTime),
+    sourceType: "direct",
+    confidence: 0.8,
+    importance: 0.5,
+    emotionalImpact: -0.2,
+    relatedCharacterIds: [],
+    relatedBeliefIds: [],
+    ...over
+  };
+}
+function storeInput(over = {}) {
+  return {
+    ownerId: "npc_000001",
+    content: "Melihat kebakaran kecil di dekat workshop.",
+    memoryType: "episode",
+    sourceType: "direct",
+    confidence: 0.8,
+    importance: 0.5,
+    emotionalImpact: -0.2,
+    relatedCharacterIds: [],
+    relatedBeliefIds: [],
+    ...over
+  };
+}
+function tamperedState(w, mutator) {
+  const state = JSON.parse(JSON.stringify(w.getState()));
+  mutator(state);
+  return state;
+}
+function assertStateErrorsContain(state, needle, label) {
+  const errors = validateWorldState(state);
+  assert(
+    errors.some((e) => e.includes(needle)),
+    (label || needle) + " \u2014 errors: " + errors.join("; ")
+  );
+}
+function getMemoryTests() {
+  return [
+    {
+      name: "M2.3.0 \xA71 schema: record valid untuk direct, reported, dan inferred",
+      run() {
+        const w = populated2(3);
+        assert(validateMemoryRecord(validRecord(w)).valid, "direct valid");
+        assert(validateMemoryRecord(validRecord(w, {
+          sourceType: "reported",
+          sourceCharacterId: "npc_000002"
+        })).valid, "reported valid");
+        assert(validateMemoryRecord(validRecord(w, {
+          sourceType: "inferred",
+          sourceCharacterId: "npc_000003"
+        })).valid, "inferred dengan sumber valid");
+        assertDeepEqual(MEMORY_SOURCE_TYPES, ["direct", "reported", "inferred"]);
+      }
+    },
+    {
+      name: "M2.3.0 \xA72 schema: field wajib hilang dan field asing ditolak",
+      run() {
+        const w = populated2(1);
+        for (const field of [
+          "id",
+          "ownerId",
+          "content",
+          "memoryType",
+          "timestamp",
+          "sourceType",
+          "confidence",
+          "importance",
+          "emotionalImpact",
+          "relatedCharacterIds",
+          "relatedBeliefIds"
+        ]) {
+          const rec = validRecord(w);
+          delete rec[field];
+          const res = validateMemoryRecord(rec);
+          assert(
+            !res.valid && res.errors.some((e) => e.path === "memory." + field),
+            field + " hilang harus ditolak: " + JSON.stringify(res.errors)
+          );
+        }
+        const extra = validRecord(w, { keyakinan: 1 });
+        const resExtra = validateMemoryRecord(extra);
+        assert(!resExtra.valid && resExtra.errors.some((e) => e.path === "memory.keyakinan"), JSON.stringify(resExtra.errors));
+        assert(!validateMemoryRecord(null).valid);
+        assert(!validateMemoryRecord([validRecord(w)]).valid);
+        assert(!validateMemoryRecord("bukan-objek").valid);
+      }
+    },
+    {
+      name: "M2.3.0 \xA73 schema: confidence/importance/emotionalImpact pada batas diterima, di luar batas & non-finite ditolak",
+      run() {
+        const w = populated2(1);
+        for (const [field, good, bads] of [
+          ["confidence", [0, 1, 0.5], [-1e-3, 1.001, NaN, Infinity, "0.5", null]],
+          ["importance", [0, 1, 0.25], [-1, 2, -Infinity, NaN, "1"]],
+          ["emotionalImpact", [-1, 0, 1, -0.5], [-1.001, 1.001, NaN, Infinity, "0"]]
+        ]) {
+          for (const v of good) assert(validateMemoryRecord(validRecord(w, { [field]: v })).valid, field + "=" + v + " harus valid");
+          for (const v of bads) {
+            const res = validateMemoryRecord(validRecord(w, { [field]: v }));
+            assert(!res.valid && res.errors.some((e) => e.path === "memory." + field), field + "=" + String(v) + " harus ditolak");
+          }
+        }
+      }
+    },
+    {
+      name: "M2.3.0 \xA74 schema: string kosong/whitespace, content >2000, dan memoryType >64 ditolak; tepat di batas diterima",
+      run() {
+        const w = populated2(1);
+        assert(validateMemoryRecord(validRecord(w, { content: "x".repeat(MEMORY_CONTENT_MAX_LENGTH) })).valid);
+        assert(!validateMemoryRecord(validRecord(w, { content: "x".repeat(MEMORY_CONTENT_MAX_LENGTH + 1) })).valid);
+        assert(!validateMemoryRecord(validRecord(w, { content: "" })).valid);
+        assert(!validateMemoryRecord(validRecord(w, { content: "   " })).valid);
+        assert(validateMemoryRecord(validRecord(w, { memoryType: "t".repeat(MEMORY_TYPE_MAX_LENGTH) })).valid);
+        assert(!validateMemoryRecord(validRecord(w, { memoryType: "t".repeat(MEMORY_TYPE_MAX_LENGTH + 1) })).valid);
+        assert(!validateMemoryRecord(validRecord(w, { memoryType: "" })).valid);
+        assert(!validateMemoryRecord(validRecord(w, { id: "" })).valid);
+        assert(!validateMemoryRecord(validRecord(w, { ownerId: "  " })).valid);
+      }
+    },
+    {
+      name: "M2.3.0 \xA7ID: createMemoryId deterministik mem_<eventId> dan menolak input invalid",
+      run() {
+        assertEqual(createMemoryId("evt_000042"), "mem_evt_000042");
+        assertEqual(createMemoryId("evt_000042"), createMemoryId("evt_000042"));
+        for (const bad of ["", "   ", 42, null, void 0, {}]) {
+          assertThrows(() => createMemoryId(bad), void 0, "createMemoryId(" + String(bad) + ") harus menolak");
+        }
+      }
+    },
+    {
+      name: "M2.3.0 \xA77 schema provenance: reported tanpa sourceCharacterId atau source == owner ditolak",
+      run() {
+        const w = populated2(1);
+        const noSource = validateMemoryRecord(validRecord(w, { sourceType: "reported" }));
+        assert(!noSource.valid && noSource.errors.some((e) => e.path === "memory.sourceCharacterId"), JSON.stringify(noSource.errors));
+        const selfSource = validateMemoryRecord(validRecord(w, {
+          sourceType: "reported",
+          sourceCharacterId: "npc_000001"
+        }));
+        assert(!selfSource.valid && selfSource.errors.some((e) => e.path === "memory.sourceCharacterId"), JSON.stringify(selfSource.errors));
+        const badType = validateMemoryRecord(validRecord(w, { sourceType: "dengar-dengar" }));
+        assert(!badType.valid && badType.errors.some((e) => e.path === "memory.sourceType"));
+      }
+    },
+    {
+      name: "M2.3.0 \xA711 schema related IDs: duplikat/entry kosong ditolak; belief IDs hanya bentuk (opaque, tanpa verifikasi target)",
+      run() {
+        const w = populated2(3);
+        assert(validateMemoryRecord(validRecord(w, { relatedCharacterIds: [], relatedBeliefIds: [] })).valid, "array kosong sah");
+        assert(validateMemoryRecord(validRecord(w, {
+          relatedCharacterIds: ["npc_000002"],
+          relatedBeliefIds: ["belief-opaque-1", "belief-opaque-2"]
+        })).valid, "belief IDs opaque sah pada tahap ini");
+        const dupChars = validateMemoryRecord(validRecord(w, { relatedCharacterIds: ["npc_000002", "npc_000002"] }));
+        assert(!dupChars.valid && dupChars.errors.some((e) => e.path.includes("relatedCharacterIds")));
+        const dupBeliefs = validateMemoryRecord(validRecord(w, { relatedBeliefIds: ["b1", "b1"] }));
+        assert(!dupBeliefs.valid && dupBeliefs.errors.some((e) => e.path.includes("relatedBeliefIds")));
+        assert(!validateMemoryRecord(validRecord(w, { relatedCharacterIds: [""] })).valid);
+        assert(!validateMemoryRecord(validRecord(w, { relatedBeliefIds: [7] })).valid);
+        assert(!validateMemoryRecord(validRecord(w, { relatedCharacterIds: "npc_000002" })).valid);
+      }
+    },
+    {
+      name: "M2.3.0 \xA7schema WorkingMemoryEntry: bentuk valid; kosong/>8/duplikat/tick rusak/field asing ditolak",
+      run() {
+        assert(validateWorkingMemoryEntry({ ownerId: "npc_000001", memoryIds: ["mem_a"], lastUpdatedTick: 0 }).valid);
+        assertEqual(validateWorkingMemoryIds(["a", "b"], "memoryIds", { allowEmpty: true }).valid, true);
+        const invalids = [
+          { ownerId: "npc_000001", memoryIds: [], lastUpdatedTick: 0 },
+          { ownerId: "npc_000001", memoryIds: Array.from({ length: MAX_WORKING_MEMORY_ITEMS + 1 }, (_, i) => "mem_" + i), lastUpdatedTick: 0 },
+          { ownerId: "npc_000001", memoryIds: ["mem_a", "mem_a"], lastUpdatedTick: 0 },
+          { ownerId: "npc_000001", memoryIds: ["mem_a"], lastUpdatedTick: -1 },
+          { ownerId: "npc_000001", memoryIds: ["mem_a"], lastUpdatedTick: 1.5 },
+          { ownerId: "npc_000001", memoryIds: ["mem_a"], lastUpdatedTick: 0, tick: 0 },
+          { memoryIds: ["mem_a"], lastUpdatedTick: 0 }
+        ];
+        for (const entry of invalids) {
+          assert(!validateWorkingMemoryEntry(entry).valid, JSON.stringify(entry) + " harus ditolak");
+        }
+        assert(validateWorkingMemoryEntry({
+          ownerId: "npc_000001",
+          memoryIds: Array.from({ length: MAX_WORKING_MEMORY_ITEMS }, (_, i) => "mem_" + i),
+          lastUpdatedTick: 120
+        }).valid, "tepat 8 referensi sah");
+      }
+    },
+    {
+      name: "M2.3.0 \xA7state: state dengan memory & working set valid lolos validateWorldState tanpa error",
+      run() {
+        const w = populated2(3);
+        const stored = storeMemory(w, storeInput({ relatedCharacterIds: ["npc_000002"] }));
+        assert(stored.ok, JSON.stringify(stored.errors));
+        assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [stored.memory.id] }).ok);
+        assertDeepEqual(validateWorldState(w.getState()), []);
+      }
+    },
+    {
+      name: "M2.3.0 \xA7state refs: owner/location/source/related tak dikenal dan duplikasi ID memory ditolak",
+      run() {
+        const w = populated2(3);
+        assert(storeMemory(w, storeInput()).ok);
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.memories[0].ownerId = "npc_999999";
+        }), "state.memories[0].ownerId", "owner tak dikenal");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.memories[0].locationId = "tempat_hantu";
+        }), "state.memories[0].locationId", "lokasi tak dikenal");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.memories[0].sourceCharacterId = "npc_999999";
+        }), "state.memories[0].sourceCharacterId", "source tak dikenal");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.memories[0].relatedCharacterIds = ["npc_999999"];
+        }), "state.memories[0].relatedCharacterIds", "related tak dikenal");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.memories.push(canonicalClone(s.memories[0]));
+        }), "duplikat", "ID memory duplikat");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.memories[0].confidence = 2;
+        }), "confidence", "confidence di luar rentang tetap tertangkap di level state");
+      }
+    },
+    {
+      name: "M2.3.0 \xA7state refs: eventId sumber tak tercatat, timestamp masa depan, dan timestamp salah kalender ditolak",
+      run() {
+        const w = populated2(3);
+        assert(storeMemory(w, storeInput()).ok);
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.memories[0].eventId = "evt_999999";
+        }), "state.memories[0].eventId", "event sumber tak ada");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.memories[0].timestamp = w.clock.fromTick(s.currentTime.tick + 61);
+        }), "melampaui tick dunia", "timestamp masa depan");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.memories[0].timestamp = { tick: s.currentTime.tick };
+        }), "tidak valid menurut kalender", "timestamp salah kalender");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.memories = "bukan-array";
+        }), "state.memories harus berupa array", "memories bukan array");
+      }
+    },
+    {
+      name: "M2.3.0 \xA7state working refs: owner ganda, referensi hilang/milik orang lain, >8, dan tick masa depan ditolak",
+      run() {
+        const w = populated2(3);
+        const a = storeMemory(w, storeInput()).memory;
+        const b = storeMemory(w, storeInput({ ownerId: "npc_000002", content: "Memory milik npc kedua." })).memory;
+        assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [a.id] }).ok);
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.workingMemories.push({ ownerId: "npc_000001", memoryIds: [a.id], lastUpdatedTick: 0 });
+        }), "duplikat", "satu entry per owner");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.workingMemories[0].memoryIds = [b.id];
+        }), "milik owner lain", "memory orang lain");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.workingMemories[0].memoryIds = ["mem_hantu"];
+        }), "state.workingMemories[0].memoryIds", "referensi hilang");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.workingMemories[0].ownerId = "npc_999999";
+        }), "state.workingMemories[0].ownerId", "owner entry tak dikenal");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.workingMemories[0].lastUpdatedTick = s.currentTime.tick + 10;
+        }), "melampaui tick dunia", "lastUpdatedTick masa depan");
+        assertStateErrorsContain(tamperedState(w, (s) => {
+          s.workingMemories[0].memoryIds = [];
+        }), "state.workingMemories[0].memoryIds", "entry kosong tidak sah tersimpan");
+      }
+    },
+    {
+      name: "M2.3.0 \xA738 snapshot: initial state & snapshot lama tanpa memory keys \u2014 tanpa default sintetis, restore hash identik",
+      run() {
+        const fresh = manager6(4242);
+        const freshState = fresh.getState();
+        assert(
+          !("memories" in freshState) && !("workingMemories" in freshState),
+          "constructor awal tidak boleh membuat memory keys (golden M0)"
+        );
+        const w = populated2(3);
+        const snap = JSON.parse(JSON.stringify(w.snapshot()));
+        assert(!("memories" in snap.state) && !("workingMemories" in snap.state));
+        const restored = WorldManager.restore(snap);
+        assertEqual(restored.hash(), snap.stateHash, "restore snapshot tanpa memory fields: hash sama");
+        assert(
+          !("memories" in restored.getState()) && !("workingMemories" in restored.getState()),
+          "restore tidak boleh menyuntikkan default sintetis"
+        );
+        assertDeepEqual(restored.getMemories("npc_000001"), []);
+        assertDeepEqual(restored.getWorkingMemory("npc_000001"), []);
+        const old = JSON.parse(JSON.stringify(snap));
+        old.engineVersion = "m2.2.3";
+        old.stateHash = computeHash(old.state);
+        const restoredOld = WorldManager.restore(old);
+        assertEqual(restoredOld.hash(), old.stateHash);
+        assert(!("memories" in restoredOld.getState()));
+      }
+    },
+    {
+      name: "M2.3.0 \xA736 snapshot: snapshot dengan memory records & working set valid restore dengan hash sama",
+      run() {
+        const w = populated2(3);
+        const m1 = storeMemory(w, storeInput()).memory;
+        const m2 = storeMemory(w, storeInput({ content: "Pesan kedua untuk diingat." })).memory;
+        assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [m2.id, m1.id] }).ok);
+        const snap = JSON.parse(JSON.stringify(w.snapshot()));
+        const restored = WorldManager.restore(snap);
+        assertEqual(restored.hash(), snap.stateHash);
+        assertDeepEqual(restored.getMemories("npc_000001"), w.getMemories("npc_000001"));
+        assertDeepEqual(restored.getWorkingMemory("npc_000001"), w.getWorkingMemory("npc_000001"));
+      }
+    },
+    {
+      name: "M2.3.0 \xA737 snapshot rusak: memory korup ditolak utuh, manager aktif tidak berubah (tanpa restore parsial)",
+      run() {
+        const w = populated2(3);
+        assert(storeMemory(w, storeInput()).ok);
+        const host = populated2(2, 777);
+        const hashBefore = host.hash();
+        const broken = JSON.parse(JSON.stringify(w.snapshot()));
+        broken.state.memories.push(canonicalClone(broken.state.memories[0]));
+        broken.stateHash = computeHash(broken.state);
+        assert(validateSnapshot(broken).length > 0, "snapshot korup harus terdeteksi validator");
+        assertThrows(() => WorldManager.restore(broken));
+        assertThrows(() => host.loadSnapshot(broken));
+        assertEqual(host.hash(), hashBefore, "manager aktif tidak berubah setelah penolakan");
+        const brokenRef = JSON.parse(JSON.stringify(w.snapshot()));
+        brokenRef.state.workingMemories = [{ ownerId: "npc_000001", memoryIds: ["mem_hantu"], lastUpdatedTick: 0 }];
+        brokenRef.stateHash = computeHash(brokenRef.state);
+        assertThrows(() => WorldManager.restore(brokenRef));
+      }
+    },
+    {
+      name: "M2.3.0 \xA717 read API: clone (bukan referensi internal), insertion order, kontrak null/TypeError",
+      run() {
+        const w = populated2(3);
+        const a = storeMemory(w, storeInput({ content: "Pertama." })).memory;
+        const b = storeMemory(w, storeInput({ content: "Kedua." })).memory;
+        const c = storeMemory(w, storeInput({ ownerId: "npc_000002", content: "Milik orang lain." })).memory;
+        assertDeepEqual(w.getMemories("npc_000001").map((r) => r.id), [a.id, b.id], "insertion order stabil");
+        assertDeepEqual(w.getMemories("npc_000002").map((r) => r.id), [c.id]);
+        assertDeepEqual(w.getMemories("npc_000003"), [], "owner terdaftar tanpa memory \u2192 []");
+        assertEqual(w.getMemories("npc_999999"), null, "owner tak dikenal \u2192 null");
+        assertEqual(w.getMemory("mem_evt_999999"), null, "memory tak dikenal \u2192 null");
+        const copy = w.getMemory(a.id);
+        copy.content = "diubah dari luar";
+        copy.relatedCharacterIds.push("npc_000002");
+        assertEqual(w.getMemory(a.id).content, "Pertama.", "getMemory mengembalikan clone");
+        assertDeepEqual(w.getMemory(a.id).relatedCharacterIds, []);
+        const list = w.getMemories("npc_000001");
+        list[0].content = "diubah";
+        list.pop();
+        assertEqual(w.getMemories("npc_000001").length, 2, "getMemories mengembalikan clone");
+        for (const bad of ["", "   ", 42, null, void 0]) {
+          assertThrows(() => w.getMemory(bad), void 0, "getMemory invalid harus TypeError");
+          assertThrows(() => w.getMemories(bad), void 0, "getMemories invalid harus TypeError");
+          assertThrows(() => w.getWorkingMemory(bad), void 0, "getWorkingMemory invalid harus TypeError");
+        }
+        assertEqual(w.getWorkingMemory("npc_999999"), null);
+        assertDeepEqual(w.getWorkingMemory("npc_000001"), [], "working set kosong \u2192 []");
+        const h = w.hash();
+        w.getMemory(a.id);
+        w.getMemories("npc_000001");
+        w.getWorkingMemory("npc_000001");
+        assertEqual(w.hash(), h);
+      }
+    },
+    {
+      name: "M2.3.0 \xA7read API working: getWorkingMemory mengembalikan record sesuai urutan memoryIds",
+      run() {
+        const w = populated2(3);
+        const a = storeMemory(w, storeInput({ content: "A." })).memory;
+        const b = storeMemory(w, storeInput({ content: "B." })).memory;
+        const cc = storeMemory(w, storeInput({ content: "C." })).memory;
+        assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [cc.id, a.id, b.id] }).ok);
+        assertDeepEqual(w.getWorkingMemory("npc_000001").map((r) => r.id), [cc.id, a.id, b.id]);
+        assertDeepEqual(w.getWorkingMemory("npc_000001"), [cc, a, b]);
+        const ws = w.getWorkingMemory("npc_000001");
+        ws[0].content = "diubah";
+        assertEqual(w.getWorkingMemory("npc_000001")[0].content, "C.", "getWorkingMemory clone");
+        assertEqual(
+          stableStringify(w.getState().workingMemories),
+          stableStringify([{ ownerId: "npc_000001", memoryIds: [cc.id, a.id, b.id], lastUpdatedTick: w.getState().currentTime.tick }])
+        );
+      }
+    }
+  ];
+}
+
+// ws:ws:src/living-world/tests/memory-simulation.test.js
+function manager7(seed = 12345) {
+  return new WorldManager({ worldId: "m230-village", seed });
+}
+function populated3(count = 3, seed = 12345) {
+  const w = manager7(seed);
+  assert(generatePopulation(w, count).ok);
+  return w;
+}
+function storeInput2(over = {}) {
+  return {
+    ownerId: "npc_000001",
+    content: "Melihat kebakaran kecil di dekat workshop.",
+    memoryType: "episode",
+    sourceType: "direct",
+    confidence: 0.8,
+    importance: 0.5,
+    emotionalImpact: -0.2,
+    relatedCharacterIds: [],
+    relatedBeliefIds: [],
+    ...over
+  };
+}
+function storeOk(w, over = {}) {
+  const res = storeMemory(w, storeInput2(over));
+  assert(res.ok, JSON.stringify(res.errors));
+  return res;
+}
+function memoryScenario() {
+  const w = manager7(11223);
+  const startSnap = w.snapshot();
+  assert(generatePopulation(w, 3).ok);
+  const popEventId = w.getState().eventLog.find((e) => e.type === "NPC_POPULATION_CREATED").id;
+  const m1 = storeOk(w, { eventId: popEventId }).memory;
+  w.advanceHours(2);
+  const m2 = storeOk(w, {
+    content: "B: laporan kebakaran dari npc_000002.",
+    sourceType: "reported",
+    sourceCharacterId: "npc_000002",
+    relatedCharacterIds: ["npc_000002"],
+    locationId: "village-home"
+  }).memory;
+  assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [m2.id, m1.id] }).ok);
+  w.advanceHours(1);
+  assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [m1.id] }).ok);
+  const m3 = storeOk(w, { ownerId: "npc_000002", content: "C: ingatan milik npc_000002." }).memory;
+  assert(setWorkingMemory(w, { ownerId: "npc_000002", memoryIds: [m3.id] }).ok);
+  const finalState = w.getState();
+  const events = canonicalClone(finalState.eventLog.slice(startSnap.state.eventLog.length));
+  return { w, startSnap, events, finalState, m1, m2, m3 };
+}
+function tamperedScenario(mutator) {
+  const f = memoryScenario();
+  const events = canonicalClone(f.events);
+  mutator(events, f);
+  const res = replayEvents(f.startSnap, events, { expectedState: f.finalState });
+  return { ...f, res };
+}
+function assertReplayRejected3(res, needle) {
+  assert(!res.ok, "replay harus gagal");
+  assertEqual(res.firstFailure.code, "REPLAY_REDUCER_FAILED");
+  assert(
+    res.firstFailure.message.includes(needle),
+    needle + " tidak ditemukan dalam: " + res.firstFailure.message
+  );
+}
+function getMemorySimulationTests() {
+  return [
+    {
+      name: "M2.3.0 \xA712-13 store: satu event MEMORY_STORED dan satu record append-only, target tepat [ownerId]",
+      run() {
+        const w = populated3(3);
+        const logBefore = w.getState().eventLog.length;
+        const res = storeOk(w);
+        assertEqual(w.getState().eventLog.length, logBefore + 1);
+        assertEqual(res.event.type, "MEMORY_STORED");
+        assertDeepEqual(res.event.targetIds, ["npc_000001"]);
+        assertDeepEqual(res.event.payload, res.memory, "payload adalah MemoryRecord lengkap");
+        assertDeepEqual(w.getMemories("npc_000001"), [res.memory]);
+        assertDeepEqual(w.getState().memories, [res.memory]);
+        assertEqual(w.revision, res.eventLog?.length ? w.revision : w.revision);
+      }
+    },
+    {
+      name: "M2.3.0 \xA713-14 store: ID deterministik mem_<event.id>, timestamp dari waktu dunia saat ini",
+      run() {
+        const w = populated3(3);
+        const res = storeOk(w);
+        assertEqual(res.memory.id, "mem_" + res.event.id);
+        assertEqual(res.memory.id, createMemoryId(res.event.id));
+        assertDeepEqual(res.memory.timestamp, w.currentTime);
+        w.advanceHours(5);
+        const res2 = storeOk(w, { content: "Sesudah lima jam." });
+        assertEqual(res2.memory.timestamp.tick, 300);
+        assertEqual(res2.memory.id, "mem_" + res2.event.id);
+      }
+    },
+    {
+      name: "M2.3.0 \xA7store reported/inferred: provenance dan referensi tercatat utuh pada record",
+      run() {
+        const w = populated3(3);
+        const popId = w.getState().eventLog.find((e) => e.type === "NPC_POPULATION_CREATED").id;
+        const r1 = storeOk(w, {
+          sourceType: "reported",
+          sourceCharacterId: "npc_000002",
+          relatedCharacterIds: ["npc_000002", "npc_000003"],
+          relatedBeliefIds: ["belief-x"],
+          locationId: "village-workshop",
+          eventId: popId
+        });
+        assertEqual(r1.memory.sourceType, "reported");
+        assertEqual(r1.memory.sourceCharacterId, "npc_000002");
+        assertEqual(r1.memory.eventId, popId);
+        assertDeepEqual(r1.memory.relatedCharacterIds, ["npc_000002", "npc_000003"]);
+        const r2 = storeOk(w, { sourceType: "inferred", content: "Kesimpulan dari pengamatan." });
+        assertEqual(r2.memory.sourceType, "inferred");
+        assert(
+          !("eventId" in r2.memory) && !("locationId" in r2.memory) && !("sourceCharacterId" in r2.memory),
+          "field opsional yang tidak diberikan tidak muncul di record"
+        );
+      }
+    },
+    {
+      name: "M2.3.0 \xA715 store: input caller tidak dimutasi dan tidak dipegang referensinya; record append-only immutable",
+      run() {
+        const w = populated3(3);
+        const input = storeInput2({ relatedCharacterIds: ["npc_000002"] });
+        const inputBefore = canonicalClone(input);
+        const res = storeOk(w, input);
+        assertDeepEqual(input, inputBefore, "input caller tidak boleh berubah");
+        input.relatedCharacterIds.push("npc_000003");
+        input.content = "diubah sesudah store";
+        const stored = w.getMemory(res.memory.id);
+        assertDeepEqual(stored.relatedCharacterIds, ["npc_000002"]);
+        assertEqual(stored.content, inputBefore.content);
+        const first = canonicalClone(stored);
+        storeOk(w, { content: "Record kedua." });
+        assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [] }).ok === true);
+        assertDeepEqual(w.getMemory(res.memory.id), first, "record pertama tidak berubah oleh store/working update berikutnya");
+      }
+    },
+    {
+      name: "M2.3.0 \xA7store kontrak input: id/timestamp/field asing/missing ditolak sebelum event dibuat",
+      run() {
+        const w = populated3(3);
+        const seqBefore = w.getState().nextEventSeq;
+        assertThrows(() => storeMemory(w, storeInput2({ id: "mem_palsu" })), "field tidak dikenal");
+        assertThrows(() => storeMemory(w, storeInput2({ timestamp: { tick: 0 } })), "field tidak dikenal");
+        assertThrows(() => storeMemory(w, storeInput2({ asing: 1 })), "field tidak dikenal");
+        const missing = storeInput2();
+        delete missing.content;
+        assertThrows(() => storeMemory(w, missing), "field wajib");
+        assertThrows(() => storeMemory(w, null));
+        assertThrows(() => storeMemory(w, "bukan-objek"));
+        assertEqual(w.getState().nextEventSeq, seqBefore, "penolakan input tidak membakar seq");
+        assert(!("memories" in w.getState()), "penolakan tidak membuat koleksi");
+      }
+    },
+    {
+      name: "M2.3.0 \xA7store referensi: owner/source/related/location/eventId tak dikenal ditolak dengan kode eksplisit, state utuh",
+      run() {
+        const w = populated3(3);
+        const hashBefore = w.hash();
+        assertThrows(() => storeMemory(w, storeInput2({ ownerId: "npc_999999" })), "MEMORY_OWNER_NOT_FOUND");
+        assertThrows(() => storeMemory(w, storeInput2({ sourceType: "reported", sourceCharacterId: "npc_999999" })), "MEMORY_SOURCE_CHARACTER_NOT_FOUND");
+        assertThrows(() => storeMemory(w, storeInput2({ relatedCharacterIds: ["npc_000002", "hantu"] })), "MEMORY_RELATED_CHARACTER_NOT_FOUND");
+        assertThrows(() => storeMemory(w, storeInput2({ locationId: "tempat_hantu" })), "MEMORY_LOCATION_NOT_FOUND");
+        assertThrows(() => storeMemory(w, storeInput2({ eventId: "evt_999999" })), "MEMORY_SOURCE_EVENT_NOT_FOUND");
+        assertThrows(() => storeMemory(w, storeInput2({ sourceType: "reported" })), "sourceCharacterId wajib");
+        assertThrows(() => storeMemory(w, storeInput2({ sourceType: "reported", sourceCharacterId: "npc_000001" })), "selain owner");
+        assertEqual(w.hash(), hashBefore, "semua penolakan tidak mengubah state");
+      }
+    },
+    {
+      name: "M2.3.0 \xA7store rentang: confidence/importance/emotionalImpact dan panjang string ditegakkan service",
+      run() {
+        const w = populated3(3);
+        const hashBefore = w.hash();
+        assertThrows(() => storeMemory(w, storeInput2({ confidence: 1.001 })));
+        assertThrows(() => storeMemory(w, storeInput2({ confidence: NaN })));
+        assertThrows(() => storeMemory(w, storeInput2({ importance: -0.1 })));
+        assertThrows(() => storeMemory(w, storeInput2({ emotionalImpact: 1.5 })));
+        assertThrows(() => storeMemory(w, storeInput2({ content: "x".repeat(2001) })));
+        assertThrows(() => storeMemory(w, storeInput2({ memoryType: "t".repeat(65) })));
+        assertThrows(() => storeMemory(w, storeInput2({ relatedCharacterIds: ["npc_000002", "npc_000002"] })), "duplikat");
+        assertEqual(w.hash(), hashBefore);
+        const edge = storeOk(w, storeInput2({ confidence: 0, importance: 1, emotionalImpact: -1 }));
+        assertEqual(edge.memory.confidence, 0);
+        assertEqual(edge.memory.emotionalImpact, -1);
+      }
+    },
+    {
+      name: "M2.3.0 \xA716 transaksi gagal: dispatch record korup di-rollback penuh (memories/revision/nextEventSeq/hash tetap)",
+      run() {
+        const w = populated3(2);
+        const before = {
+          hash: w.hash(),
+          revision: w.revision,
+          seq: w.getState().nextEventSeq,
+          log: w.getState().eventLog.length
+        };
+        const probe = w.createEvent({ type: "MEMORY_STORED", targetIds: ["npc_000001"], payload: {} });
+        const bad = {
+          ...storeInput2({ confidence: 2 }),
+          id: createMemoryId(probe.id),
+          timestamp: canonicalClone(w.currentTime)
+        };
+        const ev2 = w.createEvent({ type: "MEMORY_STORED", targetIds: ["npc_000001"], payload: bad });
+        assertEqual(ev2.id, probe.id, "createEvent tidak mengonsumsi seq");
+        const res = w.dispatch(ev2, (draft) => {
+          if (!Array.isArray(draft.memories)) draft.memories = [];
+          draft.memories.push(canonicalClone(bad));
+        });
+        assert(!res.ok, "transaksi record korup harus gagal resmi");
+        assertEqual(w.hash(), before.hash);
+        assertEqual(w.revision, before.revision);
+        assertEqual(w.getState().nextEventSeq, before.seq, "seq rollback mengikuti perilaku TransactionManager");
+        assertEqual(w.getState().eventLog.length, before.log);
+        assert(!("memories" in w.getState()), "tidak ada koleksi parsial pasca-rollback");
+      }
+    },
+    {
+      name: "M2.3.0 \xA718 RNG: store dan working update tidak mengonsumsi RNG manager",
+      run() {
+        const w = populated3(3);
+        const rngBefore = stableStringify(w.rng.getState());
+        const m = storeOk(w).memory;
+        assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [m.id] }).ok);
+        assertEqual(stableStringify(w.rng.getState()), rngBefore);
+      }
+    },
+    {
+      name: "M2.3.0 \xA719 working: set valid menerbitkan WORKING_MEMORY_UPDATED dan urutan input dipertahankan persis",
+      run() {
+        const w = populated3(3);
+        const a = storeOk(w, { content: "A." }).memory;
+        const b = storeOk(w, { content: "B." }).memory;
+        const c = storeOk(w, { content: "C." }).memory;
+        const res = setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [c.id, a.id, b.id] });
+        assert(res.ok);
+        assertEqual(res.event.type, "WORKING_MEMORY_UPDATED");
+        assertDeepEqual(res.event.targetIds, ["npc_000001"]);
+        assertDeepEqual(res.event.payload, { ownerId: "npc_000001", memoryIds: [c.id, a.id, b.id] });
+        assertDeepEqual(w.getWorkingMemory("npc_000001").map((r) => r.id), [c.id, a.id, b.id]);
+        assertDeepEqual(res.workingMemory.map((r) => r.id), [c.id, a.id, b.id]);
+        const entry = w.getState().workingMemories.find((e) => e.ownerId === "npc_000001");
+        assertEqual(entry.lastUpdatedTick, w.getState().currentTime.tick);
+      }
+    },
+    {
+      name: "M2.3.0 \xA720-22 working: memory orang lain, ID tak dikenal, duplikat, dan >8 ditolak; tepat 8 diterima",
+      run() {
+        const w = populated3(3, 999);
+        const others = storeOk(w, { ownerId: "npc_000002", content: "Milik npc2." }).memory;
+        const mine = [];
+        for (let i = 0; i < 9; i++) mine.push(storeOk(w, { content: "Milikku " + i + "." }).memory);
+        const hashBefore = w.hash();
+        assertThrows(() => setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [others.id] }), "WORKING_MEMORY_OWNER_MISMATCH");
+        assertThrows(() => setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: ["mem_evt_999999"] }), "WORKING_MEMORY_REFERENCE_NOT_FOUND");
+        assertThrows(() => setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [mine[0].id, mine[0].id] }), "memoryIds");
+        assertThrows(() => setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: mine.map((x) => x.id) }), "memoryIds");
+        assertEqual(w.hash(), hashBefore, "semua penolakan working tidak mengubah state");
+        const eight = setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: mine.slice(0, 8).map((x) => x.id) });
+        assert(eight.ok, "tepat 8 referensi diterima");
+        assertEqual(w.getWorkingMemory("npc_000001").length, 8);
+      }
+    },
+    {
+      name: "M2.3.0 \xA724 working: perubahan urutan saja dianggap perubahan (event baru, tick diperbarui)",
+      run() {
+        const w = populated3(3);
+        const a = storeOk(w, { content: "A." }).memory;
+        const b = storeOk(w, { content: "B." }).memory;
+        assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [a.id, b.id] }).ok);
+        w.advanceHours(1);
+        const revBefore = w.revision;
+        const res = setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [b.id, a.id] });
+        assert(res.ok && res.event, "reorder harus menerbitkan event");
+        assertEqual(w.revision, revBefore + 1);
+        const entry = w.getState().workingMemories.find((e) => e.ownerId === "npc_000001");
+        assertEqual(entry.lastUpdatedTick, 60);
+        assertDeepEqual(entry.memoryIds, [b.id, a.id]);
+      }
+    },
+    {
+      name: "M2.3.0 \xA725,27 working no-op: set sama dan clear-saat-kosong sukses tanpa event/revision/hash baru",
+      run() {
+        const w = populated3(3);
+        const a = storeOk(w).memory;
+        assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [a.id] }).ok);
+        const before = { hash: w.hash(), revision: w.revision, seq: w.getState().nextEventSeq };
+        const same = setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [a.id] });
+        assert(same.ok && same.event === null, "set identik adalah no-op eksplisit");
+        assertDeepEqual(same.workingMemory.map((r) => r.id), [a.id]);
+        const clearEmpty = setWorkingMemory(w, { ownerId: "npc_000002", memoryIds: [] });
+        assert(clearEmpty.ok && clearEmpty.event === null, "clear tanpa entry adalah no-op");
+        assertDeepEqual(clearEmpty.workingMemory, []);
+        assertEqual(w.hash(), before.hash);
+        assertEqual(w.revision, before.revision);
+        assertEqual(w.getState().nextEventSeq, before.seq);
+      }
+    },
+    {
+      name: "M2.3.0 \xA726 working clear: set kosong menghapus entry (long-term records utuh)",
+      run() {
+        const w = populated3(3);
+        const a = storeOk(w).memory;
+        assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [a.id] }).ok);
+        const res = setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [] });
+        assert(res.ok && res.event, "clear dengan entry existing menerbitkan event");
+        assert(!w.getState().workingMemories.some((e) => e.ownerId === "npc_000001"), "entry terhapus, bukan array kosong");
+        assertDeepEqual(w.getWorkingMemory("npc_000001"), []);
+        assertDeepEqual(w.getMemories("npc_000001").map((r) => r.id), [a.id], "long-term memory tidak terhapus oleh clear working");
+        assertDeepEqual(res.workingMemory, []);
+      }
+    },
+    {
+      name: "M2.3.0 \xA728 working: satu entry per owner; dua owner independen",
+      run() {
+        const w = populated3(3);
+        const a = storeOk(w, { content: "A1." }).memory;
+        const b = storeOk(w, { content: "A2." }).memory;
+        const c = storeOk(w, { ownerId: "npc_000002", content: "B1." }).memory;
+        setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [a.id] });
+        setWorkingMemory(w, { ownerId: "npc_000002", memoryIds: [c.id] });
+        setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [b.id, a.id] });
+        const entries = w.getState().workingMemories;
+        assertEqual(entries.length, 2, "tepat satu entry per owner");
+        assertDeepEqual(entries.map((e) => e.ownerId).sort(), ["npc_000001", "npc_000002"]);
+        assertDeepEqual(w.getWorkingMemory("npc_000001").map((r) => r.id), [b.id, a.id]);
+        assertDeepEqual(w.getWorkingMemory("npc_000002").map((r) => r.id), [c.id]);
+      }
+    },
+    {
+      name: "M2.3.0 \xA7working kontrak: tick/timestamp/field asing di input dan owner tak dikenal ditolak",
+      run() {
+        const w = populated3(3);
+        const a = storeOk(w).memory;
+        assertThrows(() => setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [a.id], tick: 0 }), "field tidak dikenal");
+        assertThrows(() => setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [a.id], timestamp: { tick: 0 } }), "field tidak dikenal");
+        assertThrows(() => setWorkingMemory(w, { ownerId: "npc_999999", memoryIds: [] }), "WORKING_MEMORY_OWNER_NOT_FOUND");
+        assertThrows(() => setWorkingMemory(w, { ownerId: "npc_000001" }));
+        assertThrows(() => setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: a.id }));
+        assertThrows(() => setWorkingMemory(w, null));
+      }
+    },
+    {
+      name: "M2.3.0 \xA729-30 replay: MEMORY_STORED & WORKING_MEMORY_UPDATED merekonstruksi state identik (hash sama)",
+      run() {
+        const f = memoryScenario();
+        const res = replayEvents(f.startSnap, f.events, { expectedState: f.finalState });
+        assert(res.ok, JSON.stringify(res.firstFailure ?? res.firstDifference));
+        assertEqual(res.finalHash, f.w.hash());
+        assertDeepEqual(res.state.memories, f.finalState.memories);
+        assertDeepEqual(res.state.workingMemories, f.finalState.workingMemories);
+        assertDeepEqual(res.state.emotions, f.finalState.emotions);
+      }
+    },
+    {
+      name: "M2.3.0 \xA733 replay deterministik: dua replay identik penuh",
+      run() {
+        const f = memoryScenario();
+        const r1 = replayEvents(f.startSnap, f.events);
+        const r2 = replayEvents(f.startSnap, f.events);
+        assert(r1.ok && r2.ok);
+        assertEqual(r1.finalHash, r2.finalHash);
+        assertDeepEqual(r1, r2);
+      }
+    },
+    {
+      name: "M2.3.0 \xA731 replay tamper payload: confidence korup ditolak atomik (MEMORY_RECORD_INVALID), tanpa record parsial",
+      run() {
+        const { res, f } = {};
+        const t = tamperedScenario((events) => {
+          const ev2 = events.find((e) => e.type === "MEMORY_STORED");
+          ev2.payload.confidence = 2;
+        });
+        assertReplayRejected3(t.res, "MEMORY_RECORD_INVALID");
+        const storedIndex = t.events.findIndex((e) => e.type === "MEMORY_STORED");
+        assertEqual(t.res.applied, storedIndex, "hanya event sebelum MEMORY_STORED yang teraplikasi");
+        assertEqual((t.res.state.memories ?? []).length, 0, "tidak ada record parsial");
+        assertEqual(t.res.state.characters.length, 3);
+      }
+    },
+    {
+      name: "M2.3.0 \xA731 replay tamper target & ID palsu ditolak (MEMORY_TARGET_MISMATCH / MEMORY_ID_MISMATCH)",
+      run() {
+        const t1 = tamperedScenario((events) => {
+          events.find((e) => e.type === "MEMORY_STORED").targetIds = ["npc_000002"];
+        });
+        assertReplayRejected3(t1.res, "MEMORY_TARGET_MISMATCH");
+        const t2 = tamperedScenario((events) => {
+          events.find((e) => e.type === "MEMORY_STORED").payload.id = "mem_palsu";
+        });
+        assertReplayRejected3(t2.res, "MEMORY_ID_MISMATCH");
+      }
+    },
+    {
+      name: "M2.3.0 \xA731 replay tamper timestamp & referensi sumber ditolak",
+      run() {
+        const t = tamperedScenario((events, f) => {
+          const ev2 = events.find((e) => e.type === "MEMORY_STORED");
+          ev2.payload.timestamp = f.w.clock.fromTick(60);
+        });
+        assertReplayRejected3(t.res, "MEMORY_TIMESTAMP_MISMATCH");
+        const t2 = tamperedScenario((events) => {
+          events.find((e) => e.type === "MEMORY_STORED").payload.eventId = "evt_999999";
+        });
+        assertReplayRejected3(t2.res, "MEMORY_SOURCE_EVENT_NOT_FOUND");
+        const t3 = tamperedScenario((events) => {
+          const ev2 = events.find((e) => e.type === "MEMORY_STORED");
+          ev2.payload.relatedCharacterIds = ["npc_999999"];
+        });
+        assertReplayRejected3(t3.res, "MEMORY_RELATED_CHARACTER_NOT_FOUND");
+      }
+    },
+    {
+      name: "M2.3.0 \xA731 replay tamper working: ownership mismatch dan duplikat ID ditolak",
+      run() {
+        const t = tamperedScenario((events, f) => {
+          const ev2 = events.find((e) => e.type === "WORKING_MEMORY_UPDATED" && e.targetIds[0] === "npc_000002");
+          ev2.payload.memoryIds = [f.m1.id];
+        });
+        assertReplayRejected3(t.res, "WORKING_MEMORY_OWNER_MISMATCH");
+        const t2 = tamperedScenario((events) => {
+          const ev2 = events.find((e) => e.type === "WORKING_MEMORY_UPDATED");
+          ev2.payload.memoryIds = [ev2.payload.memoryIds[0], ev2.payload.memoryIds[0]];
+        });
+        assertReplayRejected3(t2.res, "WORKING_MEMORY_IDS_INVALID");
+      }
+    },
+    {
+      name: "M2.3.0 \xA732 replay: event WORKING_MEMORY_UPDATED no-op buatan ditolak (WORKING_MEMORY_NOOP)",
+      run() {
+        const f = memoryScenario();
+        const events = canonicalClone(f.events);
+        const setEvent = events.find((e) => e.type === "WORKING_MEMORY_UPDATED" && e.targetIds[0] === "npc_000002");
+        const forged = canonicalClone(setEvent);
+        forged.id = "evt_000900";
+        events.push(forged);
+        const res = replayEvents(f.startSnap, events);
+        assertReplayRejected3(res, "WORKING_MEMORY_NOOP");
+        assertEqual(res.applied, f.events.length, "semua event asli teraplikasi; event no-op buatan gagal utuh");
+      }
+    },
+    {
+      name: "M2.3.0 \xA734 replay historis: event lama tanpa memory tetap kompatibel; M2.2.3 API tidak menyentuh memories",
+      run() {
+        const w = manager7(2468);
+        const startSnap = w.snapshot();
+        assert(generatePopulation(w, 3).ok);
+        w.advanceHours(3);
+        const events = canonicalClone(w.getState().eventLog.slice(startSnap.state.eventLog.length));
+        const res = replayEvents(startSnap, events, { expectedState: w.getState() });
+        assert(res.ok && res.finalHash === w.hash());
+        assert(!("memories" in res.state));
+        const f = memoryScenario();
+        const compat = replayEventsWithEmotionMigration(f.startSnap, f.events);
+        assert(compat.ok);
+        assertEqual(compat.compatibilityMigration.applied, false, "snapshot m2.3.0 bukan pra-emosi: tanpa migrasi emosi");
+        assertDeepEqual(compat.state.memories, f.finalState.memories, "memories dipertahankan oleh jalur M2.2.3");
+        assertEqual(compat.finalHash, compat.historicalReplayHash);
+      }
+    },
+    {
+      name: "M2.3.0 \xA742 scheduler: memory tidak memengaruhi action selection (outcome 30 hari identik dengan kontrol)",
+      run() {
+        function schedWorld(withMemory) {
+          const w = populated3(3, 555);
+          if (withMemory) {
+            const m = storeOk(w, { content: "Ingatan pengganggu scheduler." }).memory;
+            assert(setWorkingMemory(w, { ownerId: "npc_000001", memoryIds: [m.id] }).ok);
+          }
+          const res = advanceLifeSimulation(w, 24 * 30);
+          return { w, res };
+        }
+        const control = schedWorld(false);
+        const memoryWorld = schedWorld(true);
+        assertEqual(memoryWorld.res.actionCount, control.res.actionCount);
+        assertEqual(memoryWorld.res.activeCount, control.res.activeCount);
+        assertDeepEqual(memoryWorld.w.getState().lifeStates, control.w.getState().lifeStates);
+        assertDeepEqual(memoryWorld.w.getState().characters, control.w.getState().characters);
+        assertDeepEqual(memoryWorld.w.getState().emotions, control.w.getState().emotions);
+      }
+    },
+    {
+      name: "M2.3.0 \xA7append-only urutan global: records lintas owner tersimpan dalam urutan store mereka",
+      run() {
+        const w = populated3(3);
+        const a = storeOk(w, { content: "satu" }).memory;
+        const b = storeOk(w, { ownerId: "npc_000002", content: "dua" }).memory;
+        const c = storeOk(w, { content: "tiga" }).memory;
+        assertDeepEqual(w.getState().memories.map((r) => r.id), [a.id, b.id, c.id]);
+        assertDeepEqual(w.getMemories("npc_000001").map((r) => r.id), [a.id, c.id]);
+      }
+    }
+  ];
+}
+
 // ws:ws:src/living-world/tests/run-tests.js
-var TEST_SUITE_VERSION = "M2.2.3";
+var TEST_SUITE_VERSION = "M2.3.0";
 var SUITES = [
   ["clock", getClockTests],
   ["world", getWorldTests],
@@ -8825,7 +10507,9 @@ var SUITES = [
   ["personality", getPersonalityTests],
   ["emotion", getEmotionTests],
   ["emotion-simulation", getEmotionSimulationTests],
-  ["emotion-replay", getEmotionReplayTests]
+  ["emotion-replay", getEmotionReplayTests],
+  ["memory", getMemoryTests],
+  ["memory-simulation", getMemorySimulationTests]
 ];
 async function runM0Tests() {
   const results = [];
@@ -8863,9 +10547,9 @@ function runDeterministicScenario(seed = 12345) {
     ["advanceMinutes", 90],
     ["advanceDays", 27]
   ];
-  const manager6 = new WorldManager({ worldId: "living-village-01", seed });
-  for (const [method, amount] of steps) manager6[method](amount);
-  const state = manager6.getState();
+  const manager8 = new WorldManager({ worldId: "living-village-01", seed });
+  for (const [method, amount] of steps) manager8[method](amount);
+  const state = manager8.getState();
   return {
     kind: "living-world-m0-scenario",
     engineVersion: ENGINE_VERSION,
@@ -8878,7 +10562,7 @@ function runDeterministicScenario(seed = 12345) {
     revision: state.revision,
     eventIds: state.eventLog.map((e) => e.id),
     eventTypes: state.eventLog.map((e) => e.type),
-    finalHash: manager6.hash()
+    finalHash: manager8.hash()
   };
 }
 export {
@@ -8912,6 +10596,13 @@ export {
   KvWorldRepository,
   LIFE_ACTION_IDS,
   LIFE_NEED_IDS,
+  MAX_WORKING_MEMORY_ITEMS,
+  MEMORY_CONTENT_MAX_LENGTH,
+  MEMORY_RECORD_FIELDS,
+  MEMORY_RECORD_REQUIRED_FIELDS,
+  MEMORY_SOURCE_TYPES,
+  MEMORY_STORE_INPUT_FIELDS,
+  MEMORY_TYPE_MAX_LENGTH,
   PERSONALITY_DEFAULT_VALUE,
   PERSONALITY_GENERATION_MAX,
   PERSONALITY_GENERATION_MIN,
@@ -8923,6 +10614,8 @@ export {
   SeededRNG,
   TEST_SUITE_VERSION,
   TransactionManager,
+  WORKING_MEMORY_ENTRY_FIELDS,
+  WORKING_MEMORY_UPDATE_FIELDS,
   WORLD_CONTRACT_VERSION,
   WorldClock,
   WorldManager,
@@ -8931,7 +10624,9 @@ export {
   advanceLifeSimulation,
   applyEmotionMigration,
   applyEmotionStimulus,
+  applyMemoryStoredToDraft,
   applyPersonalityMigration,
+  applyWorkingMemoryToDraft,
   buildGeneratedNpc,
   canSystemMutate,
   canonicalClone,
@@ -8948,6 +10643,7 @@ export {
   createInitialLifeState,
   createKvDatabase,
   createMemoryDatabase,
+  createMemoryId,
   createPersonalityEntry,
   emotionDecayAppliedReducer,
   emotionStimulusAppliedReducer,
@@ -8958,6 +10654,7 @@ export {
   hashString53,
   isPreEmotionSnapshot,
   locationsCreatedReducer,
+  memoryStoredReducer,
   migrateCharacter,
   normalizeWorldRules,
   npcPopulationCreatedReducer,
@@ -8969,14 +10666,20 @@ export {
   runDeterministicScenario,
   runIntegratedScenario,
   runM0Tests,
+  setWorkingMemory,
   stableStringify,
+  storeMemory,
   tickCharacterScheduler,
   timeAdvancedReducer,
   validateCharacter,
   validateEmotionCollection,
   validateEmotionEntry,
+  validateMemoryRecord,
   validatePersonalityEntry,
   validatePersonalityTraits,
   validateSnapshot,
-  validateWorldState
+  validateWorkingMemoryEntry,
+  validateWorkingMemoryIds,
+  validateWorldState,
+  workingMemoryUpdatedReducer
 };

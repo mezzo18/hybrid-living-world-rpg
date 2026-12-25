@@ -12,7 +12,7 @@ export { EventBus } from './core/event-bus.js';
 export { TransactionManager } from './core/transaction-manager.js';
 export { validateWorldState, validateSnapshot } from './core/state-validator.js';
 export { WorldManager, SNAPSHOT_KIND, SNAPSHOT_VERSION, ENGINE_VERSION } from './core/world-manager.js';
-export { replayEvents, replayEventsWithEmotionMigration, EMOTION_COMPATIBILITY_POLICY, DEFAULT_REPLAY_REDUCERS, timeAdvancedReducer, locationsCreatedReducer, npcPopulationCreatedReducer, emotionStimulusAppliedReducer, emotionDecayAppliedReducer } from './core/event-replay.js';
+export { replayEvents, replayEventsWithEmotionMigration, EMOTION_COMPATIBILITY_POLICY, DEFAULT_REPLAY_REDUCERS, timeAdvancedReducer, locationsCreatedReducer, npcPopulationCreatedReducer, emotionStimulusAppliedReducer, emotionDecayAppliedReducer, memoryStoredReducer, workingMemoryUpdatedReducer } from './core/event-replay.js';
 export {
   CHARACTER_SCHEMA_VERSION,
   SUPPORTED_CHARACTER_SCHEMA_VERSIONS,
@@ -63,6 +63,27 @@ export {
   applyEmotionStimulus,
   advanceEmotionDecay,
 } from './character/emotion-simulation.js';
+export {
+  MEMORY_CONTENT_MAX_LENGTH,
+  MEMORY_TYPE_MAX_LENGTH,
+  MAX_WORKING_MEMORY_ITEMS,
+  MEMORY_SOURCE_TYPES,
+  MEMORY_RECORD_FIELDS,
+  MEMORY_RECORD_REQUIRED_FIELDS,
+  WORKING_MEMORY_ENTRY_FIELDS,
+  createMemoryId,
+  validateMemoryRecord,
+  validateWorkingMemoryEntry,
+  validateWorkingMemoryIds,
+} from './character/memory.js';
+export {
+  MEMORY_STORE_INPUT_FIELDS,
+  WORKING_MEMORY_UPDATE_FIELDS,
+  applyMemoryStoredToDraft,
+  applyWorkingMemoryToDraft,
+  storeMemory,
+  setWorkingMemory,
+} from './character/memory-simulation.js';
 export { CharacterRepository } from './character/character-repository.js';
 export { registerCharacter } from './character/register-character.js';
 export { createMemoryDatabase, createKvDatabase } from './persistence/database.js';

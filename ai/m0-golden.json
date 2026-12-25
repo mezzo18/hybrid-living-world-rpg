@@ -1,9 +1,9 @@
 {
   "kind": "living-world-m0-golden",
-  "engineVersion": "m2.2.3",
+  "engineVersion": "m2.3.0",
   "tests": {
-    "total": 321,
-    "passed": 321,
+    "total": 364,
+    "passed": 364,
     "ok": true,
     "categories": {
       "existing": {
@@ -81,11 +81,19 @@
       "emotionReplay": {
         "total": 17,
         "passed": 17
+      },
+      "memory": {
+        "total": 17,
+        "passed": 17
+      },
+      "memorySimulation": {
+        "total": 26,
+        "passed": 26
       }
     },
     "regressionSecondRun": {
-      "total": 321,
-      "passed": 321,
+      "total": 364,
+      "passed": 364,
       "ok": true
     }
   },
@@ -195,8 +203,8 @@
     }
   },
   "verifiedIn": [
-    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (321/321 x2 identik) + tombol Jalankan Tes Engine di UI (321/321)",
-    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.2.3), dua run penuh identik (321/321); runner publik independen --twice goldenMatch"
+    "browser preview (Perchance iframe) via LivingWorldM0.runM0Tests (364/364 x2 identik) + tombol Jalankan Tes Engine di UI (364/364)",
+    "execute_js Worker di luar halaman via src/ai/m0-test-bundle.js (bundle esbuild M2.3.0), dua run penuh identik (364/364); runner publik independen --twice goldenMatch"
   ],
   "characterM102": {
     "stage": "M1.0.2 — World Ruleset Adoption & Constructor Safety",
@@ -215,7 +223,7 @@
       "goldenHash": "32c31f71fe07a438"
     }
   },
-  "testSuiteVersion": "M2.2.3",
+  "testSuiteVersion": "M2.3.0",
   "characterM110": {
     "stage": "M1.1.0 — Character Foundation / Basic Life Simulation (integrasi dari GitHub mezzo18/hybrid-living-world-rpg commit 9781e2f)",
     "simulation": "character-simulation.js: generator NPC deterministik per-sequence (RNG induk tidak bergeser), lokasi awal, ActionRegistry EAT/DRINK/SLEEP/WORK/REST, scheduler kebutuhan, advanceLifeSimulation; life state di state.lifeStates (opsional) divalidasi state-validator; replay TIME_ADVANCED menerapkan payload.lifeStatesAfter bila ada.",
@@ -239,7 +247,7 @@
     "scheduler": "Tidak berubah — personality belum memengaruhi selectAction/aksi/rate M1.1 (batasan wajib M2.1).",
     "compatibility": "ENGINE_VERSION m1.1.0 -> m2.1.0; kebijakan snapshot diperluas ke m2.*; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah.",
     "tests": {
-      "total": 321,
+      "total": 364,
       "personalitySuite": {
         "total": 39,
         "passed": 39,
@@ -253,7 +261,7 @@
     "ownership": "WorldState.personalities = sumber kebenaran personality aktif M2.1; CharacterState.psychology.personality.traits = legacy M1.0 yang tidak dibaca/ditulis M2.1 dan tidak bersaing sebagai sumber kebenaran; field legacy & schema v1 tidak diubah.",
     "compatibility": "ENGINE_VERSION m2.1.0 -> m2.1.1; format snapshot tidak berubah; snapshot lama tetap dimuat (migrasi M2.1); event historis tak lengkap gagal replay eksplisit.",
     "tests": {
-      "total": 321,
+      "total": 364,
       "personalitySuite": {
         "total": 39,
         "passed": 39,
@@ -272,7 +280,7 @@
     "readApi": "WorldManager.getEmotion(characterId) clone entri / baseline default untuk karakter terdaftar tanpa entri / null untuk tak dikenal; getEmotions() clone collection urutan tersimpan. Tanpa API mutasi publik.",
     "compatibility": "ENGINE_VERSION m2.1.1 -> m2.2.0; TEST_SUITE_VERSION M2.1.1 -> M2.2.0; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; scheduler M1.1 tetap 7200 aksi/30 hari untuk 10 NPC.",
     "tests": {
-      "total": 321,
+      "total": 364,
       "emotionSuite": {
         "total": 43,
         "passed": 43,
@@ -286,7 +294,7 @@
     "fix": "parseEngineVersion numerik m<major>.<minor>.<patch>; pra-emotion iff versi < m2.2.0 secara numerik (absen = legacy pra-emotion; malformed = bukan pra-emotion di fungsi klasifikasi). validateSnapshot menolak format malformed (pesan format tidak valid) sambil mempertahankan penolakan lineage m9 sebagai tidak kompatibel. Format historis sah (m0.1.0, m1.0.0, m1.1.0, m2.0.0, m2.1.x, m2.2.0) tidak berubah.",
     "compatibility": "ENGINE_VERSION tetap m2.2.0, TEST_SUITE_VERSION tetap M2.2.0; schema emosi/personality/scheduler/RNG/replay tidak berubah; snapshot m2.1.1 tetap termigrasi, snapshot m2.2.0+ (termasuk m2.10.0/m2.20.0) tetap tanpa migrasi.",
     "tests": {
-      "total": 321,
+      "total": 364,
       "emotionSuite": {
         "total": 43,
         "passed": 43,
@@ -301,7 +309,7 @@
     "replay": "Reducer EMOTION_STIMULUS_APPLIED & EMOTION_DECAY_APPLIED memakai helper murni yang sama dengan service; validasi penuh sebelum draft disentuh (target/timestamp/payload); event decay no-op ditolak saat replay; event historis M0..M2.2.1 tidak rusak.",
     "compatibility": "ENGINE_VERSION m2.2.0 -> m2.2.2; TEST_SUITE_VERSION M2.2.0 -> M2.2.2; schema snapshot tetap versi 1 & struktur entri emosi tidak berubah (tanpa migrasi baru); snapshot m2.2.0 & m2.2.2 termuat apa adanya bila emotions hadir; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; scheduler 7200 aksi/30 hari untuk 10 NPC tidak berubah oleh emosi.",
     "tests": {
-      "total": 321,
+      "total": 364,
       "emotionSimulationSuite": {
         "total": 27,
         "passed": 27,
@@ -317,10 +325,32 @@
     "invariants": "Migrasi tidak mengubah eventLog/revision/nextEventSeq/RNG, tidak menerbitkan event sintetis, tidak memanggil dispatch/AI/Math.random/Date.now; input snapshot/events tidak dimutasi; format malformed & lineage tak didukung tetap gagal pada validateSnapshot yang sudah ada sebelum migrasi.",
     "compatibility": "ENGINE_VERSION m2.2.2 -> m2.2.3; TEST_SUITE_VERSION M2.2.2 -> M2.2.3; snapshot schema tetap versi 1, struktur entri emosi tidak berubah, tanpa event baru; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; perilaku replay mentah & dynamics M2.2.2 utuh.",
     "tests": {
-      "total": 321,
+      "total": 364,
       "emotionReplaySuite": {
         "total": 17,
         "passed": 17,
+        "failed": 0
+      }
+    }
+  },
+  "emotionMemoryM230": {
+    "stage": "M2.3.0 — Memory Core Foundation (fondasi penyimpanan saja; tanpa perception/retrieval/consolidation/compression/forgetting/beliefs/cognition/AI memory)",
+    "storage": "WorldState.memories?: MemoryRecord[] (long-term append-only, immutable pada milestone ini) + WorldState.workingMemories?: WorkingMemoryEntry[] (indeks terurut memory IDs aktif per owner, maks MAX_WORKING_MEMORY_ITEMS=8). Kedua key hanya dibuat oleh transaksi pertama yang relevan — absen = kosong bagi validator/API baca; snapshot lama tanpa fields restore hash-identik tanpa default sintetis dan tanpa migrasi baru (schema snapshot tetap versi 1).",
+    "record": "{id (mem_<event.id> deterministik dari manager.createEvent, tidak dipilih caller), ownerId terdaftar, eventId? sumber tercatat sebelumnya, content 1..2000, memoryType 1..64 extensible, timestamp WorldTime == timestamp event penyimpanan, locationId? terdaftar, sourceType direct|reported|inferred (reported wajib sourceCharacterId terdaftar != owner), confidence/importance finite 0..1, emotionalImpact finite -1..1, relatedCharacterIds[] unik terdaftar, relatedBeliefIds[] unik opaque (domain Belief belum ada)} — kontrak tertutup, field asing ditolak.",
+    "working": "{ownerId unik per entry, memoryIds terurut bermakna unik maks 8 menunjuk record milik owner yang sama, lastUpdatedTick dari timestamp event}; clear menghapus entry (entry kosong tidak pernah tersimpan); perubahan urutan adalah perubahan state; set sama & clear-saat-kosong no-op sukses tanpa event di service dan event no-op ditolak reducer saat replay.",
+    "events": "MEMORY_STORED (payload record lengkap; targetIds tepat [ownerId]; reducer memvalidasi bentuk, timestamp, ID mem_<event.id>, seluruh referensi, dan keunikan ID sebelum append) + WORKING_MEMORY_UPDATED (payload tertutup {ownerId, memoryIds}; reducer memvalidasi ownership/kapasitas/keaslian perubahan sebelum upsert/hapus entry). Tanpa AI/RNG/EventBus/dispatch pada reducer; replay historis M0–M2.2.3 tidak berubah.",
+    "readApi": "WorldManager.getMemory(memoryId) clone|null, getMemories(ownerId) clone insertion-order ([] terdaftar tanpa record, null tak dikenal), getWorkingMemory(ownerId) clone MemoryRecord[] sesuai urutan memoryIds ([] kosong, null tak dikenal); input ID invalid TypeError; read-only tanpa efek hash/RNG.",
+    "compatibility": "ENGINE_VERSION m2.2.3 -> m2.3.0; TEST_SUITE_VERSION M2.2.3 -> M2.3.0; snapshot schema tetap versi 1 & struktur entri emosi/personality tidak berubah; golden standar 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah; scheduler tidak berubah (memory tidak memengaruhi action selection).",
+    "tests": {
+      "total": 364,
+      "memorySuite": {
+        "total": 17,
+        "passed": 17,
+        "failed": 0
+      },
+      "memorySimulationSuite": {
+        "total": 26,
+        "passed": 26,
         "failed": 0
       }
     }

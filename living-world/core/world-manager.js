@@ -22,7 +22,7 @@ import {
 } from '../character/emotion.js';
 
 export { SNAPSHOT_KIND, SNAPSHOT_VERSION };
-export const ENGINE_VERSION = 'm2.2.3';
+export const ENGINE_VERSION = 'm2.3.0';
 
 function assertPositiveInt(value, label) {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(label + ' harus integer positif');
@@ -146,6 +146,49 @@ export class WorldManager {
   /** M2.2.1 API baca: clone seluruh entri emosi tercatat dalam urutan tersimpan deterministik (urutan karakter). */
   getEmotions() {
     return canonicalClone(this._state.emotions ?? []);
+  }
+
+  /**
+   * M2.3.0 API baca memory (read-only): clone MemoryRecord berdasarkan ID,
+   * atau null bila tidak ditemukan. Tidak mengubah state/hash/RNG dan tidak
+   * mengembalikan referensi internal. Mutasi hanya lewat storeMemory().
+   */
+  getMemory(memoryId) {
+    if (typeof memoryId !== 'string' || memoryId.trim().length === 0) {
+      throw new TypeError('WorldManager.getMemory: memoryId wajib string tidak kosong');
+    }
+    const record = (this._state.memories ?? []).find(x => x && x.id === memoryId);
+    return record ? canonicalClone(record) : null;
+  }
+
+  /**
+   * M2.3.0 API baca: clone seluruh MemoryRecord milik owner dalam urutan
+   * penyimpanan (insertion order). Owner tak dikenal → null.
+   */
+  getMemories(ownerId) {
+    if (typeof ownerId !== 'string' || ownerId.trim().length === 0) {
+      throw new TypeError('WorldManager.getMemories: ownerId wajib string tidak kosong');
+    }
+    const known = this._state.characters.some(c => c && c.identity && c.identity.id === ownerId);
+    if (!known) return null;
+    return canonicalClone((this._state.memories ?? []).filter(x => x && x.ownerId === ownerId));
+  }
+
+  /**
+   * M2.3.0 API baca: clone MemoryRecord[] sesuai urutan memoryIds working
+   * set owner (referensi saja — isi record tetap di long-term memory).
+   * Working set kosong → []. Owner tak dikenal → null.
+   */
+  getWorkingMemory(ownerId) {
+    if (typeof ownerId !== 'string' || ownerId.trim().length === 0) {
+      throw new TypeError('WorldManager.getWorkingMemory: ownerId wajib string tidak kosong');
+    }
+    const known = this._state.characters.some(c => c && c.identity && c.identity.id === ownerId);
+    if (!known) return null;
+    const entry = (this._state.workingMemories ?? []).find(x => x && x.ownerId === ownerId);
+    if (!entry) return [];
+    const byId = new Map((this._state.memories ?? []).map(r => [r && r.id, r]));
+    return entry.memoryIds.map(id => byId.get(id)).filter(Boolean).map(r => canonicalClone(r));
   }
 
   _nextEventId() {

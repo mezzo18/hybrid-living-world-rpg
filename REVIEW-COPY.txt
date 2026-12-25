@@ -1,12 +1,15 @@
-Hybrid Living World RPG — salinan review M2.2.3 Emotion Replay Compatibility (engine m2.2.3, suite M2.2.3, 321 tes).
+Hybrid Living World RPG — salinan review M2.3.0 Memory Core Foundation (engine m2.3.0, suite M2.3.0, 364 tes).
+Spesifikasi: docs/specs/M2.3.0-MEMORY-CORE-FOUNDATION.md (branch docs/project-documentation).
 
 Perchance adalah sumber runtime; GitHub adalah salinan audit. Struktur zip mengikuti repo:
-- living-world/  source engine Perchance (termasuk tests/emotion-replay.test.js baru)
+- living-world/  source engine Perchance (termasuk character/memory.js, character/memory-simulation.js, tests/memory.test.js, tests/memory-simulation.test.js)
 - ai/            bundle terpublikasi + golden + runner independen
 - perchance/     index.html + main.pjs
 - docs/          BLUEPRINT.md
 - README.md, SPEC.md, AI-TEST.md (root)
 
-M2.2.3: replayEvents() tidak berubah; replayEventsWithEmotionMigration() menambahkan
-baseline emosi hanya untuk snapshot awal pra-m2.2.0, dengan historicalReplayHash vs finalHash.
-Golden 32c31f71fe07a438 (tick 43650) dan integrasi 35ed6058a4c17d20 tidak berubah.
+M2.3.0: MemoryRecord append-only berprovenance + WorkingMemoryEntry (maks 8) hanya via
+storeMemory/setWorkingMemory dan event MEMORY_STORED/WORKING_MEMORY_UPDATED; snapshot lama
+tanpa memory fields restore hash-identik. Tanpa perception/retrieval/consolidation/
+compression/forgetting/beliefs/cognition/AI memory. Golden 32c31f71fe07a438 (tick 43650)
+dan integrasi 35ed6058a4c17d20 tidak berubah.
