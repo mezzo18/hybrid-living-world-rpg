@@ -1,49 +1,57 @@
 {
-  "kind": "pegi-repair-r3-perchance-runtime-test",
+  "kind": "r3b1-reorder-correction-verification",
   "date": "2026-12-26",
-  "zip": "hybrid-living-world-rpg-tahapg2-pegi-repair-r3.zip",
-  "zipBytes": 1199121,
-  "basis": "hybrid-living-world-rpg-tahapg2-workspace-pegi-patch.zip (ZIP workspace pasca patch ronde 2 oleh Sane)",
-  "round3Fixes": [
-    "B1: deteksi reorder koleksi multi-owner berbasis urutan ID + tolak ID record duplikat (regresi Tahap G2-B6e)",
-    "B2: validasi per-field penambahan record multi-domain; identitas record sadar-kunci (regresi baru)",
-    "A3: captureWorldCheckpoint sinkron sebelum antrean storage; saveCapturedWorldCheckpoint tidak membaca ulang manager (regresi capture-vs-write)",
-    "A4: pause()/stop() terserialisasi dalam antrean operasi SessionDriver; UI menunggu Promise Pause (regresi pause-concurrency)"
+  "instruction": "INSTRUKSI KOREKSI R3 — B1 REORDER DETECTION (mezzo18 untuk Sane; auditor Pegi)",
+  "status": "READY_FOR_PEGI_REAUDIT_NOT_ACCEPTED",
+  "fix": {
+    "file": "living-world/core/transaction-manager.js",
+    "summary": "writeDomainViolations() membandingkan urutan RELATIF record lama yang bertahan (survivingBefore vs survivingAfter), bukan panjang koleksi; reorder+insert/delete terdeteksi, insert/delete murni bukan reorder, ID duplikat tetap ditolak, pemeriksaan field per-field R3 dipertahankan"
+  },
+  "changedFiles": [
+    "living-world/core/transaction-manager.js",
+    "living-world/tests/transaction-boundary.test.js",
+    "README.md (status 840)",
+    "SPEC.md (status 840 + catatan R3-B1)",
+    "AI-TEST.md (status 840)",
+    "docs/CORRECTION-DEVIATIONS.md (status 840 + catatan R3-B1)"
   ],
-  "claimedHashesVsExtractedZip": "14/14 COCOK (changed_file_sha256 PEGI-LOCAL-VERIFICATION.json ronde 3)",
-  "diffVsWorkspacePreR3": "11 berkas living-world + perchance/index.html berbeda dari workspace pasca-patch ronde 2; 166 berkas living-world identik; main.pjs/SPEC/README/AI-TEST/CORRECTION/golden/bundle/runner identik",
-  "workerSource": {
-    "total": 833,
-    "passed": 833,
-    "failed": 0,
-    "resultsHash": "4fd26e5e",
-    "goldenHash": "32c31f71fe07a438",
-    "integratedHash": "35ed6058a4c17d20",
-    "deltas": "session-driver 12->13, transaction-boundary 13->14, session-persistence 15->16 (+3 regresi)"
+  "regressionTests": {
+    "suite": "transaction-boundary (21 tes; +7 baru)",
+    "new": [
+      "Koreksi R3-B1a reorder+insert tidak berwenang -> WRITE_DOMAIN_VIOLATION + pesan urutan, atomik",
+      "Koreksi R3-B1b reorder+delete tidak berwenang -> ditolak, atomik",
+      "Koreksi R3-B1c insert saja berwenang -> diterima, bukan reorder",
+      "Koreksi R3-B1d delete saja berwenang (plan multi-patch) -> diterima, bukan reorder",
+      "Koreksi R3-B1e reorder polos tidak berwenang -> ditolak, atomik, RNG rollback",
+      "Koreksi R3-B1f reorder dengan seluruh domain pemilik -> diterima",
+      "Koreksi R3-B1g ID duplikat tetap ditolak"
+    ],
+    "assertionsOnRejection": "kode WRITE_DOMAIN_VIOLATION; state hash, revision, event log identik; RNG ter-rollback",
+    "targetedRun": "21/21 lulus (Worker)"
   },
-  "perchancePageChunked": {
-    "total": 833,
-    "passed": 833,
-    "failed": 0,
-    "suites": "79/79",
-    "engineVersion": "m2.17.0",
-    "testSuiteVersion": "M2.17.0",
-    "goldenFinalHash": "32c31f71fe07a438",
-    "goldenTick": 43650,
-    "method": "chunked per-suite dengan yield (scratch/pegi-chunk.js); tombol suite-penuh sinkron tetap membekukan harness preview (watchdog 15 dtk) — batas harness, bukan engine"
+  "workerFullSuite": {
+    "total": 840, "passed": 840, "failed": 0, "ok": true,
+    "resultsHash": "989e70f9",
+    "engineVersion": "m2.17.0", "testSuiteVersion": "M2.17.0"
   },
-  "persistenceSmokeR3": {
-    "storage": "IndexedDB / kv-plugin (browser ini)",
-    "restoreFromR2Save": {
-      "tick": 44101,
-      "sessionStatus": "STOPPED",
-      "pendingAdvance": "480 utuh (pixel-sleep-3, PLAYER_ACTIVITY/pixel2d-sleep, lastCommittedTick 44101)"
-    },
-    "reloadConsistencyR3": "refresh + bootstrap ulang: tick 44101 & pending 480 identik",
-    "playWithPending480": "NOT RUN SELESAI di preview (membekukan harness seperti ronde 2; kode sama tuntas di Worker pada ronde 2)",
-    "a4PauseConcurrencyEvidence": "suite session-driver (13) + session-persistence (16) hijau di Worker dan di halaman, termasuk regresi pause-concurrency & capture-sebelum-write"
+  "architectureAudit": { "checkedFiles": 94, "violations": 0, "importCycles": 0, "ok": true },
+  "golden": { "seed": 12345, "finalHash": "32c31f71fe07a438", "finalTick": 43650, "changed": false },
+  "integrated": { "finalHash": "35ed6058a4c17d20", "allEqual": true, "changed": false },
+  "perchanceRuntime": {
+    "chunked": { "total": 840, "passed": 840, "failed": 0, "suites": "79/79", "goldenFinalHash": "32c31f71fe07a438" },
+    "method": "runner chunked per-suite dengan yield (scratch/pegi-chunk.js); tombol suite-penuh sinkron membekukan harness preview agen (watchdog 15 dtk) — batas harness preview, bukan engine",
+    "buttonFullRun": "NOT_RUN_SELESAI_DI_PREVIEW"
   },
-  "verdict": "Patch ronde 3 Pegi BERJALAN BAIK di runtime Perchance: 833/833, golden identik, simpanan era-r2 pulih persis oleh host r3, reload konsisten. Status tetap READY_FOR_PERCHANCE_RUNTIME_TEST_NOT_ACCEPTED / READY_FOR_PEGI_REAUDIT, BUKAN ACCEPTED.",
-  "backupPreR3": "scratch/backup-pre-pegi-repair-r3/ (12 berkas keadaan pasca-patch ronde 2)",
-  "bundleRebuilt": false
+  "artifactIdentity": {
+    "note": "SHA-256 ZIP final, jumlah entry, dan commit SHA final dicatat di laporan verifikasi final terpisah (final-artifact-verification.json) yang menyertai penyerahan ZIP ini; file ini berada di dalam ZIP sehingga hash ZIP itu sendiri tidak dapat memuat dirinya.",
+    "zipSha256": null,
+    "zipEntries": null,
+    "commitSha": null,
+    "commitShaNote": "diisi setelah push pemilik dari Termux dan verifikasi remote byte-identik oleh Sane"
+  },
+  "limitations": [
+    "Bundle publik ai/m0-test-bundle.js belum dibangun ulang dari source ini (masih artefak ronde 2); jangan dipakai sebagai bukti koreksi R3-B1.",
+    "Step gate architecture-audit di workflow CI remote masih menunggu penambahan lewat edit web GitHub (PAT pemilik tanpa scope workflow); checker dan suite architecture-audit (6 tes) ada di repo dan berjalan dalam suite.",
+    "Tombol Jalankan Tes Engine (suite penuh sinkron) tidak tuntas di harness preview agen; bukti halaman memakai runner chunked per-suite yang sama modul sourcenya."
+  ]
 }

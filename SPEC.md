@@ -892,19 +892,24 @@ pada salinan kerja saat ini:
   harus tetap identik.
 - **D — Dokumentasi audit:** komentar usang pada `tools/architecture-audit.mjs`
   diperbaiki: siklus impor adalah pelanggaran R4 yang memblokir audit.
+- **Koreksi R3-B1 (deteksi reorder):** `writeDomainViolations()` kini membandingkan
+  urutan RELATIF record lama yang bertahan di kedua sisi (bukan panjang koleksi),
+  sehingga reorder yang dibarengi insert/delete tetap terdeteksi sebagai perubahan
+  struktural yang memerlukan seluruh domain pemilik koleksi; insert/delete murni
+  tanpa perubahan urutan relatif bukan reorder. ID duplikat tetap ditolak.
 
 Tes tambahan meliputi: async storage reject sebelum runtime, tick baseline
 nonzero 43.650, serialisasi frame paralel, larangan mengubah identity melalui
 lifecycle, larangan mengubah needs melalui biology, larangan menulis
 `actionTestEffects` melalui `action.instances`, serta mutasi sah yang tetap
-berhasil. Source suite saat ini **830/830** lulus pada dua run Node 22 terpisah dengan hasil identik;
+berhasil. Source suite saat ini **840/840** lulus pada dua run Worker terpisah dengan hasil identik (hash 989e70f9)
+dan 840/840 di halaman Perchance via runner chunked per-suite;
 architecture audit memeriksa 94 file dengan 0 pelanggaran dan 0 siklus impor.
-Golden standar tetap `32c31f71fe07a438`. Tes dua run independen lulus identik; bundle belum dibangun ulang, GitHub
-Actions belum dijalankan, dan runtime Perchance **belum diverifikasi**.
+Golden standar tetap `32c31f71fe07a438`. Bundle belum dibangun ulang; GitHub
+Actions atas commit final menunggu push pemilik.
 
-Status: **READY_FOR_PERCHANCE_RUNTIME_TEST — NOT ACCEPTED**. Tidak ada commit,
-push, atau changelog penerimaan. Tahap G tetap menunggu uji runtime Perchance,
-audit ulang atas artefak final, dan persetujuan eksplisit mezzo18.
+Status: **READY_FOR_PEGI_REAUDIT — NOT ACCEPTED**. Tidak ada changelog penerimaan. Tahap G tetap menunggu
+audit ulang Pegi atas artefak final yang sama dan persetujuan eksplisit mezzo18.
 
 ## Milestone berikutnya (urutan blueprint §20)
 

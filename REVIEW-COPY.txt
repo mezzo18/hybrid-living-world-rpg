@@ -1,56 +1,58 @@
-Hybrid Living World RPG — Paket Review Workspace Pasca Patch Pegi Ronde 3 (Tahap G Ronde 2 + Perbaikan R3, 833 tes)
-====================================================================================================================
+Hybrid Living World RPG — ZIP FINAL Koreksi R3-B1 Deteksi Reorder (Tahap G Ronde 2 + R3 + R3-B1, 840 tes)
+==============================================================================================================
 
 Status: READY_FOR_PEGI_REAUDIT (bukan ACCEPTED). Penerimaan menunggu audit ulang
 Pegi + persetujuan mezzo18; changelog penerimaan BELUM ditulis.
 
-ZIP ini adalah salinan workspace Perchance TERBARU: patch perbaikan Pegi ronde 3
-(atas workspace pasca-patch ronde 2) sudah terpasang, lalu diuji di Perchance.
-Ronde 3 memperbaiki empat temuan audit R2:
-- B1: reorder koleksi multi-owner dideteksi berbasis urutan ID record; ID duplikat
-  ditolak; reorder ditolak kecuali transaksi memiliki seluruh domain pemilik.
-- B2: penambahan record multi-domain divalidasi per-field (characters memeriksa
-  identity/biological/lifecycle terpisah); identitas record sadar-kunci —
-  characterId hanya primary key koleksi satu-record-per-character.
-- A3: WorldRepository.captureWorldCheckpoint() membentuk envelope sinkron;
-  saveCapturedWorldCheckpoint() hanya menyimpan envelope hasil capture (tidak
-  membaca ulang manager) — host menangkap dunia+sesi sebelum antrean IndexedDB.
-- A4: SessionDriver.pause()/stop() masuk antrean operasi yang sama dengan
-  frame & aktivitas pemain; Promise Pause selesai hanya setelah frame/checkpoint
-  berjalan selesai; UI menunggu Promise Pause.
-Regresi baru +3 tes (833 total): transaction-boundary 14, session-persistence 16,
-session-driver 13.
+ZIP ini adalah SATU artefak resmi penyerahan koreksi R3-B1 (instruksi mezzo18
+2026-12-26). SHA-256 ZIP dan jumlah entry dicatat di laporan verifikasi final
+terpisah (final-artifact-verification.json) yang menyertai ZIP ini; commit SHA
+final dicatat di sana setelah push pemilik dan verifikasi remote.
+
+Perubahan R3-B1 (atas source r3 tercommit 665604fd):
+- living-world/core/transaction-manager.js: writeDomainViolations() kini
+  membandingkan urutan RELATIF record lama yang bertahan di kedua sisi
+  (survivingBefore vs survivingAfter), bukan panjang koleksi. Reorder yang
+  dibarengi insert/delete terdeteksi sebagai perubahan struktural (memerlukan
+  seluruh domain pemilik koleksi); insert/delete murni bukan reorder. ID
+  duplikat tetap ditolak; pemeriksaan field per-field R3 dipertahankan.
+- living-world/tests/transaction-boundary.test.js: +7 regresi R3-B1a..g
+  (reorder+insert, reorder+delete, insert-only, delete-only, reorder tak
+  berwenang, reorder berwenang penuh, ID duplikat) — setiap penolakan
+  memverifikasi WRITE_DOMAIN_VIOLATION + hash/revision/eventLog/RNG rollback.
+- README.md, SPEC.md, AI-TEST.md, docs/CORRECTION-DEVIATIONS.md: status terkini
+  840 tes + catatan R3-B1.
+Tidak ada perubahan API publik, pending persistence, A3/A4, atau golden.
 
 Isi paket mengikuti struktur repo:
-- README.md / SPEC.md / AI-TEST.md — dokumentasi status (m2.17.0).
+- README.md / SPEC.md / AI-TEST.md — dokumentasi status terkini (m2.17.0, 840 tes).
 - MASTER-ARCHITECTURE.md — arsitektur induk pemilik (DRAFT, apa adanya).
-- living-world/ — seluruh source engine pasca-patch r3.
+- living-world/ — seluruh source engine pasca-koreksi R3-B1 (= source yang diuji).
 - tools/architecture-audit.mjs — pemeriksaan statis (R1/R2/R3/R4 + siklus = gate).
 - .github/workflows/engine-tests.yml — workflow CI + step gate architecture audit.
-- perchance/index.html + main.pjs — generator Perchance pasca-patch r3.
-- ai/m0-test-bundle.js — bundle ronde 2 lama (821, historis; bundle patch BELUM
-  dibangun ulang — jangan dipakai sebagai bukti patch).
+- perchance/index.html + main.pjs — generator Perchance (tidak berubah oleh R3-B1).
+- ai/m0-test-bundle.js — bundle ronde 2 lama (821, historis; bundle BELUM dibangun
+  ulang — jangan dipakai sebagai bukti koreksi ini).
 - ai/m0-golden.json, ai/run-tests.mjs — golden standar + runner independen.
 - docs/BLUEPRINT.md, docs/BLUEPRINT-V1.4-ADDENDUM.md (irisan verbatim §§73-98).
 - docs/CORRECTION-DEVIATIONS.md — deviasi & batasan terkini.
-- docs/PEGI-ROUND3-CORRECTION.md — catatan koreksi ronde 3 dari Pegi.
-- docs/PEGI-REPAIR-PERCHANCE-TEST.md — instruksi uji Perchance dari Pegi.
-- docs/PEGI-LOCAL-VERIFICATION.json — verifikasi lokal Node Pegi ronde 3 (833/833).
-- docs/PERCHANCE-RUNTIME-TEST.json — bukti uji runtime Perchance ronde 3 oleh Sane
-  (833/833 di halaman; simpanan era-r2 pulih persis; juga diunggah terpisah).
+- docs/PEGI-R3B1-REORDER-CORRECTION.md — catatan koreksi R3-B1.
+- docs/PEGI-ROUND3-CORRECTION.md — catatan koreksi ronde 3 Pegi.
+- docs/PEGI-REPAIR-PERCHANCE-TEST.md — instruksi uji Perchance Pegi.
+- docs/PEGI-LOCAL-VERIFICATION.json — verifikasi lokal Node Pegi ronde 3.
+- docs/PERCHANCE-RUNTIME-TEST.json — bukti uji koreksi R3-B1 (Worker 840/840,
+  halaman Perchance 840/840 chunked, audit 94/0/0, golden tetap).
 - docs/IMPLEMENTATION-NOTES.md — catatan implementasi Sane (salinan CURRENT_TASK).
 
-Hasil uji Sane atas source ZIP ini:
-- Worker: 833/833 (hash 4fd26e5e); golden 32c31f71fe07a438 & integrasi
-  35ed6058a4c17d20 tidak berubah.
-- Halaman Perchance: 833/833 (79/79 suite, chunked yield antar-tes); golden
-  identik di halaman (tick 43650).
-- Host r3 memulihkan simpanan era-ronde-2 persis (tick 44101, pending 480 utuh,
-  sesi STOPPED); refresh + bootstrap ulang konsisten identik.
-- Batas: tombol suite-penuh sinkron membekukan harness preview agen (watchdog
-  15 dtk) — batas harness, bukan engine. Detail: docs/PERCHANCE-RUNTIME-TEST.json.
+Hasil verifikasi Sane atas source ZIP ini (identik dengan yang diuji):
+- Worker: 840/840 dua run identik (hash 989e70f9); terarah transaction-boundary 21/21.
+- Halaman Perchance: 840/840 chunked (79/79 suite); golden identik (tick 43650).
+- Architecture audit: 94 berkas produksi, 0 pelanggaran, 0 siklus impor.
+- Golden 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah.
+- Batas: tombol suite-penuh sinkron membekukan harness preview agen (watchdog).
 
 Push (pemilik, Termux): unzip ke repo ~/projects/hybrid, git status tanpa file
 sampah, fetch + pull --rebase bila ditolak (konflik --theirs, jangan --force),
-commit "fix: Pegi Tahap G ronde 3 B1/B2/A3/A4 (833 tests) + Perchance runtime
-evidence (m2.17.0)", push, lalu beri hash commit untuk verifikasi remote oleh Sane.
+commit "fix: Pegi R3-B1 reorder detection relative-order (840 tests) (m2.17.0)",
+push, lalu beri hash commit — Sane memperbarui laporan verifikasi final dengan
+commit SHA tsb setelah verifikasi remote byte-identik.

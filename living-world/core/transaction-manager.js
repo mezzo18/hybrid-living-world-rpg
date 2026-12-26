@@ -185,8 +185,16 @@ function writeDomainViolations(before, after, allowedDomains, { expectedNextEven
         }
         const beforeOrder = beforeValue.map(item => recordId(item, key));
         const afterOrder = afterValue.map(item => recordId(item, key));
-        if (beforeOrder.length === afterOrder.length
-          && beforeOrder.some((id, index) => id !== afterOrder[index])) {
+        // Reorder = perubahan urutan RELATIF record lama yang tetap bertahan,
+        // meskipun koleksi sekaligus mengalami penambahan/penghapusan. Insert
+        // atau delete saja (urutan relatif utuh) bukan reorder. ID duplikat
+        // sudah ditolak di atas, jadi kedua saringan berisi himpunan sama.
+        const afterIdSet = new Set(afterOrder);
+        const beforeIdSet = new Set(beforeOrder);
+        const survivingBefore = beforeOrder.filter(id => afterIdSet.has(id));
+        const survivingAfter = afterOrder.filter(id => beforeIdSet.has(id));
+        if (survivingBefore.length !== survivingAfter.length
+          || survivingBefore.some((id, index) => id !== survivingAfter[index])) {
           addViolation(key, path, 'reorder');
         }
         for (const [id, item] of beforeById) {

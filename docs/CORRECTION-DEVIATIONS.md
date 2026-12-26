@@ -287,18 +287,19 @@ TransactionManager hanya memeriksa koleksi top-level. Pada salinan kerja Pegi:
 - Tes reproduksi mencakup tick awal 43650, async rejection, concurrent frames,
   cross-domain identity/lifecycle, biology/needs, dan action.instances/outcomes.
 
-Source suite: **830/830 lulus dua run Node 22 terpisah dengan hasil identik**. Architecture audit: 94 file,
-0 pelanggaran, 0 siklus impor. Golden tetap `32c31f71fe07a438`. Hasil dua run
-independen, rebuild bundle, CI remote, dan uji Perchance masih belum tersedia.
+Source suite: **840/840 lulus dua run Worker terpisah dengan hasil identik (hash 989e70f9) dan 840/840 di halaman Perchance (chunked)**. Architecture audit: 94 file,
+0 pelanggaran, 0 siklus impor. Golden tetap `32c31f71fe07a438`. Koreksi lanjutan
+R3-B1: deteksi reorder kini berbasis urutan relatif record yang bertahan (reorder
++ insert/delete terdeteksi; insert/delete murni bukan reorder).
 Pernyataan D-10 bahwa checkpoint async hanya best-effort berlaku pada ZIP R2
 sebelum patch ini; patch lokal memperbaiki alur Promise, tetapi durability
 nyata Perchance tetap harus diuji langsung.
 
-Status: **READY_FOR_PERCHANCE_RUNTIME_TEST — belum diuji Perchance, bukan ACCEPTED**.
-Tidak ada commit/push atau changelog penerimaan.
+Status: **READY_FOR_PEGI_REAUDIT — teruji di Perchance (840/840 chunked), bukan ACCEPTED**.
+Tidak ada changelog penerimaan.
 
 ## 7. Status penerimaan
 
-**READY_FOR_PERCHANCE_RUNTIME_TEST — NOT ACCEPTED.** Koreksi lokal ini belum diuji di Perchance; penerimaan B1–B13 +
+**READY_FOR_PEGI_REAUDIT — NOT ACCEPTED.** Koreksi ini teruji di Perchance (840/840 chunked); penerimaan B1–B13 +
 koreksi menunggu audit ulang Pegi dan persetujuan mezzo18. Changelog
 penerimaan **tidak** ditulis sebelum keputusan tersebut.

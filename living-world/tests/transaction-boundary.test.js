@@ -72,6 +72,45 @@ function economyCommand(mutator, overrides = {}) {
   };
 }
 
+function reorderCommand(characterId, ageTicksAfter, mutator, writes, eventType = 'LIFECYCLE_ADVANCED') {
+  return {
+    systemId: 'character-engine',
+    reads: ['character.identity'],
+    writes,
+    event: {
+      type: eventType,
+      payload: { characterId, ageTicksAfter },
+      effects: [{ system: 'character-engine', description: 'uji koreksi R3-B1 deteksi reorder' }],
+    },
+    mutator,
+  };
+}
+
+function snapshotOf(m) {
+  return {
+    hash: stateHash(m),
+    revision: m.getState().revision,
+    eventLog: m.getState().eventLog.length,
+    rng: canonicalClone(m.rng.getState()),
+  };
+}
+
+function assertRejectedAtomic(m, result, snap) {
+  assertEqual(result.ok, false, JSON.stringify(result.errors || result.errorDetails));
+  assert((result.errorDetails || []).some(d => d.code === 'WRITE_DOMAIN_VIOLATION'), JSON.stringify(result.errorDetails));
+  assertEqual(stateHash(m), snap.hash, 'state/hash tidak berubah setelah ditolak');
+  assertEqual(m.getState().revision, snap.revision, 'revision tidak berubah');
+  assertEqual(m.getState().eventLog.length, snap.eventLog, 'event log tidak berubah');
+  assertDeepEqual(m.rng.getState(), snap.rng, 'RNG ter-rollback');
+}
+
+function assertReorderViolation(result) {
+  assert(
+    (result.errorDetails || []).some(d => String(d.message || '').includes('urutan koleksi characters berubah')),
+    'pesan reorder wajib ada: ' + JSON.stringify(result.errorDetails),
+  );
+}
+
 function planContext(over = {}) {
   return {
     transactionId: 'tx-g2-boundary',
@@ -420,6 +459,212 @@ export function getTransactionBoundaryTests() {
         });
         assertEqual(result.ok, true, JSON.stringify(result.errors || result.errorDetails));
         assertEqual(m.getState().characters[0].lifecycle.lastUpdatedTick, character.lifecycle.lastUpdatedTick + 1);
+      },
+    },
+    {
+      name: 'Koreksi R3-B1a: reorder + insert dalam satu mutasi terdeteksi sebagai reorder',
+      run() {
+        const m = new WorldManager({ worldId: 'r3-reorder-insert', seed: 401 });
+        assert(generatePopulation(m, 3).ok);
+        const before = m.getState();
+        const snap = snapshotOf(m);
+        const result = dispatchSystemCommand(m, reorderCommand(
+          before.characters[0].identity.id,
+          before.characters[0].biological.ageTicks + 1,
+          draft => {
+            const first = draft.characters[0];
+            draft.characters[0] = draft.characters[1];
+            draft.characters[1] = first;
+            const clone = canonicalClone(before.characters[0]);
+            clone.identity = { ...clone.identity, id: 'npc_r3_insert' };
+            draft.characters.push(clone);
+            m.rng.nextFloat();
+          },
+          ['character.lifecycle'],
+        ));
+        assertReorderViolation(result);
+        assertRejectedAtomic(m, result, snap);
+        assertDeepEqual(
+          m.getState().characters.map(c => c.identity.id),
+          before.characters.map(c => c.identity.id),
+        );
+      },
+    },
+    {
+      name: 'Koreksi R3-B1b: reorder + delete dalam satu mutasi terdeteksi sebagai reorder',
+      run() {
+        const m = new WorldManager({ worldId: 'r3-reorder-delete', seed: 402 });
+        assert(generatePopulation(m, 3).ok);
+        const before = m.getState();
+        const snap = snapshotOf(m);
+        const result = dispatchSystemCommand(m, reorderCommand(
+          before.characters[0].identity.id,
+          before.characters[0].biological.ageTicks + 1,
+          draft => {
+            // [A,B,C] -> [B,A]: C dihapus sah oleh lifecycle, tukar A/B bukan.
+            draft.characters = [draft.characters[1], draft.characters[0]];
+            m.rng.nextFloat();
+          },
+          ['character.lifecycle'],
+        ));
+        assertReorderViolation(result);
+        assertRejectedAtomic(m, result, snap);
+      },
+    },
+    {
+      name: 'Koreksi R3-B1c: insert saja tanpa perubahan urutan relatif bukan reorder (diterima bila berwenang)',
+      run() {
+        const m = new WorldManager({ worldId: 'r3-insert-only', seed: 403 });
+        assert(generatePopulation(m, 3).ok);
+        const before = m.getState();
+        const beforeIds = before.characters.map(c => c.identity.id);
+        const result = dispatchSystemCommand(m, reorderCommand(
+          before.characters[0].identity.id,
+          before.characters[0].biological.ageTicks + 1,
+          draft => {
+            const clone = canonicalClone(before.characters[0]);
+            clone.identity = { ...clone.identity, id: 'npc_r3_insert_only', name: 'Inserted Only' };
+            draft.characters.push(clone);
+          },
+          ['character.identity', 'character.lifecycle', 'character.biology'],
+          'CHARACTER_CREATED',
+        ));
+        assertEqual(result.ok, true, JSON.stringify(result.errors || result.errorDetails));
+        assertDeepEqual(
+          m.getState().characters.map(c => c.identity.id),
+          [...beforeIds, 'npc_r3_insert_only'],
+        );
+      },
+    },
+    {
+      name: 'Koreksi R3-B1d: delete saja tanpa perubahan urutan relatif bukan reorder (diterima bila berwenang)',
+      run() {
+        const m = new WorldManager({ worldId: 'r3-delete-only', seed: 404 });
+        assert(generatePopulation(m, 3).ok);
+        const state = m.getState();
+        const beforeIds = state.characters.map(c => c.identity.id);
+        const victimId = beforeIds[1];
+        const reg = m.registry;
+        const to = m.clock.advance(state.currentTime, 1);
+        const event = {
+          id: 'r3-delete-only-1',
+          worldId: state.worldId,
+          type: 'TIME_ADVANCED',
+          timestamp: to,
+          cause: { type: 'SYSTEM', eventIds: [] },
+          targetIds: [],
+          payload: { minutes: 1, fromTime: canonicalClone(state.currentTime), toTime: canonicalClone(to) },
+          effects: [{ system: 'world-core', description: 'uji delete-only koordinator' }],
+        };
+        const dropRefs = key => draft => {
+          draft[key] = (draft[key] ?? []).filter(r => r.characterId !== victimId);
+        };
+        const result = m.dispatchPlan({
+          context: planContext({
+            transactionId: 'tx-r3-delete-only',
+            commandId: 'r3DeleteOnly',
+            idempotencyKey: 'idem-r3-delete-only',
+            declaredWriteSet: [
+              'world.time', 'character.lifecycle', 'character.needs',
+              'character.biology', 'psychology.personality', 'psychology.emotion',
+            ],
+            writeAuthorities: {
+              'world.time': 'world-core',
+              'character.lifecycle': 'character-engine',
+              'character.needs': 'character-engine',
+              'character.biology': 'character-engine',
+              'psychology.personality': 'psychology-engine',
+              'psychology.emotion': 'psychology-engine',
+            },
+            expectedRevision: state.revision,
+          }),
+          eventDrafts: [event],
+          eventWriters: { 'r3-delete-only-1': 'world-core' },
+          patches: [
+            { domainId: 'world.time', writerSystemId: 'world-core', apply: draft => { draft.currentTime = canonicalClone(to); } },
+            {
+              domainId: 'character.lifecycle', writerSystemId: 'character-engine',
+              apply: draft => { draft.characters = draft.characters.filter(c => c.identity.id !== victimId); },
+            },
+            { domainId: 'character.needs', writerSystemId: 'character-engine', apply: dropRefs('lifeStates') },
+            { domainId: 'character.biology', writerSystemId: 'character-engine', apply: dropRefs('lifeStatesV2') },
+            { domainId: 'psychology.personality', writerSystemId: 'psychology-engine', apply: dropRefs('personalities') },
+            { domainId: 'psychology.emotion', writerSystemId: 'psychology-engine', apply: dropRefs('emotions') },
+          ],
+        }, reg);
+        assertEqual(result.ok, true, JSON.stringify(result.errors || result.errorDetails));
+        assertDeepEqual(
+          m.getState().characters.map(c => c.identity.id),
+          [beforeIds[0], beforeIds[2]],
+        );
+      },
+    },
+    {
+      name: 'Koreksi R3-B1e: reorder dua record oleh domain tidak berwenang penuh ditolak atomik (+RNG rollback)',
+      run() {
+        const m = new WorldManager({ worldId: 'r3-reorder-unauth', seed: 405 });
+        assert(generatePopulation(m, 3).ok);
+        const before = m.getState();
+        const snap = snapshotOf(m);
+        const result = dispatchSystemCommand(m, reorderCommand(
+          before.characters[0].identity.id,
+          before.characters[0].biological.ageTicks + 1,
+          draft => {
+            const first = draft.characters[0];
+            draft.characters[0] = draft.characters[1];
+            draft.characters[1] = first;
+            m.rng.nextFloat();
+          },
+          ['character.lifecycle'],
+        ));
+        assertReorderViolation(result);
+        assertRejectedAtomic(m, result, snap);
+      },
+    },
+    {
+      name: 'Koreksi R3-B1f: reorder dengan seluruh domain pemilik koleksi diterima bila perubahan lain valid',
+      run() {
+        const m = new WorldManager({ worldId: 'r3-reorder-auth', seed: 406 });
+        assert(generatePopulation(m, 3).ok);
+        const before = m.getState();
+        const beforeIds = before.characters.map(c => c.identity.id);
+        const result = dispatchSystemCommand(m, reorderCommand(
+          before.characters[0].identity.id,
+          before.characters[0].biological.ageTicks + 1,
+          draft => { draft.characters.reverse(); },
+          ['character.identity', 'character.lifecycle'],
+          'CHARACTER_CREATED',
+        ));
+        assertEqual(result.ok, true, JSON.stringify(result.errors || result.errorDetails));
+        assertDeepEqual(
+          m.getState().characters.map(c => c.identity.id),
+          [...beforeIds].reverse(),
+        );
+      },
+    },
+    {
+      name: 'Koreksi R3-B1g: ID record duplikat tetap ditolak',
+      run() {
+        const m = new WorldManager({ worldId: 'r3-duplicate-id', seed: 407 });
+        assert(generatePopulation(m, 2).ok);
+        const before = m.getState();
+        const snap = snapshotOf(m);
+        const result = dispatchSystemCommand(m, reorderCommand(
+          before.characters[0].identity.id,
+          before.characters[0].biological.ageTicks + 1,
+          draft => {
+            draft.characters.push(canonicalClone(before.characters[0]));
+            m.rng.nextFloat();
+          },
+          ['character.identity', 'character.lifecycle', 'character.biology'],
+          'CHARACTER_CREATED',
+        ));
+        assertEqual(result.ok, false, JSON.stringify(result.errors || result.errorDetails));
+        assert(
+          (result.errorDetails || []).some(d => String(d.message || '').includes('ID record duplikat')),
+          JSON.stringify(result.errorDetails),
+        );
+        assertRejectedAtomic(m, result, snap);
       },
     },
     {

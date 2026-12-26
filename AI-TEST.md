@@ -11,24 +11,28 @@ Perchance/DOM/browser. Satu-satunya kode yang menyentuh Perchance adalah UI
 ## Status source saat ini — Blueprint v1.4 B1–B13 (engine m2.17.0)
 
 Engine source terbaru (proyek aktif Perchance) adalah `m2.17.0`, test suite
-`M2.17.0`, dan source saat ini mencakup **830 tes**: 397 fondasi M0–M2.3.1,
+`M2.17.0`, dan source saat ini mencakup **840 tes**: 397 fondasi M0–M2.3.1,
 350 suites Blueprint v1.4 B1–B13, 38 tes koreksi audit Pegi Tahap A–F,
 16 tes koreksi arsitektur Tahap G ronde 1, 20 tes bersih ronde 2, serta
 9 tes tambahan dari perbaikan lokal Pegi (5 tambahan transaction-boundary
-+ 4 tambahan session-persistence). Suite sekarang memiliki
-`transaction-boundary` 13, `architecture-audit` 6, dan
-`session-persistence` 15 tes. Pemeriksaan statis memeriksa 94 berkas produksi
++ 4 tambahan session-persistence), 3 tes ronde 3 (B1/B2/A3/A4), dan
+7 tes koreksi R3-B1 deteksi reorder. Suite sekarang memiliki
+`transaction-boundary` 21, `architecture-audit` 6, dan
+`session-persistence` 16 tes. Pemeriksaan statis memeriksa 94 berkas produksi
 (R1–R4, termasuk siklus impor) dan menjadi gate CI. Status:
-**READY_FOR_PERCHANCE_RUNTIME_TEST — belum diuji di Perchance**. Tes source dijalankan dua
-kali pada proses Node 22 terpisah: 830/830 pada keduanya, hasil identik.
+**READY_FOR_PEGI_REAUDIT — diuji di Perchance**. Tes source: 840/840 dua run
+Worker terpisah identik (hash hasil 989e70f9) dan 840/840 di halaman
+Perchance via runner chunked per-suite (tombol suite-penuh sinkron
+membekukan harness preview agen — batas harness, bukan engine).
 Bundle publik yang ada masih build lama dan tidak menjadi bukti untuk patch ini.
 
 
 Golden M0 tetap `32c31f71fe07a438` pada tick `43650`, integrasi A/B tetap
-`35ed6058a4c17d20`. Source suite 830/830 lulus dua run Node 22 terpisah dengan hasil identik; bundle
+`35ed6058a4c17d20`. Source suite 840/840 lulus dua run Worker terpisah dengan hasil identik; bundle
 `ai/m0-test-bundle.js` masih artefak lama dan TIDAK boleh dipakai sebagai
-bukti atas source patch ini sampai dibangun ulang. Tes dua run independen,
-GitHub Actions, dan runtime Perchance belum dijalankan.
+bukti atas source patch ini sampai dibangun ulang. Runtime Perchance
+terverifikasi via runner chunked per-suite (840/840); GitHub Actions atas
+commit final menunggu push pemilik.
 
 Koreksi audit Pegi Tahap A–F (di atas m2.17.0 yang sama, tanpa bump versi):
 ownership/write-barrier multi-writer + read barrier (A), proposal purity &
