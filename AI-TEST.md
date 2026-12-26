@@ -18,8 +18,9 @@ Engine source terbaru (proyek aktif Perchance) adalah `m2.17.0`, test suite
 + 4 tambahan session-persistence), 3 tes ronde 3 (B1/B2/A3/A4), dan
 7 tes koreksi R3-B1 deteksi reorder. Suite sekarang memiliki
 `transaction-boundary` 21, `architecture-audit` 6, dan
-`session-persistence` 16 tes. Pemeriksaan statis memeriksa 94 berkas produksi
-(R1–R4, termasuk siklus impor) dan menjadi gate CI. Status:
+`session-persistence` 16 tes. Pemeriksaan statis memeriksa 94 berkas produksi (R1–R4, termasuk siklus impor).
+Job `architecture-audit` ditambahkan Pegi pada branch koreksi dokumentasi/CI;
+status gate baru menunggu PR/merge dan CI atas workflow yang diperbarui. Status:
 **READY_FOR_PEGI_REAUDIT — diuji di Perchance**. Tes source: 840/840 dua run
 Worker terpisah identik (hash hasil 989e70f9) dan 840/840 di halaman
 Perchance via runner chunked per-suite (tombol suite-penuh sinkron
@@ -30,9 +31,10 @@ Bundle publik yang ada masih build lama dan tidak menjadi bukti untuk patch ini.
 Golden M0 tetap `32c31f71fe07a438` pada tick `43650`, integrasi A/B tetap
 `35ed6058a4c17d20`. Source suite 840/840 lulus dua run Worker terpisah dengan hasil identik; bundle
 `ai/m0-test-bundle.js` masih artefak lama dan TIDAK boleh dipakai sebagai
-bukti atas source patch ini sampai dibangun ulang. Runtime Perchance
-terverifikasi via runner chunked per-suite (840/840); GitHub Actions atas
-commit final menunggu push pemilik.
+bukti atas source patch ini sampai dibangun ulang. Runtime Perchance terverifikasi via runner chunked per-suite (840/840).
+GitHub Actions run #85 pada commit `8a2ed41b3875a1097a50d31988be345a929891be`
+berstatus success, tetapi memakai workflow sebelum job architecture-audit
+terpisah ditambahkan. Validasi job baru menunggu CI pada branch koreksi Pegi.
 
 Koreksi audit Pegi Tahap A–F (di atas m2.17.0 yang sama, tanpa bump versi):
 ownership/write-barrier multi-writer + read barrier (A), proposal purity &
