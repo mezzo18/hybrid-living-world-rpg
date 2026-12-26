@@ -11,10 +11,9 @@ Dokumen ini memisahkan secara eksplisit (§9 instruksi koreksi):
 3. **Catatan deviasi** — bagian 3–5 di bawah: keputusan implementasi lokal yang
    menyimpang dari pembacaan harfiah spesifikasi, beserta alasan & bukti.
 4. **Laporan tes** — bagian 6. Angka tes bukan keputusan penerimaan.
-5. **Keputusan penerimaan** — bagian 7 memuat status saat ini. Status historis
-   READY_FOR_PEGI_REAUDIT pada ronde sebelumnya telah digantikan oleh
-   perbaikan lokal Pegi setelah tiga blocker ditemukan; status sekarang
-   READY_FOR_PERCHANCE_RUNTIME_TEST, tetap bukan ACCEPTED.
+5. **Keputusan penerimaan** — bagian 7 memuat status saat ini. Status aktif
+   adalah READY_FOR_PEGI_REAUDIT (840/840 Worker dan Perchance chunked), tetap
+   bukan ACCEPTED; penerimaan menunggu audit dan persetujuan mezzo18.
 
 ## 1. Ringkasan koreksi A–F
 
@@ -292,11 +291,15 @@ Source suite: **840/840 lulus dua run Worker terpisah dengan hasil identik (hash
 R3-B1: deteksi reorder kini berbasis urutan relatif record yang bertahan (reorder
 + insert/delete terdeteksi; insert/delete murni bukan reorder).
 Pernyataan D-10 bahwa checkpoint async hanya best-effort berlaku pada ZIP R2
-sebelum patch ini; patch lokal memperbaiki alur Promise, tetapi durability
-nyata Perchance tetap harus diuji langsung.
+sebelum patch ini; patch lokal memperbaiki alur Promise. Bukti runtime Perchance
+R3 yang diserahkan melaporkan pemulihan simpanan dan pending secara konsisten.
 
 Status: **READY_FOR_PEGI_REAUDIT — teruji di Perchance (840/840 chunked), bukan ACCEPTED**.
-Tidak ada changelog penerimaan.
+Commit penyerahan `8a2ed41b3875a1097a50d31988be345a929891be`; GitHub Actions
+run #85 success, tetapi workflow pada commit itu belum menjalankan architecture
+audit sebagai job terpisah. Pegi menambahkan job `architecture-audit` pada
+branch `pegi/r3b1-docs-and-ci-architecture-gate`; gate baru belum dinyatakan
+terverifikasi sampai CI workflow baru berjalan. Tidak ada changelog penerimaan.
 
 ## 7. Status penerimaan
 
