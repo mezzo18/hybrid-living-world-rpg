@@ -125,3 +125,17 @@ jobs:
           path: bundle-test-report.json
           if-no-files-found: warn
           retention-days: 30
+
+  architecture-audit:
+    name: Static architecture audit (94 production files)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run architecture audit
+        run: node tools/architecture-audit.mjs
