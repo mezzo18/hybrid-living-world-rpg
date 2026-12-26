@@ -136,6 +136,21 @@ export function generatePopulation(manager, count, options = {}) {
   const result = manager.dispatchNew(
     {
       type: 'NPC_POPULATION_CREATED',
+      // Tahap G ronde 2 (B): mutator mengisi characters + lifeStates +
+      // personalities + emotions — dideklarasikan jujur sebagai
+      // multi-writer (writer per domain pemiliknya) agar penegakan
+      // domain aktual di TM dapat memverifikasi perubahan tersebut.
+      writerSystemId: 'character-engine',
+      writeDomains: ['character.identity', 'character.lifecycle', 'character.biology', 'character.needs', 'character.activity', 'psychology.personality', 'psychology.emotion'],
+      writeAuthorities: {
+        'character.identity': 'character-engine',
+        'character.lifecycle': 'character-engine',
+        'character.biology': 'character-engine',
+        'character.needs': 'character-engine',
+        'character.activity': 'character-engine',
+        'psychology.personality': 'psychology-engine',
+        'psychology.emotion': 'psychology-engine',
+      },
       targetIds: generated.map(x => characterIdOf(x.character)),
       // Payload persisten lengkap (aditif; count/characterIds lama tetap ada):
       // karakter, life state, personality, dan emosi hasil generasi tercatat
@@ -279,7 +294,7 @@ export function tickCharacterScheduler(manager, registry = createDefaultActionRe
   const prepared = manager.getState();
   const outcomes = applySchedulerState(prepared, now, registry, manager.clock.calendar.minutesPerHour);
   return manager.dispatchNew(
-    { type: 'NPC_SCHEDULE_TICK', timestamp: now, writerSystemId: 'character-engine', writeDomains: ['character.identity', 'character.needs', 'character.activity'], payload: { tick: now.tick, outcomes } },
+    { type: 'NPC_SCHEDULE_TICK', timestamp: now, writerSystemId: 'character-engine', writeDomains: ['character.identity', 'character.lifecycle', 'character.biology', 'character.needs', 'character.activity'], payload: { tick: now.tick, outcomes } },
     draft => {
       if (Array.isArray(prepared.lifeStates)) draft.lifeStates = canonicalClone(prepared.lifeStates);
       draft.characters = canonicalClone(prepared.characters);
@@ -313,10 +328,12 @@ export function advanceLifeSimulation(manager, hours, registry = createDefaultAc
   const result = manager.dispatchNew(
     {
       type: 'TIME_ADVANCED',
-      writeDomains: ['world.time', 'character.identity', 'character.needs', 'character.activity'],
+      writeDomains: ['world.time', 'character.identity', 'character.lifecycle', 'character.biology', 'character.needs', 'character.activity'],
       writeAuthorities: {
         'world.time': 'world-core',
         'character.identity': 'character-engine',
+        'character.lifecycle': 'character-engine',
+        'character.biology': 'character-engine',
         'character.needs': 'character-engine',
         'character.activity': 'character-engine',
       },

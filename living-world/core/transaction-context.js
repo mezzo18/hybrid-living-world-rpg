@@ -6,7 +6,7 @@
 // Jalur legacy dispatch/dispatchNew tetap hidup sebagai compatibility
 // adapter (actor legacy-adapter) dan tidak disentuh modul ini.
 import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
-import { createSystemReadView } from './system-read-view.js';
+import { createSystemReadView, freezeDeep } from './system-read-view.js';
 import { resolveEventWriteAuthority } from './event-write-authority.js';
 
 export const TRANSACTION_CONTEXT_FIELDS = Object.freeze([
@@ -55,10 +55,15 @@ function checkStringArray(fnName, value, field, { allowEmpty = true } = {}) {
 }
 
 /**
- * Bangun TransactionContext tertutup (§74.3) yang dibekukan, terikat pada
- * registry (bila diberikan) untuk context.write(). Field publik konteks
- * adalah salinan defensif; patches yang dikumpulkan context.write tidak
- * dapat dimutasi pemanggil lewat objek konteks.
+ * Bangun TransactionContext tertutup (§74.3) yang dibekukan MENDALAM,
+ * terikat pada registry (bila diberikan) untuk context.write(). Field
+ * publik konteks adalah salinan defensif yang dibekukan rekursif —
+ * TIDAK PERNAH berbagi referensi dengan salinan otoritatif privat di
+ * closure (writeAuthorities/declaredWriteSet/policyVersions/causeEventIds/
+ * emptyWriteDomains): handler yang menerima konteks tidak dapat
+ * memperluas otoritas lewat mutasi struktur bersarang (Tahap G ronde 2,
+ * pekerjaan C). patches yang dikumpulkan context.write tidak dapat
+ * dimutasi pemanggil lewat objek konteks.
  */
 export function createTransactionContext(input, { registry = null } = {}) {
   const fn = 'createTransactionContext';
@@ -111,19 +116,21 @@ export function createTransactionContext(input, { registry = null } = {}) {
     : checkStringArray(fn, input.emptyWriteDomains, 'emptyWriteDomains');
 
   const patches = [];
+  // Salinan otoritatif privat (closure) — write() membaca HANYA salinan
+  // ini; field publik konteks di bawah adalah clone beku terpisah.
   const context = {
     transactionId: input.transactionId,
     actorSystemId: input.actorSystemId,
     commandId: input.commandId,
     correlationId: input.correlationId,
     idempotencyKey: input.idempotencyKey,
-    declaredWriteSet,
+    declaredWriteSet: freezeDeep([...declaredWriteSet]),
     expectedRevision: input.expectedRevision,
     rulesetHash: input.rulesetHash,
-    policyVersions: { ...input.policyVersions },
-    causeEventIds,
-    writeAuthorities,
-    emptyWriteDomains,
+    policyVersions: freezeDeep({ ...input.policyVersions }),
+    causeEventIds: freezeDeep([...causeEventIds]),
+    writeAuthorities: freezeDeep({ ...writeAuthorities }),
+    emptyWriteDomains: freezeDeep([...emptyWriteDomains]),
     /**
      * Daftarkan patch mutasi untuk satu domain. Ownership (manifest.owns)
      * dan declaredWriteSet diperiksa SEKARANG pada setiap pemanggilan —
@@ -151,7 +158,7 @@ export function createTransactionContext(input, { registry = null } = {}) {
       return patches.map(p => ({ domainId: p.domainId, writerSystemId: p.writerSystemId, apply: p.apply }));
     },
   };
-  return Object.freeze(context);
+  return freezeDeep(context);
 }
 
 /** Bentuk publik konteks (tanpa metode) untuk disimpan pada plan/hasil. */

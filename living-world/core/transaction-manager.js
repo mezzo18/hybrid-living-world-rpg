@@ -20,8 +20,9 @@
 //   eksternal/analyzer yang belum ada di eventLog, dan event akar (tanpa referensi)
 //   tetap valid. Yang ditolak: self-reference (cause menunjuk id-nya sendiri) dan
 //   entri duplikat di dalam cause.eventIds.
-import { canonicalClone } from '../shared/utilities/stable-stringify.js';
+import { canonicalClone, stableStringify } from '../shared/utilities/stable-stringify.js';
 import { validateWorldState } from './state-validator.js';
+import { owningDomainsForCollection, owningDomainForCollectionPath } from './domain-collections.js';
 
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -43,6 +44,192 @@ function failure(code, messages, event, state) {
     event,
     state,
   };
+}
+
+function canonicalKeyString(value) {
+  try {
+    return stableStringify(canonicalClone(value));
+  } catch {
+    return '\u0000unserializable:' + String(value);
+  }
+}
+
+/**
+ * Tahap G ronde 2, pekerjaan B: verifikasi perubahan AKTUAL draft terhadap
+ * domain yang diizinkan transaksi. Perubahan ditelusuri hingga jalur field;
+ * koleksi multi-owner memakai pemilik per-field (domain-collections.js).
+ * Perubahan kunci kelolaan TM (revision/eventLog/
+ * nextEventSeq) di luar pola internal TM adalah pelanggaran. Hasil kosong
+ * = mutator tetap dalam otoritasnya.
+ */
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(b, key) || !sameValue(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+function recordId(value, collectionKey = null) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const paths = ['identity.id', 'id', 'key'];
+  // characterId hanya identitas record pada koleksi yang memang satu-entry
+  // per karakter; bukan primary key universal (motivations bisa banyak per NPC).
+  if (['lifeStates', 'lifeStatesV2', 'personalities', 'emotions'].includes(collectionKey)) {
+    paths.unshift('characterId');
+  }
+  for (const path of paths) {
+    let current = value;
+    for (const part of path.split('.')) current = current && current[part];
+    if (typeof current === 'string' && current.length) return path + ':' + current;
+  }
+  return null;
+}
+
+function writeDomainViolations(before, after, allowedDomains, { expectedNextEventSeqMaxDelta = null } = {}) {
+  const violations = [];
+  const allowed = new Set(allowedDomains ?? []);
+  if (after.revision !== before.revision) violations.push('mutator mengubah revision (kelolaan TransactionManager)');
+  if (canonicalKeyString(after.eventLog) !== canonicalKeyString(before.eventLog)) violations.push('mutator mengubah eventLog (kelolaan TransactionManager)');
+  if (expectedNextEventSeqMaxDelta === null) {
+    if (!(after.nextEventSeq === before.nextEventSeq || after.nextEventSeq === before.nextEventSeq + 1)) {
+      violations.push('mutator mengubah nextEventSeq di luar pola internal wrapper (+0/+1)');
+    }
+  } else {
+    const delta = after.nextEventSeq - before.nextEventSeq;
+    if (!(delta >= 0 && delta <= expectedNextEventSeqMaxDelta)) {
+      violations.push('nextEventSeq berubah ' + delta + ', di luar rentang [0, ' + expectedNextEventSeqMaxDelta + '] (jumlah event plan)');
+    }
+  }
+
+  const addViolation = (key, path, operation) => {
+    const owners = owningDomainsForCollection(key);
+    if (owners.length === 0) {
+      violations.push('koleksi ' + key + (path ? '.' + path : '') + ' berubah tetapi tidak teratribusi ke domain mana pun');
+      return;
+    }
+    if (operation === 'reorder') {
+      const missing = owners.filter(owner => !allowed.has(owner));
+      if (missing.length) {
+        violations.push('urutan koleksi ' + key + ' berubah; perubahan struktural memerlukan seluruh domain pemilik [' + owners.join(', ') + '], tidak diizinkan: [' + missing.join(', ') + ']');
+      }
+      return;
+    }
+    const owner = owningDomainForCollectionPath(key, path, operation);
+    if (!owner) {
+      violations.push('jalur ' + key + (path ? '.' + path : '') + ' tidak memiliki pemilik field eksplisit (multi-owner [' + owners.join(', ') + '])');
+      return;
+    }
+    if (!allowed.has(owner)) {
+      violations.push('jalur ' + key + (path ? '.' + path : '') + ' dimiliki domain ' + owner + ' di luar writeDomains yang diizinkan [' + [...allowed].join(', ') + ']');
+    }
+  };
+
+  const checkAddedRecord = (key, value, path) => {
+    if (Array.isArray(value)) {
+      // Membuat koleksi kosong tidak menambahkan record/domain data.
+      if (value.length === 0) return;
+      value.forEach((item, i) => checkAddedRecord(key, item, path + '[' + i + ']'));
+      return;
+    }
+    if (value && typeof value === 'object') {
+      const keys = Object.keys(value);
+      if (keys.length === 0) addViolation(key, path, 'add');
+      else for (const child of keys) checkAddedRecord(key, value[child], path ? path + '.' + child : child);
+      return;
+    }
+    addViolation(key, path, 'add');
+  };
+
+  const walk = (key, beforeValue, afterValue, path = '') => {
+    if (sameValue(beforeValue, afterValue)) return;
+    if (beforeValue === undefined && Array.isArray(afterValue)) {
+      // Koleksi multi-owner baru harus diperiksa record per record dan field per field.
+      checkAddedRecord(key, afterValue, path);
+      return;
+    }
+    if (beforeValue === undefined || afterValue === undefined || beforeValue === null || afterValue === null
+      || typeof beforeValue !== 'object' || typeof afterValue !== 'object') {
+      addViolation(key, path, afterValue === undefined ? 'delete' : beforeValue === undefined ? 'add' : 'change');
+      return;
+    }
+    if (Array.isArray(beforeValue) || Array.isArray(afterValue)) {
+      if (!Array.isArray(beforeValue) || !Array.isArray(afterValue)) {
+        addViolation(key, path, 'change');
+        return;
+      }
+      const beforeById = new Map();
+      const afterById = new Map();
+      const allHaveIds = beforeValue.every(v => recordId(v, key) !== null) && afterValue.every(v => recordId(v, key) !== null);
+      if (allHaveIds) {
+        for (const item of beforeValue) {
+          const id = recordId(item, key);
+          if (beforeById.has(id)) {
+            violations.push('ID record duplikat pada koleksi ' + key + ' sebelum mutasi: ' + id);
+            return;
+          }
+          beforeById.set(id, item);
+        }
+        for (const item of afterValue) {
+          const id = recordId(item, key);
+          if (afterById.has(id)) {
+            violations.push('ID record duplikat pada koleksi ' + key + ' setelah mutasi: ' + id);
+            return;
+          }
+          afterById.set(id, item);
+        }
+        const beforeOrder = beforeValue.map(item => recordId(item, key));
+        const afterOrder = afterValue.map(item => recordId(item, key));
+        if (beforeOrder.length === afterOrder.length
+          && beforeOrder.some((id, index) => id !== afterOrder[index])) {
+          addViolation(key, path, 'reorder');
+        }
+        for (const [id, item] of beforeById) {
+          if (!afterById.has(id)) addViolation(key, path, 'delete');
+          else walk(key, item, afterById.get(id), path ? path + '[]' : '[]');
+        }
+        for (const [id, item] of afterById) {
+          if (!beforeById.has(id)) checkAddedRecord(key, item, path ? path + '[]' : '[]');
+        }
+        return;
+      }
+      const max = Math.max(beforeValue.length, afterValue.length);
+      for (let i = 0; i < max; i++) {
+        if (i >= beforeValue.length) {
+          checkAddedRecord(key, afterValue[i], path ? path + '[' + i + ']' : '[' + i + ']');
+        } else if (i >= afterValue.length) {
+          addViolation(key, path ? path + '[' + i + ']' : '[' + i + ']', 'delete');
+        } else {
+          walk(key, beforeValue[i], afterValue[i], path ? path + '[' + i + ']' : '[' + i + ']');
+        }
+      }
+      return;
+    }
+    const keys = new Set([...Object.keys(beforeValue), ...Object.keys(afterValue)]);
+    for (const child of keys) {
+      const childPath = path ? path + '.' + child : child;
+      walk(key, beforeValue[child], afterValue[child], childPath);
+    }
+  };
+
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  for (const key of keys) {
+    if (key === 'revision' || key === 'eventLog' || key === 'nextEventSeq') continue;
+    const bHas = Object.prototype.hasOwnProperty.call(before, key);
+    const aHas = Object.prototype.hasOwnProperty.call(after, key);
+    if (bHas !== aHas) {
+      if (aHas && Array.isArray(after[key])) checkAddedRecord(key, after[key], '');
+      else addViolation(key, '', aHas ? 'add' : 'delete');
+    } else {
+      walk(key, before[key], after[key], '');
+    }
+  }
+  return [...new Set(violations)];
 }
 
 export class TransactionManager {
@@ -163,9 +350,14 @@ export class TransactionManager {
    * @param {Object} state state saat ini (tidak dimutasi)
    * @param {Object} event event yang dinormalisasi & divalidasi
    * @param {(draft: Object, event: Object) => void} [mutator] perubahan atas draft
+   * @param {{writeDomains?: string[]|null}} [options] Tahap G ronde 2 (B):
+   *   bila writeDomains diberikan, perubahan aktual draft diverifikasi
+   *   terhadapnya sebelum commit (pelanggaran = WRITE_DOMAIN_VIOLATION,
+   *   atomik tanpa commit). null/absen = jalur compatibility tanpa
+   *   penegakan diff (fixture tanpa registry).
    * @returns {{ok: boolean, errors: string[], errorDetails: Object[], event: Object|null, state: Object}}
    */
-  execute(state, event, mutator) {
+  execute(state, event, mutator, options = {}) {
     if (this._inTransaction) {
       return failure(
         'NESTED_TRANSACTION',
@@ -206,6 +398,15 @@ export class TransactionManager {
           mutator(draft, canonicalClone(normalized));
         } catch (err) {
           return failure('MUTATOR_FAILED', 'mutator gagal, transaksi dibatalkan: ' + String((err && err.message) ?? err), normalized, state);
+        }
+      }
+
+      // Tahap G ronde 2 (B): otoritas membatasi perubahan AKTUAL, bukan
+      // hanya metadata — diverifikasi sebelum event ditambahkan/commit.
+      if (Array.isArray(options.writeDomains)) {
+        const violations = writeDomainViolations(state, draft, options.writeDomains);
+        if (violations.length > 0) {
+          return failure('WRITE_DOMAIN_VIOLATION', violations, normalized, state);
         }
       }
 
@@ -380,6 +581,18 @@ export class TransactionManager {
         }
       } catch (err) {
         return planFail('MUTATOR_FAILED', 'patch gagal, transaksi dibatalkan: ' + String((err && err.message) ?? err));
+      }
+      // Tahap G ronde 2 (B): perubahan aktual seluruh patch diverifikasi
+      // terhadap declaredWriteSet koordinator (hanya pada jalur ber-registry;
+      // tanpa registry = compatibility lama tanpa penegakan diff).
+      if (registry) {
+        const declaredDomains = Array.isArray(ctx.declaredWriteSet) ? ctx.declaredWriteSet : [];
+        const violations = writeDomainViolations(state, draft, declaredDomains, {
+          expectedNextEventSeqMaxDelta: normalizedEvents.length,
+        });
+        if (violations.length > 0) {
+          return planFail('WRITE_DOMAIN_VIOLATION', violations.join('; '));
+        }
       }
       try {
         for (const event of normalizedEvents) draft.eventLog.push(canonicalClone(event));

@@ -116,13 +116,37 @@ export function createLegacyLifeSimulationHandler({ actionRegistry = null } = {}
           {
             domainId: 'character.identity', writerSystemId: 'character-engine',
             apply(draft) {
-              draft.characters = canonicalClone(prepared.characters);
+              const byId = new Map(prepared.characters.map(c => [c.identity.id, c]));
+              draft.characters = (draft.characters || []).map(c => ({ ...c, identity: canonicalClone(byId.get(c.identity.id)?.identity ?? c.identity) }));
+            },
+          },
+          {
+            domainId: 'character.biology', writerSystemId: 'character-engine',
+            apply(draft) {
+              const byId = new Map(prepared.characters.map(c => [c.identity.id, c]));
+              draft.characters = (draft.characters || []).map(c => ({ ...c, biological: canonicalClone(byId.get(c.identity.id)?.biological ?? c.biological) }));
+            },
+          },
+          {
+            domainId: 'character.lifecycle', writerSystemId: 'character-engine',
+            apply(draft) {
+              const byId = new Map(prepared.characters.map(c => [c.identity.id, c]));
+              draft.characters = (draft.characters || []).map(c => ({ ...c, lifecycle: canonicalClone(byId.get(c.identity.id)?.lifecycle ?? c.lifecycle) }));
             },
           },
           {
             domainId: 'character.needs', writerSystemId: 'character-engine',
             apply(draft) {
-              if (hasLife) draft.lifeStates = canonicalClone(prepared.lifeStates);
+              if (hasLife) draft.lifeStates = canonicalClone(prepared.lifeStates).map((life, i) => ({ ...life, activity: draft.lifeStates?.[i]?.activity ?? life.activity }));
+            },
+          },
+          {
+            domainId: 'character.activity', writerSystemId: 'character-engine',
+            apply(draft) {
+              if (hasLife) {
+                const preparedById = new Map(prepared.lifeStates.map(life => [life.characterId, life]));
+                draft.lifeStates = (draft.lifeStates || []).map(life => ({ ...life, activity: canonicalClone(preparedById.get(life.characterId)?.activity ?? life.activity) }));
+              }
             },
           },
         ],
@@ -409,7 +433,7 @@ export function createWorldRuntime(options = {}) {
     // Writer setiap patch DITENTUKAN runtime dari pemilik domain terdaftar;
     // patch.writerSystemId hanya boleh mengonfirmasi pemilik tsb.
     const domainOwners = new Map();
-    const writeAuthorities = { 'world.time': 'world-core' };
+    const writeAuthorities = { 'world.time': 'world-core', 'world.scheduler': 'world-orchestrator' };
     for (const proposal of proposals) {
       for (const patch of proposal.patches) {
         const existing = domainOwners.get(patch.domainId);
@@ -578,6 +602,7 @@ export function createWorldRuntime(options = {}) {
     }
     const declaredWriteSet = [...new Set([
       'world.time',
+      'world.scheduler',
       ...proposals.flatMap(p => p.patches.map(patch => patch.domainId)),
     ])].sort();
 
@@ -587,6 +612,16 @@ export function createWorldRuntime(options = {}) {
       apply(draft) {
         draft.nextEventSeq += eventDrafts.length;
         if (!isRecovery) draft.currentTime = canonicalClone(boundaryTime);
+      },
+    };
+    // Tahap G ronde 2 (B): bookkeeping scheduler (task outcomes + task
+    // baru) adalah domain world.scheduler milik world-orchestrator —
+    // patch terpisah dengan domainnya sendiri, bukan diselipkan dalam
+    // patch world.time.
+    const schedulerPatch = {
+      domainId: 'world.scheduler',
+      writerSystemId: 'world-orchestrator',
+      apply(draft) {
         if (allTaskOutcomes.length > 0) applyTaskOutcomesToDraft(draft, allTaskOutcomes);
         for (const task of createdTasks) {
           if (!Array.isArray(draft.scheduledTasks)) draft.scheduledTasks = [];
@@ -596,7 +631,7 @@ export function createWorldRuntime(options = {}) {
       },
     };
 
-    const patches = [internalPatch];
+    const patches = [internalPatch, schedulerPatch];
     proposals.forEach((proposal, index) => {
       for (const patch of proposal.patches) {
         patches.push({

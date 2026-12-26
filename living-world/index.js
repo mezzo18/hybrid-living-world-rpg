@@ -489,8 +489,8 @@ export {
 export {
   SNAPSHOT_ENVELOPE_V2_KIND, SNAPSHOT_ENVELOPE_V2_SCHEMA_VERSION,
   HASH_ALGORITHM_VERSION, SNAPSHOT_ENVELOPE_V2_FIELDS,
-  SESSION_STATE_FIELDS, SESSION_LIFECYCLE_STATUSES,
-  validateSessionState, createSnapshotEnvelopeV2, validateSnapshotEnvelopeV2,
+  SESSION_STATE_FIELDS, SESSION_LIFECYCLE_STATUSES, PENDING_ADVANCE_FIELDS,
+  validateSessionState, normalizeSessionState, createSnapshotEnvelopeV2, validateSnapshotEnvelopeV2,
   isSnapshotEnvelopeV2, detectSnapshotSchemaVersion, assertSupportedSnapshotSchema,
   loadSnapshotEnvelopeV2, restoreEnvelopeIntoManager, envelopeFromManager,
 } from './persistence/snapshot-envelope.js';

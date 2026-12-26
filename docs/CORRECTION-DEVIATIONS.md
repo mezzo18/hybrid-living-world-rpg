@@ -1,4 +1,4 @@
-# CORRECTION-DEVIATIONS — Koreksi Audit Pegi B1–B13 (Tahap A–F + Tahap G)
+# CORRECTION-DEVIATIONS — Koreksi Audit Pegi B1–B13 (Tahap A–F + Tahap G + ronde 2)
 
 Dokumen ini memisahkan secara eksplisit (§9 instruksi koreksi):
 
@@ -11,9 +11,10 @@ Dokumen ini memisahkan secara eksplisit (§9 instruksi koreksi):
 3. **Catatan deviasi** — bagian 3–5 di bawah: keputusan implementasi lokal yang
    menyimpang dari pembacaan harfiah spesifikasi, beserta alasan & bukti.
 4. **Laporan tes** — bagian 6. Angka tes bukan keputusan penerimaan.
-5. **Keputusan penerimaan** — bagian 7: **READY_FOR_PEGI_REAUDIT**. Ini bukan
-   ACCEPTED; changelog penerimaan tidak ditulis sebelum audit ulang Pegi dan
-   persetujuan mezzo18.
+5. **Keputusan penerimaan** — bagian 7 memuat status saat ini. Status historis
+   READY_FOR_PEGI_REAUDIT pada ronde sebelumnya telah digantikan oleh
+   perbaikan lokal Pegi setelah tiga blocker ditemukan; status sekarang
+   READY_FOR_PERCHANCE_RUNTIME_TEST, tetap bukan ACCEPTED.
 
 ## 1. Ringkasan koreksi A–F
 
@@ -119,6 +120,11 @@ pendukung:
   pemeriksaan statis `src/tools/architecture-audit.mjs` (R3). Batasan
   lama di atas dengan ini dicabut untuk layanan termigrasi; legacy
   adapter tetap pada jalur lama secara sadar-terdokumentasi.
+  **Status Tahap G ronde 2:** penegakan domain aktual kini ditegakkan
+  TransactionManager via diff koleksi draft (pekerjaan B) dan konteks
+  transaksi beku mendalam (pekerjaan C) untuk semua jalur ber-meta/
+  ber-registry; jalur fixture tanpa registry tetap compatibility tanpa
+  penegakan diff (tercatat D-10).
 - **D-3 — `TIME_ADVANCED` & `NPC_SCHEDULE_TICK` tidak masuk peta otoritas
   event.** Kedua event ditulis dua jalur sah berbeda (world-core
   `advanceMinutes`; character-engine `advanceLifeSimulation` multi-writer
@@ -163,6 +169,23 @@ pendukung:
   Perilaku produksi yang benar dipertahankan: gagal baca pointer **awal**
   → `POINTER_READ_FAILED` (belum ada tulis ambigu); gagal read-back
   **setelah** tulis ambigu → `POINTER_COMMIT_UNKNOWN`.
+- **D-10 — Tahap G ronde 2: batas penegakan & persistensi (terbuka, jujur).**
+  (a) Penegakan domain aktual (diff) aktif hanya bila transaksi membawa
+  writeDomains ter-resolve (meta/peta otoritas) atau jalur plan
+  ber-registry; fixture tanpa registry (`allowNoRegistryFixture`) tetap
+  tanpa penegakan diff demi compatibility tes komponen terisolasi.
+  (b) Crash-consistency pending bergantung pada host menyimpan dunia+
+  sessionState sebagai SATU envelope pada satu tulis adapter, ditambah
+  rekonsiliasi tick saat pulih. Di host browser Perchance penulisan
+  checkpoint bersifat async (IndexedDB) dan dirantai — urutan
+  dipertahankan, tetapi exactly-once sinkron hanya terbukti pada adapter
+  sinkron di tes (`session-persistence` A5/A7); kegagalan tulis di host
+  dilaporkan di status UI, tidak diklaim berhasil. (c) Schema envelope
+  tetap v2: `pendingAdvance` adalah field aditif; envelope lama tanpa
+  field itu dinormalisasi ke `pendingAdvance: null` (tidak mengarang
+  pending). (d) D-8 diperbarui sebagian oleh ronde 2: bootstrap Pixel2D
+  kini memulihkan `pendingAdvance` dari simpanan terakhir (bila ada)
+  lewat driver yang direkonsiliasi — tetap tanpa offline catch-up.
 
 Deviasi era B1–B13 sebelumnya (penengkaran skema lokal, event tambahan B8,
 export konstanta retrieval) tetap tercatat di SPEC.md §Blueprint v1.4 dan
@@ -230,8 +253,52 @@ tidak diubah oleh koreksi ini.
   terverifikasi (Play + gerak keyboard, session ACTIVE, pending 0);
   suite-penuh browser & Node asli tetap **NOT RUN** (gate CI).
 
+- Tahap G ronde 2: suite baru transaction-boundary 8 + architecture-audit 6;
+  session-persistence ditulis ulang 5 → 11 untuk kebijakan persisten baru
+  (keputusan mezzo18 2026-12-26 menggantikan sesi-scoped ronde G). Total
+  801 → **821/821**, dua run Worker identik hash `972e7ae7`; golden
+  `32c31f71fe07a438` & integrasi `35ed6058a4c17d20` utuh. Pemeriksa statis:
+  94 berkas, 0 pelanggaran R1–R4 (siklus impor kini pelanggaran yang
+  menggagalkan audit) dan kini berjalan sebagai gate CI
+  (`.github/workflows/engine-tests.yml`: `node tools/architecture-audit.mjs`).
+  **Koreksi catatan Node:** pernyataan "Node asli NOT RUN" pada laporan di
+  atas hanya berlaku untuk eksekusi lokal Sane; GitHub Actions Tahap G
+  (commit `a9a4bb0`, Engine Tests run #83, 2026-12-25) **success** di
+  Node 22 atas source yang sama — diverifikasi Sane via GitHub API pada
+  sesi ronde 2. Browser jalur UI Pixel2D ronde 2 terverifikasi (Play
+  ACTIVE, gerak keyboard (1,1)→(2,1), checkpoint sesi berjalan, pending 0
+  saat idle); suite-penuh browser tetap **NOT RUN** (harness preview).
+
+
+## 6A. Koreksi Pegi lokal atas blocker Tahap G ronde 2 (2026-12-26)
+
+Audit ZIP R2 menemukan bahwa checkpoint IndexedDB async belum ditunggu oleh
+SessionDriver, baseline tick pending baru bisa salah menjadi 0, dan diff
+TransactionManager hanya memeriksa koleksi top-level. Pada salinan kerja Pegi:
+
+- Kontrak checkpoint menjadi async-aware; SessionDriver menunggu Promise,
+  serialisasi frame/aktivitas satu antrean, retry aktivitas idempoten tanpa
+  menggandakan durasi, dan storage rejection tidak
+  memanggil runtime serta mengembalikan `SESSION_PERSIST_FAILED`.
+- `getCurrentWorldTick` wajib saat durable checkpoint dikonfigurasi;
+  `lastCommittedTick` diambil dari tick dunia aktual.
+- Diff domain berjalan sampai field terdalam, termasuk nested add/delete dan
+  urutan array; multi-owner collection menggunakan mapping field.
+- Tes reproduksi mencakup tick awal 43650, async rejection, concurrent frames,
+  cross-domain identity/lifecycle, biology/needs, dan action.instances/outcomes.
+
+Source suite: **830/830 lulus dua run Node 22 terpisah dengan hasil identik**. Architecture audit: 94 file,
+0 pelanggaran, 0 siklus impor. Golden tetap `32c31f71fe07a438`. Hasil dua run
+independen, rebuild bundle, CI remote, dan uji Perchance masih belum tersedia.
+Pernyataan D-10 bahwa checkpoint async hanya best-effort berlaku pada ZIP R2
+sebelum patch ini; patch lokal memperbaiki alur Promise, tetapi durability
+nyata Perchance tetap harus diuji langsung.
+
+Status: **READY_FOR_PERCHANCE_RUNTIME_TEST — belum diuji Perchance, bukan ACCEPTED**.
+Tidak ada commit/push atau changelog penerimaan.
+
 ## 7. Status penerimaan
 
-**READY_FOR_PEGI_REAUDIT.** Koreksi ini belum diterima; penerimaan B1–B13 +
+**READY_FOR_PERCHANCE_RUNTIME_TEST — NOT ACCEPTED.** Koreksi lokal ini belum diuji di Perchance; penerimaan B1–B13 +
 koreksi menunggu audit ulang Pegi dan persetujuan mezzo18. Changelog
 penerimaan **tidak** ditulis sebelum keputusan tersebut.

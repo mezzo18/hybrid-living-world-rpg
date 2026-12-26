@@ -1,8 +1,10 @@
 // Pemeriksa statis arsitektur Tahap G (B-transaksi lanjutan, G-B batas
 // impor, G-C read barrier): mendeteksi pemakaian langsung jalur
 // compatibility (`dispatchNew`/`dispatch`), akses `getState()` manager
-// penuh, dan impor lintas-domain ke berkas implementasi privat di luar
-// public-api pemilik. Pengecualian terdaftar eksplisit beralasan
+// penuh, impor lintas-domain ke berkas implementasi privat di luar
+// public-api pemilik, dan siklus impor. Tahap G ronde 2 (D): siklus
+// impor adalah PELANGGARAN (R4) yang menggagalkan audit & CI — bukan
+// sekadar info. Pengecualian terdaftar eksplisit beralasan
 // (ALLOWLIST — berkas di dalamnya dikecualikan dari ketiga aturan
 // dengan alasan tercatat per berkas) — bukan daftar diam-diam. Dapat dijalankan di Node
 // (`node src/tools/architecture-audit.mjs [root]`) atau di Worker
@@ -112,7 +114,7 @@ export function auditFiles(files) {
     });
     graph.set(rel, targets);
   }
-  // Info siklus impor (tidak memblokir; dibanding terhadap baseline G).
+  // Siklus impor adalah pelanggaran R4 dan memblokir audit arsitektur.
   const cycles = [];
   const seen = new Set();
   const state = new Map(); // 0 unvisited, 1 in-stack, 2 done
@@ -135,6 +137,16 @@ export function auditFiles(files) {
     state.set(node, 2);
   };
   for (const node of graph.keys()) if ((state.get(node) ?? 0) === 0) visit(node);
+  // Siklus impor adalah pelanggaran (Tahap G ronde 2, D): audit gagal
+  // bila ada siklus, dan daftarnya tetap tersedia di info.importCycles.
+  for (const cycle of cycles) {
+    violations.push({
+      rule: 'R4-import-cycle',
+      path: cycle[0],
+      line: 0,
+      detail: 'siklus impor: ' + cycle.join(' -> '),
+    });
+  }
   return {
     ok: violations.length === 0,
     checkedFiles: files.length,
@@ -157,7 +169,11 @@ async function collectViaInjectedFs(fsLike) {
 }
 
 async function collectViaNodeFs(root) {
-  const fsp = await import('node:fs/promises');
+  // Specifier via variabel agar bundler browser/esbuild tidak mencoba
+  // me-resolve modul Node yang hanya dipakai saat dijalankan langsung
+  // dengan Node (CI); di browser fungsi ini tidak pernahdipanggil.
+  const nodeFsSpecifier = 'node:fs/promises';
+  const fsp = await import(nodeFsSpecifier);
   const files = [];
   async function walk(dir, relBase) {
     const names = await fsp.readdir(dir, { withFileTypes: true });

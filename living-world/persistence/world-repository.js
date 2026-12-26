@@ -17,6 +17,9 @@
 //   adapter lokal menjadi klaim server.
 import { WorldManager, SNAPSHOT_KIND } from '../core/world-manager.js';
 import { canonicalClone } from '../shared/utilities/stable-stringify.js';
+import {
+  envelopeFromManager, isSnapshotEnvelopeV2, loadSnapshotEnvelopeV2, normalizeSessionState,
+} from './snapshot-envelope.js';
 
 const SNAPSHOT_KEY_PREFIX = 'snapshot:';
 const EVENTS_KEY_PREFIX = 'events:';
@@ -70,17 +73,75 @@ export class WorldRepository {
       .sort();
   }
 
+  /**
+   * Tangkap checkpoint dunia+sesi secara sinkron pada satu titik waktu.
+   * Hasilnya immutable-by-ownership (canonical clone) dan aman diantrekan
+   * untuk penulisan IndexedDB tanpa membaca manager yang mungkin sudah maju.
+   */
+  captureWorldCheckpoint(manager, sessionState) {
+    if (!manager || typeof manager.snapshot !== 'function') {
+      throw new TypeError('WorldRepository.captureWorldCheckpoint: butuh WorldManager');
+    }
+    return canonicalClone(envelopeFromManager(manager, { sessionState }));
+  }
+
+  /** Persist checkpoint yang sudah ditangkap; tidak membaca manager lagi. */
+  async saveCapturedWorldCheckpoint(envelope) {
+    if (!isSnapshotEnvelopeV2(envelope) || typeof envelope.worldId !== 'string' || !envelope.worldId) {
+      throw new TypeError('WorldRepository.saveCapturedWorldCheckpoint: envelope V2 tidak valid');
+    }
+    await this.database.set(SNAPSHOT_KEY_PREFIX + envelope.worldId, canonicalClone(envelope));
+    return canonicalClone(envelope);
+  }
+
   /** Simpan manager apa adanya (snapshot saat ini). */
-  async saveWorld(manager) {
+  async saveWorld(manager, sessionState = null) {
     if (!manager || typeof manager.snapshot !== 'function') throw new TypeError('WorldRepository.saveWorld: butuh WorldManager');
+    if (sessionState !== null && sessionState !== undefined) {
+      return this.saveEnvelope(manager, sessionState);
+    }
     return this.saveSnapshot(manager.worldId, manager.snapshot());
+  }
+
+  /**
+   * Tahap G ronde 2 (A): simpan snapshot dunia BERSAMA sessionState
+   * (termasuk pendingAdvance) sebagai SATU envelope V2 pada satu kunci —
+   * satu tulis atomik adapter, tanpa jendela inkonsistensi dunia-vs-pending.
+   * Pemulihan di loadWorldWithSession merekonsiliasi pending terhadap
+   * tick dunia terpulihkan di SessionDriver.
+   */
+  async saveEnvelope(manager, sessionState) {
+    if (!manager || typeof manager.snapshot !== 'function') throw new TypeError('WorldRepository.saveEnvelope: butuh WorldManager');
+    const envelope = envelopeFromManager(manager, { sessionState });
+    await this.database.set(SNAPSHOT_KEY_PREFIX + manager.worldId, canonicalClone(envelope));
+    return envelope;
   }
 
   /** @returns {Promise<WorldManager|null>} manager hasil restore, atau null bila tidak ada simpanan */
   async loadWorld(worldId, options) {
     const snapshot = await this.loadSnapshot(worldId);
     if (!snapshot) return null;
+    if (isSnapshotEnvelopeV2(snapshot)) {
+      return loadSnapshotEnvelopeV2(snapshot, options).manager;
+    }
     return WorldManager.restore(snapshot, options);
+  }
+
+  /**
+   * Tahap G ronde 2 (A): muat dunia + sessionState tersimpan.
+   * Envelope lama tanpa pendingAdvance → {status, remainderNumerator,
+   * pendingAdvance: null} (migrasi jujur, tidak mengarang pending).
+   * @returns {Promise<{manager: WorldManager, sessionState: Object}|null>}
+   */
+  async loadWorldWithSession(worldId, options) {
+    const snapshot = await this.loadSnapshot(worldId);
+    if (!snapshot) return null;
+    if (isSnapshotEnvelopeV2(snapshot)) {
+      const loaded = loadSnapshotEnvelopeV2(snapshot, options);
+      return { manager: loaded.manager, sessionState: normalizeSessionState(snapshot.sessionState) };
+    }
+    const manager = WorldManager.restore(snapshot, options);
+    return { manager, sessionState: { status: 'STOPPED', remainderNumerator: 0, pendingAdvance: null } };
   }
 
   /**

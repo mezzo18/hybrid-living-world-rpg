@@ -52,9 +52,9 @@ export function createTimeControls(options = {}) {
       if (!hasDriver) return missing();
       return canonicalClone(driver.start());
     },
-    pressPause() {
+    async pressPause() {
       if (!hasDriver) return missing();
-      return canonicalClone(driver.pause());
+      return canonicalClone(await driver.pause());
     },
     pressResume() {
       if (!hasDriver) return missing();
@@ -64,11 +64,11 @@ export function createTimeControls(options = {}) {
     pressSleep(minutes, extra = {}) {
       if (!hasDriver) return missing();
       sleepSeq += 1;
-      return canonicalClone(driver.advancePlayerActivity({
+      return driver.advancePlayerActivity({
         minutes,
         activityId: extra.activityId ?? 'pixel2d-sleep',
         idempotencyKey: extra.idempotencyKey ?? 'pixel2d-sleep-' + sleepSeq,
-      }));
+      });
     },
     getButtons() {
       const status = hasDriver ? driver.getStatus().status : 'STOPPED';

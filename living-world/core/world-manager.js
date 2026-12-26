@@ -288,7 +288,7 @@ export class WorldManager {
       return fail('WRITE_AUTHORITY_MISMATCH',
         'writerSystemId ' + meta.writerSystemId + ' != otoritas terdaftar event ' + type + ' (' + authority.writerSystemId + ')');
     }
-    if (meta && meta.writeDomains && authority) {
+    if (meta && meta.writeDomains && authority && !(meta.writeAuthorities && Object.keys(meta.writeAuthorities).length > 0)) {
       const a = [...authority.domains].sort().join('|');
       const b = [...meta.writeDomains].sort().join('|');
       if (a !== b) {
@@ -371,7 +371,15 @@ export class WorldManager {
     // Kebijakan RNG M0.1.1 (§2.4): simpan posisi RNG sebelum transaksi;
     // gagal → pulihkan (stream berikutnya tidak bergeser); sukses → pertahankan.
     const rngBefore = this.rng.getState();
-    const result = this.transactions.execute(this._state, event, wrappedMutator);
+    // Tahap G ronde 2 (B): teruskan domain tulis ter-resolve (meta atau
+    // peta otoritas) ke TM agar perubahan AKTUAL mutator diverifikasi
+    // sebelum commit — bukan hanya metadata. Fixture tanpa registry:
+    // null (compatibility lama, tanpa penegakan diff).
+    const resolvedAuthority = resolveEventWriteAuthority(event && event.type);
+    const resolvedWriteDomains = (meta && meta.writeDomains) || (resolvedAuthority && resolvedAuthority.domains) || null;
+    const result = this.transactions.execute(this._state, event, wrappedMutator, {
+      writeDomains: this.registry ? resolvedWriteDomains : null,
+    });
     if (!result.ok) {
       this.rng.setState(rngBefore);
       return { ok: false, errors: result.errors, errorDetails: result.errorDetails || [], event: result.event ? canonicalClone(result.event) : null, state: this.getState() };

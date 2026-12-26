@@ -857,6 +857,55 @@ asli tetap **NOT RUN** (gate GitHub Actions). Status:
 diperbarui di `CORRECTION-DEVIATIONS.md` (D-2: resolved untuk layanan
 termigrasi Tahap G, retained terbatas pada grup pengecualian terdaftar).
 
+### Koreksi Tahap G ronde 2 — perbaikan Pegi lokal (2026-12-26) — BELUM DIUJI DI PERCHANCE
+
+Keputusan resmi mezzo18 tetap: pending world minutes harus bertahan lintas
+reload; offline tidak memajukan waktu; segmen committed tidak boleh diulang.
+Audit independen ZIP Ronde 2 menemukan tiga blocker. Perbaikan lokal Pegi
+pada salinan kerja saat ini:
+
+- **A1 — Checkpoint async end-to-end:** `onSessionCheckpoint` kini menerima
+  `void|Promise<void>` dan `SessionDriver` menunggu Promise sebelum runtime
+  boleh berjalan. Rejection menghasilkan `SESSION_PERSIST_FAILED`; runtime
+  tidak dipanggil. Frame dan aktivitas pemain berbagi satu antrean operasi
+  sehingga checkpoint/runtime tidak tumpang tindih. Host Perchance
+  mengembalikan Promise IndexedDB ke driver, tetap merantai write, dan
+  meneruskan rejection ke driver (status UI juga diperbarui). Snapshot
+  envelope dibentuk dari manager saat checkpoint dipanggil, sebelum operasi
+  storage async menunggu selesai.
+- **A2 — Baseline tick aktual:** `getCurrentWorldTick()` menjadi kontrak
+  wajib bersama `onSessionCheckpoint`. Nilainya diambil ketika pending baru
+  dibuat; `lastCommittedTick` tidak lagi default ke 0. Konfigurasi durable
+  tanpa getter tick ditolak sejak konstruksi. Pemulihan tetap menghitung
+  `remaining − (recoveredWorldTick − lastCommittedTick)`.
+- **B — Otoritas field-level:** TransactionManager membandingkan perubahan
+  hingga jalur field terdalam, termasuk perubahan nested, penambahan,
+  penghapusan, dan urutan array. Koleksi multi-owner memiliki pemetaan
+  pemilik field eksplisit; penambahan/penghapusan record memakai domain
+  pencipta/pengelola siklus hidup. `characters.identity`, `characters.lifecycle`,
+  `characters.biological`, `lifeStates.needs/activity`, `lifeStatesV2`, dan
+  `actionTestEffects` tidak lagi dianggap satu otoritas koleksi. Mutasi yang
+  tidak memiliki pemilik field eksplisit ditolak fail-closed.
+- **Runtime compatibility:** deklarasi write-domain legacy dan patch
+  `WorldRuntime` disesuaikan agar domain biology, lifecycle, needs, dan
+  activity benar-benar dinyatakan secara terpisah; hasil simulasi/golden
+  harus tetap identik.
+- **D — Dokumentasi audit:** komentar usang pada `tools/architecture-audit.mjs`
+  diperbaiki: siklus impor adalah pelanggaran R4 yang memblokir audit.
+
+Tes tambahan meliputi: async storage reject sebelum runtime, tick baseline
+nonzero 43.650, serialisasi frame paralel, larangan mengubah identity melalui
+lifecycle, larangan mengubah needs melalui biology, larangan menulis
+`actionTestEffects` melalui `action.instances`, serta mutasi sah yang tetap
+berhasil. Source suite saat ini **830/830** lulus pada dua run Node 22 terpisah dengan hasil identik;
+architecture audit memeriksa 94 file dengan 0 pelanggaran dan 0 siklus impor.
+Golden standar tetap `32c31f71fe07a438`. Tes dua run independen lulus identik; bundle belum dibangun ulang, GitHub
+Actions belum dijalankan, dan runtime Perchance **belum diverifikasi**.
+
+Status: **READY_FOR_PERCHANCE_RUNTIME_TEST — NOT ACCEPTED**. Tidak ada commit,
+push, atau changelog penerimaan. Tahap G tetap menunggu uji runtime Perchance,
+audit ulang atas artefak final, dan persetujuan eksplisit mezzo18.
+
 ## Milestone berikutnya (urutan blueprint §20)
 
 - M1 Character Foundation: skema+generator NPC berbasis seed, biology, needs dasar,

@@ -39,7 +39,7 @@ export function getSessionDriverTests() {
   return [
     {
       name: 'B2 §75.1 computeFrameMinutes: konversi rasional default 1/5000 (12×) tanpa float',
-      run() {
+      async run() {
         assertEqual(SESSION_DEFAULT_NUMERATOR, 1);
         assertEqual(SESSION_DEFAULT_DENOMINATOR, 5000);
         let f = computeFrameMinutes({ rawElapsedMs: 5000, remainderNumerator: 0, numerator: 1, denominator: 5000, maxFrameDeltaMs: 60000 });
@@ -54,17 +54,17 @@ export function getSessionDriverTests() {
     },
     {
       name: 'B2 §75.1 dua frame 2500ms menembus tepat satu advanceWorld HOST_ELAPSED',
-      run() {
+      async run() {
         const clock = fakeClock(1000);
         const runtime = fakeRuntime();
         const d = driverWith(clock, runtime, { maxFrameDeltaMs: 60000 });
         assert(d.start().ok);
         clock.advance(2500);
-        let frame = d.onFrame();
+        let frame = await d.onFrame();
         assertDeepEqual([frame.deltaMinutes, frame.remainderNumerator], [0, 2500]);
         assertEqual(runtime.calls.length, 0, 'delta 0 tidak memanggil runtime');
         clock.advance(2500);
-        frame = d.onFrame();
+        frame = await d.onFrame();
         assertDeepEqual([frame.deltaMinutes, frame.remainderNumerator], [1, 0]);
         assertEqual(runtime.calls.length, 1);
         assertEqual(runtime.calls[0].cause, 'HOST_ELAPSED');
@@ -74,7 +74,7 @@ export function getSessionDriverTests() {
     },
     {
       name: 'B2 §75.1 akumulasi 60000 frame 1ms = tepat 12 menit (tanpa drift float)',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const runtime = fakeRuntime();
         const d = driverWith(clock, runtime, { maxFrameDeltaMs: 60000 });
@@ -82,7 +82,7 @@ export function getSessionDriverTests() {
         let total = 0;
         for (let i = 0; i < 60000; i++) {
           clock.advance(1);
-          total += d.onFrame().deltaMinutes;
+          total += (await d.onFrame()).deltaMinutes;
         }
         assertEqual(total, 12, 'satu menit nyata pada 12× = 12 menit dunia');
         assertEqual(d.getStatus().remainderNumerator, 0);
@@ -91,7 +91,7 @@ export function getSessionDriverTests() {
     },
     {
       name: 'B2 §75.1 frame clamp: elapsed berlebih dibuang + diagnostik SESSION_FRAME_CLAMPED',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const runtime = fakeRuntime();
         const d = driverWith(clock, runtime, {
@@ -99,7 +99,7 @@ export function getSessionDriverTests() {
         });
         d.start();
         clock.advance(60000); // suspend 60 detik nyata
-        const frame = d.onFrame();
+        const frame = await d.onFrame();
         assertEqual(frame.clamped, true);
         assertEqual(frame.elapsedMs, 1000, 'kelebihan dibuang, bukan catch-up');
         assertEqual(frame.deltaMinutes, 1);
@@ -109,20 +109,20 @@ export function getSessionDriverTests() {
         assertEqual(status.diagnostics[0].rawElapsedMs, 60000);
         // Baseline sudah bergerak ke sekarang: frame berikut kecil normal.
         clock.advance(1000);
-        const next = d.onFrame();
+        const next = await d.onFrame();
         assertEqual(next.clamped, false);
         assertEqual(next.deltaMinutes, 1);
       },
     },
     {
       name: 'B2 §75.1 clock mundur menghasilkan elapsed 0 (clamp bawah), bukan negatif',
-      run() {
+      async run() {
         const clock = fakeClock(10000);
         const runtime = fakeRuntime();
         const d = driverWith(clock, runtime, {});
         d.start();
         clock.set(4000); // host clock mundur (harusnya tidak terjadi pada monotonic, tetap aman)
-        const frame = d.onFrame();
+        const frame = await d.onFrame();
         assertEqual(frame.ok, true);
         assertEqual(frame.elapsedMs, 0);
         assertEqual(frame.deltaMinutes, 0);
@@ -130,54 +130,54 @@ export function getSessionDriverTests() {
     },
     {
       name: 'B2 §75.1 lifecycle: transisi tidak sah → SESSION_INVALID_TRANSITION tanpa throw; stop idempotent',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const d = driverWith(clock, fakeRuntime(), {});
         const inv = r => { assertEqual(r.ok, false); assertEqual(r.error.code, 'SESSION_INVALID_TRANSITION'); };
-        inv(d.pause()); // dari STOPPED
+        inv(await d.pause()); // dari STOPPED
         inv(d.resume()); // dari STOPPED
-        inv(d.onFrame()); // dari STOPPED
-        assertEqual(d.stop().ok, true, 'stop dari STOPPED idempotent');
+        inv(await d.onFrame()); // dari STOPPED
+        assertEqual((await d.stop()).ok, true, 'stop dari STOPPED idempotent');
         assert(d.start().ok);
         inv(d.start()); // start saat ACTIVE
         inv(d.resume()); // resume saat ACTIVE
-        assert(d.pause().ok);
-        inv(d.pause()); // pause saat PAUSED
+        assert((await d.pause()).ok);
+        inv(await d.pause()); // pause saat PAUSED
         inv(d.start()); // start saat PAUSED
         assert(d.resume().ok);
-        assert(d.stop().ok);
-        assert(d.stop().ok, 'stop kedua tetap ok');
+        assert((await d.stop()).ok);
+        assert((await d.stop()).ok, 'stop kedua tetap ok');
         assertEqual(d.getStatus().status, 'STOPPED');
       },
     },
     {
       name: 'B2 §75.1 pause menghapus baseline: waktu selama pause/offline tidak pernah terhitung',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const runtime = fakeRuntime();
         const d = driverWith(clock, runtime, { maxFrameDeltaMs: 3600000 });
         d.start();
         clock.advance(5000);
-        d.onFrame();
+        await d.onFrame();
         assertEqual(runtime.calls.length, 1);
-        d.pause();
+        await d.pause();
         clock.advance(10 * 60 * 1000); // "offline" 10 menit nyata
-        assertEqual(d.onFrame().ok, false, 'frame saat PAUSED ditolak');
+        assertEqual((await d.onFrame()).ok, false, 'frame saat PAUSED ditolak');
         assert(d.resume().ok);
         clock.advance(5000);
-        const frame = d.onFrame();
+        const frame = await d.onFrame();
         assertEqual(frame.deltaMinutes, 1, 'hanya 5000ms pasca-resume yang terhitung, bukan jeda pause');
         assertEqual(runtime.calls.length, 2);
       },
     },
     {
       name: 'B2 §75.1 advancePlayerActivity tidur 480: diteruskan utuh sebagai PLAYER_ACTIVITY',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const runtime = fakeRuntime();
         const d = driverWith(clock, runtime, {});
         d.start();
-        const res = d.advancePlayerActivity({ minutes: 480, activityId: 'sleep', idempotencyKey: 'sleep-1' });
+        const res = await d.advancePlayerActivity({ minutes: 480, activityId: 'sleep', idempotencyKey: 'sleep-1' });
         assertEqual(res.ok, true);
         assertDeepEqual(runtime.calls[0],
           { minutes: 480, cause: 'PLAYER_ACTIVITY', activityId: 'sleep', idempotencyKey: 'sleep-1' });
@@ -185,16 +185,16 @@ export function getSessionDriverTests() {
     },
     {
       name: 'B2 §75.1 advancePlayerActivity ditolak saat PAUSED/STOPPED tanpa memanggil runtime; argumen buruk throw',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const runtime = fakeRuntime();
         const d = driverWith(clock, runtime, {});
-        let res = d.advancePlayerActivity({ minutes: 60, activityId: 'sleep', idempotencyKey: 'x1' });
+        let res = await d.advancePlayerActivity({ minutes: 60, activityId: 'sleep', idempotencyKey: 'x1' });
         assertEqual(res.ok, false);
         assertEqual(res.error.code, 'SESSION_STOPPED');
         d.start();
-        d.pause();
-        res = d.advancePlayerActivity({ minutes: 60, activityId: 'sleep', idempotencyKey: 'x2' });
+        await d.pause();
+        res = await d.advancePlayerActivity({ minutes: 60, activityId: 'sleep', idempotencyKey: 'x2' });
         assertEqual(res.error.code, 'SESSION_PAUSED');
         assertEqual(runtime.calls.length, 0);
         d.resume();
@@ -207,14 +207,14 @@ export function getSessionDriverTests() {
     },
     {
       name: 'B2 §75.1 initialState remainder dipulihkan (session snapshot) dan divalidasi',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const runtime = fakeRuntime();
         const d = driverWith(clock, runtime, { initialState: { remainderNumerator: 4999 } });
         assertEqual(d.getStatus().remainderNumerator, 4999);
         d.start();
         clock.advance(1);
-        const frame = d.onFrame();
+        const frame = await d.onFrame();
         assertEqual(frame.deltaMinutes, 1, '4999 + 1ms genap menjadi satu menit dunia');
         assertThrows(() => driverWith(fakeClock(0), fakeRuntime(), { initialState: { remainderNumerator: 5000 } }),
           'remainderNumerator harus integer');
@@ -224,7 +224,7 @@ export function getSessionDriverTests() {
     },
     {
       name: 'B2 §75.1 konstruktor menolak runtime/hostClock/rasio tidak valid; getStatus clone terisolasi',
-      run() {
+      async run() {
         assertThrows(() => createSessionDriver({ hostClock: fakeClock() }), 'advanceWorld');
         assertThrows(() => createSessionDriver({ runtime: fakeRuntime() }), 'nowMs');
         assertThrows(() => driverWith(fakeClock(), fakeRuntime(), { worldMinutesPerRealMsDenominator: 0 }), 'positive safe integer');
@@ -240,17 +240,58 @@ export function getSessionDriverTests() {
     },
     {
       name: 'B2 §75.1 onFrame saat ACTIVE tanpa delta tidak memanggil runtime (nol menit = nol advance)',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const runtime = fakeRuntime();
         const d = driverWith(clock, runtime, {});
         d.start();
         clock.advance(100);
-        const frame = d.onFrame();
+        const frame = await d.onFrame();
         assertEqual(frame.ok, true);
         assertEqual(frame.deltaMinutes, 0);
         assertEqual(frame.result, null);
         assertEqual(runtime.calls.length, 0);
+      },
+    },
+    {
+      name: 'Tahap G2-A12: pause menunggu frame/checkpoint yang sedang berjalan sebelum menyatakan PAUSED',
+      async run() {
+        const clock = fakeClock(0);
+        const runtime = fakeRuntime();
+        let releaseCheckpoint;
+        let checkpointEntered;
+        const entered = new Promise(resolve => { checkpointEntered = resolve; });
+        const gate = new Promise(resolve => { releaseCheckpoint = resolve; });
+        let checkpointCalls = 0;
+        const d = driverWith(clock, runtime, {
+          maxFrameDeltaMs: 60000,
+          getCurrentWorldTick: () => 0,
+          onSessionCheckpoint: async () => {
+            checkpointCalls += 1;
+            if (checkpointCalls === 1) {
+              checkpointEntered();
+              await gate;
+            }
+          },
+        });
+        d.start();
+        clock.advance(5000);
+        const framePromise = d.onFrame();
+        await entered;
+        let pauseResolved = false;
+        const pausePromise = d.pause().then(result => { pauseResolved = true; return result; });
+        await Promise.resolve();
+        assertEqual(pauseResolved, false, 'pause tidak boleh mengklaim selesai sebelum frame tertunda');
+        releaseCheckpoint();
+        const frame = await framePromise;
+        const paused = await pausePromise;
+        assertEqual(frame.ok, true);
+        assertEqual(paused.ok, true);
+        assertEqual(d.getStatus().status, 'PAUSED');
+        assertEqual(runtime.calls.length, 1, 'frame yang sudah dimulai selesai sebelum pause; tidak ada runtime setelah pause resolve');
+        const blocked = await d.onFrame();
+        assertEqual(blocked.ok, false);
+        assertEqual(runtime.calls.length, 1);
       },
     },
   ];

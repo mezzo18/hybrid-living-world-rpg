@@ -22,7 +22,13 @@ export const SNAPSHOT_ENVELOPE_V2_FIELDS = Object.freeze([
   'state', 'rngState', 'sessionState', 'stateHash', 'envelopeHash',
   'hashAlgorithmVersion',
 ]);
-export const SESSION_STATE_FIELDS = Object.freeze(['status', 'remainderNumerator']);
+export const SESSION_STATE_FIELDS = Object.freeze(['status', 'remainderNumerator', 'pendingAdvance']);
+export const PENDING_ADVANCE_FIELDS = Object.freeze([
+  'requestId', 'remainingWorldMinutes', 'attemptSeq', 'lastCommittedTick', 'cause', 'activityId',
+]);
+const PENDING_ADVANCE_REQUIRED_FIELDS = Object.freeze([
+  'requestId', 'remainingWorldMinutes', 'attemptSeq', 'lastCommittedTick', 'cause',
+]);
 export const SESSION_LIFECYCLE_STATUSES = Object.freeze(['STOPPED', 'ACTIVE', 'PAUSED']);
 
 function isPlainObject(v) {
@@ -48,7 +54,7 @@ export function validateSessionState(sessionState, path = 'sessionState') {
   for (const key of Object.keys(sessionState)) {
     if (!SESSION_STATE_FIELDS.includes(key)) err(errors, path + '.' + key, 'tidak ada (schema tertutup)', 'field asing');
   }
-  for (const field of SESSION_STATE_FIELDS) {
+  for (const field of ['status', 'remainderNumerator']) {
     if (!Object.prototype.hasOwnProperty.call(sessionState, field)) err(errors, path + '.' + field, 'wajib tersedia', 'hilang');
   }
   if (!SESSION_LIFECYCLE_STATUSES.includes(sessionState.status)) {
@@ -57,7 +63,65 @@ export function validateSessionState(sessionState, path = 'sessionState') {
   if (!Number.isSafeInteger(sessionState.remainderNumerator) || sessionState.remainderNumerator < 0) {
     err(errors, path + '.remainderNumerator', 'integer >= 0', sessionState.remainderNumerator);
   }
+  // Tahap G ronde 2 (A): pendingAdvance PERSISTEN. Absen pada envelope lama
+  // = tidak ada pending yang pernah tersimpan (migrasi jujur ke null,
+  // tidak mengarang pending). Bila hadir harus null atau objek tertutup
+  // yang konsisten; sisa 0 pada objek non-null ditolak (harus null).
+  if (Object.prototype.hasOwnProperty.call(sessionState, 'pendingAdvance')) {
+    const pa = sessionState.pendingAdvance;
+    const paPath = path + '.pendingAdvance';
+    if (pa !== null) {
+      if (!isPlainObject(pa)) {
+        err(errors, paPath, 'null | plain object', pa === null ? 'null' : typeof pa);
+      } else {
+        for (const key of Object.keys(pa)) {
+          if (!PENDING_ADVANCE_FIELDS.includes(key)) err(errors, paPath + '.' + key, 'tidak ada (schema tertutup)', 'field asing');
+        }
+        for (const field of PENDING_ADVANCE_REQUIRED_FIELDS) {
+          if (!Object.prototype.hasOwnProperty.call(pa, field)) err(errors, paPath + '.' + field, 'wajib tersedia', 'hilang');
+        }
+        if (!isNonEmptyString(pa.requestId)) {
+          err(errors, paPath + '.requestId', 'string tidak kosong', pa.requestId);
+        }
+        if (!Number.isSafeInteger(pa.remainingWorldMinutes) || pa.remainingWorldMinutes < 1) {
+          err(errors, paPath + '.remainingWorldMinutes', 'integer >= 1 (0 berarti pendingAdvance harus null)', pa.remainingWorldMinutes);
+        }
+        if (!Number.isSafeInteger(pa.attemptSeq) || pa.attemptSeq < 0) {
+          err(errors, paPath + '.attemptSeq', 'integer >= 0', pa.attemptSeq);
+        }
+        if (!Number.isSafeInteger(pa.lastCommittedTick) || pa.lastCommittedTick < 0) {
+          err(errors, paPath + '.lastCommittedTick', 'integer >= 0', pa.lastCommittedTick);
+        }
+        if (!isNonEmptyString(pa.cause)) {
+          err(errors, paPath + '.cause', 'string tidak kosong', pa.cause);
+        }
+        if (Object.prototype.hasOwnProperty.call(pa, 'activityId') && !isNonEmptyString(pa.activityId)) {
+          err(errors, paPath + '.activityId', 'string tidak kosong bila tersedia', pa.activityId);
+        }
+      }
+    }
+  }
   return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Normalisasi sessionState (termasuk bentuk lama dua-field) ke bentuk
+ * kanonik Tahap G ronde 2: {status, remainderNumerator, pendingAdvance}.
+ * Envelope lama tanpa pendingAdvance → pendingAdvance: null (jujur:
+ * tidak ada pending yang pernah tersimpan). Memvalidasi dulu; throw
+ * ENVELOPE_INVALID bila tidak valid.
+ */
+export function normalizeSessionState(sessionState) {
+  const check = validateSessionState(sessionState);
+  if (!check.valid) {
+    throw codedError('ENVELOPE_INVALID', check.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
+  }
+  const pa = sessionState.pendingAdvance ?? null;
+  return {
+    status: sessionState.status,
+    remainderNumerator: sessionState.remainderNumerator,
+    pendingAdvance: pa === null ? null : canonicalClone(pa),
+  };
 }
 
 function computeEnvelopeHash(envelopeWithoutHash) {
@@ -88,11 +152,7 @@ export function createSnapshotEnvelopeV2(input, options = {}) {
   if (!isPlainObject(state)) {
     throw codedError('ENVELOPE_INVALID', 'snapshot.state wajib plain object');
   }
-  const sessionState = options.sessionState ?? { status: 'STOPPED', remainderNumerator: 0 };
-  const sessionCheck = validateSessionState(sessionState);
-  if (!sessionCheck.valid) {
-    throw codedError('ENVELOPE_INVALID', sessionCheck.errors.map(e => e.path + ' (' + e.expected + ')').join('; '));
-  }
+  const sessionState = normalizeSessionState(options.sessionState ?? { status: 'STOPPED', remainderNumerator: 0 });
   const policyVersions = options.policyVersions ?? {};
   if (!isPlainObject(policyVersions) || Object.values(policyVersions).some(v => !isNonEmptyString(v))) {
     throw codedError('ENVELOPE_INVALID', 'policyVersions wajib Record<string,string tidak kosong>');

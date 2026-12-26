@@ -161,7 +161,7 @@ export function getPixel2DTests() {
     },
     {
       name: 'B12 §89.3 time controls: deskriptor per status sesi; delegasi hanya ke SessionDriver; tanpa driver gagal deterministik',
-      run() {
+      async run() {
         assertDeepEqual(describeTimeControls({ sessionStatus: 'STOPPED' }).map(b => [b.id, b.enabled]),
           [['play', true], ['pause', false], ['resume', false], ['sleep', false]]);
         assertDeepEqual(describeTimeControls({ sessionStatus: 'ACTIVE' }).map(b => b.enabled),
@@ -182,7 +182,8 @@ export function getPixel2DTests() {
           advancePlayerActivity: (req) => { calls.push(['sleep', req]); return { ok: true, req }; },
         };
         const controls = createTimeControls({ sessionDriver: fakeDriver });
-        controls.pressPause();
+        const paused = await controls.pressPause();
+        assertEqual(paused.status, 'PAUSED');
         const slept = controls.pressSleep(480);
         assertEqual(slept.ok, true);
         assertEqual(calls[1][1].minutes, 480);

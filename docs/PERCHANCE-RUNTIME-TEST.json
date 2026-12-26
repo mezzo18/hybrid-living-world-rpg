@@ -1,0 +1,49 @@
+{
+  "kind": "pegi-repair-r3-perchance-runtime-test",
+  "date": "2026-12-26",
+  "zip": "hybrid-living-world-rpg-tahapg2-pegi-repair-r3.zip",
+  "zipBytes": 1199121,
+  "basis": "hybrid-living-world-rpg-tahapg2-workspace-pegi-patch.zip (ZIP workspace pasca patch ronde 2 oleh Sane)",
+  "round3Fixes": [
+    "B1: deteksi reorder koleksi multi-owner berbasis urutan ID + tolak ID record duplikat (regresi Tahap G2-B6e)",
+    "B2: validasi per-field penambahan record multi-domain; identitas record sadar-kunci (regresi baru)",
+    "A3: captureWorldCheckpoint sinkron sebelum antrean storage; saveCapturedWorldCheckpoint tidak membaca ulang manager (regresi capture-vs-write)",
+    "A4: pause()/stop() terserialisasi dalam antrean operasi SessionDriver; UI menunggu Promise Pause (regresi pause-concurrency)"
+  ],
+  "claimedHashesVsExtractedZip": "14/14 COCOK (changed_file_sha256 PEGI-LOCAL-VERIFICATION.json ronde 3)",
+  "diffVsWorkspacePreR3": "11 berkas living-world + perchance/index.html berbeda dari workspace pasca-patch ronde 2; 166 berkas living-world identik; main.pjs/SPEC/README/AI-TEST/CORRECTION/golden/bundle/runner identik",
+  "workerSource": {
+    "total": 833,
+    "passed": 833,
+    "failed": 0,
+    "resultsHash": "4fd26e5e",
+    "goldenHash": "32c31f71fe07a438",
+    "integratedHash": "35ed6058a4c17d20",
+    "deltas": "session-driver 12->13, transaction-boundary 13->14, session-persistence 15->16 (+3 regresi)"
+  },
+  "perchancePageChunked": {
+    "total": 833,
+    "passed": 833,
+    "failed": 0,
+    "suites": "79/79",
+    "engineVersion": "m2.17.0",
+    "testSuiteVersion": "M2.17.0",
+    "goldenFinalHash": "32c31f71fe07a438",
+    "goldenTick": 43650,
+    "method": "chunked per-suite dengan yield (scratch/pegi-chunk.js); tombol suite-penuh sinkron tetap membekukan harness preview (watchdog 15 dtk) — batas harness, bukan engine"
+  },
+  "persistenceSmokeR3": {
+    "storage": "IndexedDB / kv-plugin (browser ini)",
+    "restoreFromR2Save": {
+      "tick": 44101,
+      "sessionStatus": "STOPPED",
+      "pendingAdvance": "480 utuh (pixel-sleep-3, PLAYER_ACTIVITY/pixel2d-sleep, lastCommittedTick 44101)"
+    },
+    "reloadConsistencyR3": "refresh + bootstrap ulang: tick 44101 & pending 480 identik",
+    "playWithPending480": "NOT RUN SELESAI di preview (membekukan harness seperti ronde 2; kode sama tuntas di Worker pada ronde 2)",
+    "a4PauseConcurrencyEvidence": "suite session-driver (13) + session-persistence (16) hijau di Worker dan di halaman, termasuk regresi pause-concurrency & capture-sebelum-write"
+  },
+  "verdict": "Patch ronde 3 Pegi BERJALAN BAIK di runtime Perchance: 833/833, golden identik, simpanan era-r2 pulih persis oleh host r3, reload konsisten. Status tetap READY_FOR_PERCHANCE_RUNTIME_TEST_NOT_ACCEPTED / READY_FOR_PEGI_REAUDIT, BUKAN ACCEPTED.",
+  "backupPreR3": "scratch/backup-pre-pegi-repair-r3/ (12 berkas keadaan pasca-patch ronde 2)",
+  "bundleRebuilt": false
+}

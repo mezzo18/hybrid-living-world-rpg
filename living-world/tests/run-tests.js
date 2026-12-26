@@ -74,6 +74,8 @@ import { getWorldReadModelTests } from './world-read-model.test.js';
 import { getPixel2DTests } from './pixel2d.test.js';
 import { getPixelIntegrationTests } from './pixel-integration.test.js';
 import { getSystemBoundaryTests } from './system-boundary.test.js';
+import { getTransactionBoundaryTests } from './transaction-boundary.test.js';
+import { getArchitectureAuditTests } from './architecture-audit.test.js';
 import { getSessionPersistenceTests } from './session-persistence.test.js';
 import { getSnapshotEnvelopeTests } from './snapshot-envelope.test.js';
 import { getJournalAmbiguousTests } from './journal-ambiguous.test.js';
@@ -164,6 +166,8 @@ const SUITES = [
   ['pixel2d', getPixel2DTests],
   ['pixel-integration', getPixelIntegrationTests],
   ['system-boundary', getSystemBoundaryTests],
+  ['transaction-boundary', getTransactionBoundaryTests],
+  ['architecture-audit', getArchitectureAuditTests],
   ['session-persistence', getSessionPersistenceTests],
   ['snapshot-envelope', getSnapshotEnvelopeTests],
   ['journal-ambiguous', getJournalAmbiguousTests],

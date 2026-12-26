@@ -31,9 +31,9 @@ export const EVENT_WRITE_AUTHORITY = Object.freeze({
   LOCATIONS_CREATED: authority('world-core', ['world.locations']),
 
   // character-engine (identity, lifecycle, biology lama, migrasi)
-  CHARACTER_CREATED: authority('character-engine', ['character.identity']),
-  NPC_POPULATION_CREATED: authority('character-engine', ['character.identity', 'character.needs', 'character.activity']),
-  LIFE_STATE_MIGRATED: authority('character-engine', ['character.biology', 'character.needs', 'character.lifecycle']),
+  CHARACTER_CREATED: authority('character-engine', ['character.identity', 'character.lifecycle', 'character.biology']),
+  NPC_POPULATION_CREATED: authority('character-engine', ['character.identity', 'character.lifecycle', 'character.biology', 'character.needs', 'character.activity']),
+  LIFE_STATE_MIGRATED: authority('character-engine', ['character.biology', 'character.needs', 'character.lifecycle', 'character.activity']),
   NEED_DRIFT_APPLIED: authority('character-engine', ['character.needs', 'character.biology']),
   NEED_THRESHOLD_CROSSED: authority('character-engine', ['character.needs', 'character.biology']),
   HEALTH_CHANGED: authority('character-engine', ['character.biology', 'character.needs', 'character.lifecycle']),
@@ -96,7 +96,7 @@ export const EVENT_WRITE_AUTHORITY = Object.freeze({
   // action-system
   ACTION_PROPOSED: authority('action-system', ['action.instances']),
   ACTION_STARTED: authority('action-system', ['action.instances', 'action.reservations']),
-  ACTION_COMPLETED: authority('action-system', ['action.instances', 'action.reservations']),
+  ACTION_COMPLETED: authority('action-system', ['action.instances', 'action.reservations', 'action.outcomes']),
   ACTION_FAILED: authority('action-system', ['action.instances', 'action.reservations']),
   ACTION_INTERRUPTED: authority('action-system', ['action.instances', 'action.reservations']),
   ACTION_PROGRESS: authority('action-system', ['action.instances']),
@@ -171,7 +171,7 @@ export const EVENT_WRITE_AUTHORITY = Object.freeze({
   QUEST_ABANDONED: authority('quest-engine', ['quest.instances']),
   QUEST_REWARD_CLAIMED: authority('quest-engine', ['quest.instances']),
   WORLD_FLAG_CHANGED: authority('quest-engine', ['narrative.worldFlags']),
-  NARRATIVE_TEXT_RECORDED: authority('quest-engine', ['narrative.worldFlags']),
+  NARRATIVE_TEXT_RECORDED: authority('quest-engine', ['narrative.texts']),
 
   // player-engine
   PLAYER_INTENT_RECORDED: authority('player-engine', ['player.inputState']),

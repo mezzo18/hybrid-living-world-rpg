@@ -165,11 +165,7 @@
       <button type="button" id="copyTestLinkBtn">Salin Link Tes untuk AI</button>
       <button type="button" id="copyScenarioBtn">Salin JSON Skenario</button>
     </div>
-    <p class="note">Untuk pembaca web / AI teks yang tidak bisa menjalankan JavaScript di iframe:
-      laporan publik <a href="https://user.uploads.dev/file/bb74966fc872d9ec35a063f41588d740.json" target="_blank" rel="noopener">m0-test-report.json</a>,
-      bundle sandbox <a href="https://user.uploads.dev/file/11db2648566a29ed462e942477a264d7.js" target="_blank" rel="noopener">m0-test-bundle.js</a>,
-      atau salinan teksnya <a href="https://user.uploads.dev/file/65de7b3b79323fd92c9a27cec396f0ce.txt" target="_blank" rel="noopener">m0-test-bundle.txt</a>
-      — semuanya bisa diambil langsung dari URL tersebut (M2.3.1).</p>
+    <p class="note">Untuk build koreksi lokal Pegi ini, gunakan tombol <b>Jalankan Tes Engine</b> di halaman ini: tes dijalankan langsung dari source modules yang sama dengan aplikasi. Bundle dan laporan publik yang pernah dipublikasikan adalah artefak build lama; jangan gunakan sebagai bukti tes patch ini sampai bundle dibangun ulang.</p>
     <pre class="json" id="m0TestJsonEl">&mdash;</pre>
   </section>
 
@@ -296,6 +292,7 @@ function readSeed() {
 function createWorldFromInputs(announce = true) {
   const worldId = els.worldIdInput.value.trim() || 'living-village-01';
   manager = new WorldManager({ worldId, seed: readSeed() });
+  restoredSessionState = null; // dunia baru: pending sesi lama tidak ikut
   render();
   if (announce) setStatus('Dunia baru ' + worldId + ' dibuat (seed ' + manager.getState().seed + '). Belum disimpan — klik Simpan ke Browser bila mau persist.');
   return manager;
@@ -313,6 +310,33 @@ const PIXEL_MAP_ID = 'demo-village';
 const PIXEL_W = 16;
 const PIXEL_H = 12;
 let pixelApp = null;
+// Tahap G ronde 2 (A): sessionState dari envelope yang dimuat (bila ada)
+// dipakai bootstrap berikutnya untuk memulihkan pendingAdvance persisten.
+let restoredSessionState = null;
+let persistChain = Promise.resolve();
+
+// Checkpoint sesi driver → simpan SATU envelope (dunia + sessionState)
+// via repository. Async di host browser: tulis dirantai berurutan;
+// kegagalan dilaporkan jujur di status (tidak diklaim berhasil).
+function persistSessionCheckpoint(ss) {
+  if (!repo || !manager) return Promise.reject(new Error('repository/dunia belum siap untuk checkpoint sesi'));
+  // Capture dunia + sessionState SEKARANG, sebelum menunggu antrean IndexedDB.
+  // Antrean hanya menulis envelope immutable; manager tidak dibaca ulang.
+  // Ini menjaga satu checkpoint berasal dari satu keadaan yang sama.
+  let captured;
+  try {
+    captured = repo.captureWorldCheckpoint(manager, ss);
+  } catch (err) {
+    return Promise.reject(err);
+  }
+  const write = persistChain.then(() => repo.saveCapturedWorldCheckpoint(captured));
+  persistChain = write.catch(err => {
+    pixelSetStatus('Checkpoint sesi gagal disimpan: ' + err.message, true);
+    // Chain internal dipulihkan agar retry berikutnya dapat berjalan; caller
+    // tetap menerima rejection asli dari `write`.
+  });
+  return write;
+}
 
 function pixelSetStatus(message, isError = false) {
   const el = $('pixelStatusEl');
@@ -354,7 +378,21 @@ function pixelBootstrap() {
     runtime,
     hostClock: { nowMs: () => Math.trunc(performance.now()) },
     maxFrameDeltaMs: 60000,
+    // Tahap G ronde 2 (A): pendingAdvance pulihan direkonsiliasi terhadap
+    // tick dunia saat ini; host clock baseline dibuat ulang oleh start()
+    // (tidak ada catch-up atas durasi aplikasi tertutup).
+    initialState: restoredSessionState ? {
+      remainderNumerator: restoredSessionState.remainderNumerator,
+      pendingAdvance: restoredSessionState.pendingAdvance ?? null,
+    } : null,
+    recoveredWorldTick: restoredSessionState ? manager.getState().currentTime.tick : null,
+    getCurrentWorldTick: () => manager.getState().currentTime.tick,
+    onSessionCheckpoint: ss => persistSessionCheckpoint(ss),
   });
+  if (restoredSessionState && restoredSessionState.pendingAdvance) {
+    pixelSetStatus('Pending pulihan dari simpanan: ' + restoredSessionState.pendingAdvance.remainingWorldMinutes + ' menit (' + restoredSessionState.pendingAdvance.cause + ') — dilanjutkan tanpa mengulang segmen committed.');
+    restoredSessionState = null;
+  }
   const controls = createTimeControls({ sessionDriver: session });
   const readStore = createWorldReadModelStore(manager, { engineVersion: ENGINE_VERSION });
   const input = createPixel2DInputAdapter({ playerId });
@@ -404,7 +442,7 @@ function renderPixel(force = false) {
   render();
 }
 
-function pixelLoop() {
+async function pixelLoop() {
   if (!pixelApp) return;
   if (pixelApp.managerRef !== manager) {
     cancelAnimationFrame(pixelApp.rafId);
@@ -413,9 +451,13 @@ function pixelLoop() {
     return;
   }
   try {
-    const frame = pixelApp.session.onFrame();
-    if (frame && frame.ok === false && frame.pendingWorldMinutes > 0) {
-      pixelSetStatus('Runtime belum commit penuh — ' + frame.pendingWorldMinutes + ' menit pending di SessionDriver (dicoba ulang otomatis; tidak hilang, tidak ganda).', true);
+    const frame = await pixelApp.session.onFrame();
+    if (frame && frame.ok === false) {
+      if (frame.error?.code === 'SESSION_PERSIST_FAILED') {
+        pixelSetStatus('Checkpoint penyimpanan gagal. Status dunia mungkin sudah berubah di memori, tetapi belum dipastikan tersimpan; jangan tutup/refresh sebelum penyimpanan pulih.', true);
+      } else if (frame.pendingWorldMinutes > 0) {
+        pixelSetStatus('Runtime belum commit penuh — ' + frame.pendingWorldMinutes + ' menit pending di SessionDriver (dicoba ulang otomatis; tidak hilang, tidak ganda).', true);
+      }
     }
   } catch (err) {
     pixelSetStatus('Error runtime: ' + err.message, true);
@@ -430,7 +472,7 @@ function pixelLoop() {
 // executor berarti posisi TIDAK berubah.
 const pixelMoveExecutor = createStepMoveExecutor();
 
-function pixelHandleIntent(intent) {
+async function pixelHandleIntent(intent) {
   if (!intent || !pixelApp || pixelApp.managerRef !== manager) return;
   const store = pixelApp.readStore;
   store.setPending(intent.intentId, intent.intentType);
@@ -439,13 +481,13 @@ function pixelHandleIntent(intent) {
       // Sleep resmi lewat SessionDriver (PLAYER_ACTIVITY), BUKAN jalur
       // advanceMinutes legacy pada executor bawaan player-engine.
       const minutes = intent.parameters?.minutes ?? 480;
-      const res = pixelApp.controls.pressSleep(minutes, { activityId: 'pixel2d-sleep', idempotencyKey: 'pixel-sleep-' + intent.inputSeq });
+      const res = await pixelApp.controls.pressSleep(minutes, { activityId: 'pixel2d-sleep', idempotencyKey: 'pixel-sleep-' + intent.inputSeq });
       pixelSetStatus(res.ok ? ('Tidur ' + minutes + ' menit lewat SessionDriver (tick ' + manager.getState().currentTime.tick + ').') : ('Gagal tidur: ' + JSON.stringify(res.error || res)), !res.ok);
       return;
     }
     const submitted = submitPlayerIntent(manager, intent, { executor: pixelMoveExecutor });
     if (intent.intentType === 'pause' && submitted.ok) {
-      const r = pixelApp.controls.pressPause();
+      const r = await pixelApp.controls.pressPause();
       pixelSetStatus(r.ok ? 'Dieda (PAUSED) — simulasi berhenti; waktu tidak bertambah.' : 'Pause gagal: ' + JSON.stringify(r), !r.ok);
     } else if (intent.intentType === 'resume' && submitted.ok) {
       const r = pixelApp.controls.pressResume();
@@ -485,7 +527,7 @@ document.addEventListener('keydown', ev => {
   }
   if (!intent) return;
   ev.preventDefault();
-  pixelHandleIntent(intent);
+  void pixelHandleIntent(intent);
 });
 
 async function initStorage() {
@@ -505,8 +547,13 @@ async function initStorage() {
 async function init() {
   await initStorage();
   let loaded = null;
-  try { loaded = await repo.loadWorld(els.worldIdInput.value.trim() || 'living-village-01'); }
-  catch (err) { console.warn('Gagal memuat simpanan awal:', err); }
+  try {
+    const withSession = await repo.loadWorldWithSession(els.worldIdInput.value.trim() || 'living-village-01');
+    if (withSession) {
+      loaded = withSession.manager;
+      restoredSessionState = withSession.sessionState;
+    }
+  } catch (err) { console.warn('Gagal memuat simpanan awal:', err); }
   if (loaded) {
     manager = loaded;
     els.worldIdInput.value = manager.worldId;
@@ -551,15 +598,15 @@ $('pixelPlayBtn')?.addEventListener('click', () => {
 });
 $('pixelPauseBtn')?.addEventListener('click', () => {
   if (!pixelApp) return;
-  pixelHandleIntent(pixelApp.input.handleButton('pause', { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick }));
+  void pixelHandleIntent(pixelApp.input.handleButton('pause', { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick }));
 });
 $('pixelResumeBtn')?.addEventListener('click', () => {
   if (!pixelApp) return;
-  pixelHandleIntent(pixelApp.input.handleButton('resume', { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick }));
+  void pixelHandleIntent(pixelApp.input.handleButton('resume', { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick }));
 });
 $('pixelSleepBtn')?.addEventListener('click', () => {
   if (!pixelApp) return;
-  pixelHandleIntent(pixelApp.input.handleButton('sleep', { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick, parameters: { minutes: 480 } }));
+  void pixelHandleIntent(pixelApp.input.handleButton('sleep', { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick, parameters: { minutes: 480 } }));
 });
 
 $('createWorldBtn').addEventListener('click', () => {
@@ -583,7 +630,7 @@ wireAdvance('advance30Btn', () => manager.advanceDays(30), '30 hari');
 
 $('saveBtn').addEventListener('click', async () => {
   try {
-    await repo.saveWorld(manager);
+    await repo.saveWorld(manager, pixelApp?.session?.getSessionState?.() ?? undefined);
     render();
     setStatus('Snapshot tersimpan ke ' + storageKind + '. Refresh halaman lalu klik Muat — hash harus tetap ' + manager.hash());
   } catch (err) { setStatus('Gagal menyimpan: ' + err.message, true); }
@@ -592,8 +639,10 @@ $('saveBtn').addEventListener('click', async () => {
 $('loadBtn').addEventListener('click', async () => {
   try {
     const worldId = els.worldIdInput.value.trim() || manager.worldId;
-    const loaded = await repo.loadWorld(worldId);
-    if (!loaded) { setStatus('Belum ada simpanan untuk worldId "' + worldId + '". Klik Simpan dulu.', true); return; }
+    const loadedWithSession = await repo.loadWorldWithSession(worldId);
+    if (!loadedWithSession) { setStatus('Belum ada simpanan untuk worldId "' + worldId + '". Klik Simpan dulu.', true); return; }
+    const loaded = loadedWithSession.manager;
+    restoredSessionState = loadedWithSession.sessionState;
     manager = loaded;
     render();
     setStatus('Dimuat dari ' + storageKind + ': ' + manager.clock.format(manager.getState().currentTime) + ', revision ' + manager.revision + ', hash ' + manager.hash());
@@ -623,7 +672,7 @@ $('importBtn').addEventListener('click', () => {
 
 els.runTestsBtn.addEventListener('click', async () => {
   els.runTestsBtn.disabled = true;
-  els.testSummary.textContent = 'Menjalankan tes M0 + M2.2…';
+  els.testSummary.textContent = 'Menjalankan seluruh tes source engine (M2.17.0)…';
   els.testResults.replaceChildren();
   try {
     const res = await runM0Tests();
@@ -739,7 +788,7 @@ window.LivingWorldM0 = {
     handleKey(ev) {
       if (!pixelApp) return null;
       const intent = pixelApp.input.handleKey(ev, { issuedAtTick: pixelApp.readStore.getCurrent().tick ?? manager.getState().currentTime.tick });
-      if (intent) pixelHandleIntent(intent);
+      if (intent) void pixelHandleIntent(intent);
       return intent;
     },
   },

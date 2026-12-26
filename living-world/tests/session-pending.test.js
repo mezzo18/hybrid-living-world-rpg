@@ -43,14 +43,14 @@ export function getSessionPendingTests() {
   return [
     {
       name: 'Koreksi C1: frame normal berhasil — pending nol, satu panggilan HOST_ELAPSED',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const calls = [];
         const runtime = { advanceWorld(req) { calls.push({ ...req }); return okResult(req); } };
         const d = createSessionDriver({ runtime, hostClock: clock, maxFrameDeltaMs: 60000 });
         assert(d.start().ok);
         clock.advance(5000);
-        const frame = d.onFrame();
+        const frame = await d.onFrame();
         assertEqual(frame.ok, true);
         assertEqual(frame.pendingWorldMinutes, 0);
         assertEqual(calls.length, 1);
@@ -61,7 +61,7 @@ export function getSessionPendingTests() {
     },
     {
       name: 'Koreksi C2: gagal sebelum segmen commit apa pun → seluruh menit tetap pending; retry key baru mengirim sisa yang sama',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const runtime = scriptedRuntime([
           { result: { ok: false, requestedFromTick: 0, committedThroughTick: 0, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, error: { code: 'VALIDATION_X', message: 'gagal total' } } },
@@ -70,11 +70,11 @@ export function getSessionPendingTests() {
         const d = createSessionDriver({ runtime, hostClock: clock, maxFrameDeltaMs: 60000 });
         assert(d.start().ok);
         clock.advance(5000);
-        const f1 = d.onFrame();
+        const f1 = await d.onFrame();
         assertEqual(f1.ok, false, 'frame tidak boleh diklaim sukses bila runtime gagal');
         assertEqual(f1.pendingWorldMinutes, 1, 'seluruh menit tetap pending');
         assertEqual(f1.committedMinutes, 0);
-        const f2 = d.onFrame();
+        const f2 = await d.onFrame();
         assertEqual(f2.ok, true);
         assertEqual(f2.pendingWorldMinutes, 0);
         assertEqual(runtime.calls.length, 2);
@@ -87,7 +87,7 @@ export function getSessionPendingTests() {
     },
     {
       name: 'Koreksi C3: partial commit 5 dari 12 menit → pending hanya 7; retry tidak mengulang menit committed',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const runtime = scriptedRuntime([
           { result: { ok: false, requestedFromTick: 100, committedThroughTick: 105, segmentsCommitted: 1, eventsCommitted: 3, interrupted: true, error: { code: 'VALIDATION_Y', message: 'gagal di segmen kedua' } } },
@@ -96,12 +96,12 @@ export function getSessionPendingTests() {
         const d = createSessionDriver({ runtime, hostClock: clock, maxFrameDeltaMs: 120000 });
         assert(d.start().ok);
         clock.advance(60000);
-        const f1 = d.onFrame();
+        const f1 = await d.onFrame();
         assertEqual(runtime.calls[0].minutes, 12);
         assertEqual(f1.ok, false);
         assertEqual(f1.committedMinutes, 5, 'committedMinutes = committedThroughTick - requestedFromTick');
         assertEqual(f1.pendingWorldMinutes, 7, 'pending hanya sisa 12-5');
-        const f2 = d.onFrame();
+        const f2 = await d.onFrame();
         assertEqual(f2.ok, true);
         assertEqual(runtime.calls[1].minutes, 7, 'retry hanya mengirim sisa 7, bukan 12 penuh (tidak menggandakan waktu)');
         assert(runtime.calls[1].idempotencyKey.includes('sisa-7') && runtime.calls[1].idempotencyKey.includes('dari-105'),
@@ -112,7 +112,7 @@ export function getSessionPendingTests() {
     },
     {
       name: 'Koreksi C4: runtime melempar exception → pending tidak hilang, frame gagal; retry sukses',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const runtime = scriptedRuntime([
           { throw: 'runtime meledak' },
@@ -121,11 +121,11 @@ export function getSessionPendingTests() {
         const d = createSessionDriver({ runtime, hostClock: clock, maxFrameDeltaMs: 60000 });
         assert(d.start().ok);
         clock.advance(10000);
-        const f1 = d.onFrame();
+        const f1 = await d.onFrame();
         assertEqual(f1.ok, false);
         assertEqual(f1.pendingWorldMinutes, 2, 'exception tidak menghilangkan pending');
         assertEqual(d.getStatus().pendingWorldMinutes, 2);
-        const f2 = d.onFrame();
+        const f2 = await d.onFrame();
         assertEqual(f2.ok, true);
         assertEqual(runtime.calls[1].minutes, 2);
         assertEqual(f2.pendingWorldMinutes, 0);
@@ -133,7 +133,7 @@ export function getSessionPendingTests() {
     },
     {
       name: 'Koreksi C5: pause tidak memproses pending & tidak menambah menit; resume tidak menghitung durasi pause; stop mempertahankan pending tercatat',
-      run() {
+      async run() {
         const clock = fakeClock(0);
         const runtime = scriptedRuntime([
           { result: { ok: false, requestedFromTick: 0, committedThroughTick: 0, segmentsCommitted: 0, eventsCommitted: 0, interrupted: true, error: { code: 'VALIDATION_Z', message: 'gagal' } } },
@@ -142,30 +142,30 @@ export function getSessionPendingTests() {
         const d = createSessionDriver({ runtime, hostClock: clock, maxFrameDeltaMs: 60000 });
         assert(d.start().ok);
         clock.advance(5000);
-        assertEqual(d.onFrame().pendingWorldMinutes, 1);
-        assert(d.pause().ok);
+        assertEqual((await d.onFrame()).pendingWorldMinutes, 1);
+        assert((await d.pause()).ok);
         clock.advance(600000);
-        const pausedFrame = d.onFrame();
+        const pausedFrame = await d.onFrame();
         assertEqual(pausedFrame.ok, false);
         assertEqual(runtime.calls.length, 1, 'pending tidak diproses selama PAUSED');
         assertEqual(d.getStatus().pendingWorldMinutes, 1, 'pending tersimpan eksplisit selama pause');
         assert(d.resume().ok);
-        const f = d.onFrame();
+        const f = await d.onFrame();
         assertEqual(f.ok, true);
         assertEqual(runtime.calls.length, 2);
         assertEqual(runtime.calls[1].minutes, 1, 'durasi pause 600 detik tidak ikut terhitung (hanya pending lama)');
         // Stop: tidak ada catch-up offline.
-        assert(d.stop().ok);
+        assert((await d.stop()).ok);
         clock.advance(600000);
-        const stoppedFrame = d.onFrame();
+        const stoppedFrame = await d.onFrame();
         assertEqual(stoppedFrame.ok, false);
         assertEqual(runtime.calls.length, 2, 'tidak ada advance setelah STOPPED');
       },
     },
     {
       name: 'Koreksi C6: banyak frame kecil == satu frame besar untuk elapsed aktif sama (tanpa clamp); remainder selalu dalam [0, denominator)',
-      run() {
-        function totalFor(frameMsList) {
+      async run() {
+        async function totalFor(frameMsList) {
           const clock = fakeClock(0);
           let total = 0;
           const runtime = { advanceWorld(req) { total += req.minutes; return okResult(req); } };
@@ -173,16 +173,16 @@ export function getSessionPendingTests() {
           assert(d.start().ok);
           for (const ms of frameMsList) {
             clock.advance(ms);
-            const f = d.onFrame();
+            const f = await d.onFrame();
             assert(f.ok);
             const r = d.getStatus().remainderNumerator;
             assert(r >= 0 && r < 5000, 'remainder dalam rentang, dapat: ' + r);
           }
           return { total, remainder: d.getStatus().remainderNumerator, pending: d.getStatus().pendingWorldMinutes };
         }
-        const big = totalFor([60000]);
-        const small = totalFor(Array(12).fill(5000));
-        const tiny = totalFor(Array(60000).fill(1));
+        const big = await totalFor([60000]);
+        const small = await totalFor(Array(12).fill(5000));
+        const tiny = await totalFor(Array(60000).fill(1));
         assertEqual(big.total, 12);
         assertEqual(small.total, 12);
         assertEqual(tiny.total, 12, '60000 frame 1ms = tepat 12 menit melalui jalur pending');
@@ -192,7 +192,7 @@ export function getSessionPendingTests() {
     },
     {
       name: 'Koreksi C7: integrasi runtime asli — segmen 1 commit, segmen 2 gagal: pending = sisa menit, retry tidak mengulang segmen committed (marker unik)',
-      run() {
+      async run() {
         const w = new WorldManager({ worldId: 'koreksi-c-village', seed: 3141 });
         let armed = true;
         const handler = {
@@ -219,13 +219,13 @@ export function getSessionPendingTests() {
         const d = createSessionDriver({ runtime: rt, hostClock: clock, maxFrameDeltaMs: 700000 });
         assert(d.start().ok);
         clock.advance(605000); // 605000ms aktif / 5000 = tepat 121 menit dunia, tanpa clamp
-        const f1 = d.onFrame();
+        const f1 = await d.onFrame();
         assertEqual(f1.ok, false, 'frame harus gagal parsial');
         assertEqual(f1.committedMinutes, 60, 'segmen pertama (60) committed sebelum kegagalan di 120');
         assertEqual(f1.pendingWorldMinutes, 61, 'sisa 121-60 tetap pending');
         assertEqual(w.getState().currentTime.tick, 60);
         armed = false;
-        const f2 = d.onFrame();
+        const f2 = await d.onFrame();
         assertEqual(f2.ok, true, JSON.stringify(f2.error));
         assertEqual(w.getState().currentTime.tick, 121, 'retry hanya sisa menit, total tepat 121 tanpa ganda');
         assertDeepEqual(

@@ -4,7 +4,7 @@ Engine-first RPG dunia hidup deterministik, dibangun mengikuti **BLUEPRINT.md**
 (Blueprint Teknis Lengkap Hybrid Living World RPG v1.0). Keputusan platform dan
 scope per milestone ada di **SPEC.md** — baca SPEC dulu sebelum mengubah arsitektur.
 
-## Status: Blueprint v1.4 B1–B13 + Koreksi Audit Pegi Tahap A–F + Koreksi Arsitektur Lanjutan Tahap G ✅ terimplementasi lokal (engine m2.17.0, 801/801 tes — **READY_FOR_PEGI_REAUDIT**, menunggu audit ulang Pegi) (801/801 bundle Worker x2 identik hash `d26a12c4` + runner publik --twice goldenMatch; golden `32c31f71fe07a438` & integrasi `35ed6058a4c17d20` tidak berubah). M2.3.1 adalah fondasi batch B0 di bawah program ini; M2.3.0: **DITERIMA** untuk lingkup Memory Core Foundation termasuk review-fix integritas snapshot (audit Pegi: `docs/changelog/M2.3.0-ACCEPTANCE.md` di GitHub; CI independen 368/368 pada ketiga job — status penerimaan ditetapkan Pegi, bukan klaim Sane menjalankan ulang tes penerimaan). Penerimaan program B1–B13 + koreksi menunggu audit ulang Pegi; changelog penerimaan BELUM ditulis sebelum audit ulang tersebut (status koreksi: READY_FOR_PEGI_REAUDIT, bukan ACCEPTED — rincian & deviasi: `CORRECTION-DEVIATIONS.md`).
+## Status: Blueprint v1.4 B1–B13 + Koreksi Audit Pegi Tahap A–F + Tahap G ronde 1/2 — perbaikan lokal Pegi atas 3 blocker ronde 2; source 830/830 lulus dua run terpisah identik, architecture audit 94 file/0 pelanggaran/0 siklus. **SIAP DIUJI DI PERCHANCE, BELUM ACCEPTED.** Tidak ada commit/push; bundle lama belum dibangun ulang. Golden `32c31f71fe07a438` tetap. Rencana verifikasi runtime ada di `docs/PEGI-REPAIR-PERCHANCE-TEST.md`. M2.3.0 tetap diterima hanya untuk lingkup Memory Core Foundation; penerimaan program B1–B13 + koreksi tetap menunggu audit final dan persetujuan mezzo18.
 
 M2.3.1: retrieval deterministik read-only — `retrieveMemories(manager, query)` di `living-world/character/memory-retrieval.js` menyaring MemoryRecord milik satu owner (filter AND antar-dimensi, OR dalam array; sort priority/newest/oldest/insertion; limit default 8 maks 32; hasil deep clone) tanpa mengubah state/event/RNG/Working Memory (SPEC.md §M2.3.1). M2.3.0: fondasi memory — long-term MemoryRecord append-only + working-memory index maks 8, hanya via transaksi/event resmi (SPEC.md §M2.3.0, `living-world/character/memory.js` + `memory-simulation.js`). M2.2.3: kompatibilitas replay emosi — `replayEvents` mentah tidak berubah, API baru `replayEventsWithEmotionMigration` menambahkan baseline hanya untuk snapshot pra-m2.2.0 dengan dua hash berbeda (SPEC.md §M2.2.3, `living-world/core/event-replay.js`). M2.2.2: dinamika emosi — stimulus terstruktur + decay deterministik (SPEC.md §M2.2.2, `living-world/character/emotion-simulation.js`). M2.2.1: emosi per NPC sebagai fondasi data terpisah (SPEC.md §M2.2.1, `living-world/character/emotion.js`). M2.1: personality lima trait per NPC (SPEC.md §M2.1.0, `living-world/character/personality.js`). M1.1.1 maintenance: teks status Buat Dunia Baru diperbaiki dan label Advance Time diperjelas.
 
@@ -145,7 +145,7 @@ Protokol lengkap ada di `AI-TEST.md`. Singkatnya: AI browser membuka
 
 Untuk pembaca web yang tidak bisa menjalankan JavaScript di iframe (parameter
 top-level `?m0test=1` terbukti tidak diteruskan ke iframe), ada jalur publik
-tanpa JS: laporan `https://user.uploads.dev/file/bb74966fc872d9ec35a063f41588d740.json`,
-bundle `https://user.uploads.dev/file/11db2648566a29ed462e942477a264d7.js`, dan salinan teksnya
-`https://user.uploads.dev/file/65de7b3b79323fd92c9a27cec396f0ce.txt`
+tanpa JS: laporan `https://user.uploads.dev/file/9589d25853af1209b2f8d41bcb3488e2.json`,
+bundle `https://user.uploads.dev/file/47b471db80e533d3772825021540d705.js`, dan salinan teksnya
+`https://user.uploads.dev/file/78eeb711241197ce1d34f04104de210f.txt`
 — semuanya terverifikasi bisa di-fetch langsung (HTTP 200).

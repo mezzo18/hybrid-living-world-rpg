@@ -1,0 +1,85 @@
+{
+  "kind": "pegi-local-repair-verification",
+  "date": "2026-12-26",
+  "round": "Tahap G Ronde 3",
+  "status": "READY_FOR_PERCHANCE_RUNTIME_TEST_NOT_ACCEPTED",
+  "basis_zip": "hybrid-living-world-rpg-tahapg2-workspace-pegi-patch.zip (196 entries; 1,188,299 bytes)",
+  "runtime_tested": "Node.js source modules and static Perchance module syntax only; Perchance browser runtime NOT RUN for R3",
+  "node_version": "v22.16.0",
+  "source_suite": {
+    "run1": {
+      "total": 833,
+      "passed": 833,
+      "failed": 0
+    },
+    "run2": {
+      "total": 833,
+      "passed": 833,
+      "failed": 0
+    },
+    "identical_results": true,
+    "result_sha256": "bc1e1c0886b1b6089e1bef8002f924cc03b2369c02aeb1ab58d5aca9e177ddeb"
+  },
+  "package_extraction_recheck": {
+    "archive_entries": 228,
+    "archive_bytes": 1199077,
+    "source_suite": {
+      "total": 833,
+      "passed": 833,
+      "failed": 0,
+      "identical_two_runs": true,
+      "result_sha256": "bc1e1c0886b1b6089e1bef8002f924cc03b2369c02aeb1ab58d5aca9e177ddeb"
+    },
+    "changed_file_hashes": {
+      "checked": 14,
+      "mismatches": 0
+    },
+    "architecture_audit": {
+      "checked_files": 94,
+      "violations": 0,
+      "import_cycles": 0,
+      "ok": true
+    },
+    "perchance_index_module_syntax": "PASS"
+  },
+  "architecture_audit": {
+    "checked_files": 94,
+    "violations": 0,
+    "import_cycles": 0,
+    "ok": true
+  },
+  "perchance_index_module_syntax": "PASS (node --check on extracted inline module script)",
+  "golden": {
+    "seed": 12345,
+    "final_hash": "32c31f71fe07a438",
+    "tick": 43650
+  },
+  "round3_fixes": [
+    "B1: multi-owner collection reorder detection and duplicate record-ID rejection",
+    "B2: per-field validation of newly added records in multi-owner collections; key-aware record identity",
+    "A3: synchronous immutable world+session checkpoint capture before IndexedDB write queue",
+    "A4: serialized async pause and stop behind in-flight frames/checkpoints"
+  ],
+  "regression_tests_added": 3,
+  "prior_perchance_runtime_evidence": "docs/PERCHANCE-RUNTIME-TEST.json is historical R2 evidence and is NOT evidence that R3 was tested in Perchance.",
+  "bundle_rebuilt": false,
+  "github_actions_run": false,
+  "perchance_runtime_smoke_test": false,
+  "commit_or_push_performed": false,
+  "changed_file_sha256": {
+    "perchance/index.html": "29ef639b47940db26c137cb44b2304855f6d41095b37fbc1fb2f7ed5a8e2ce7a",
+    "docs/PEGI-ROUND3-CORRECTION.md": "025d8e5a12065bfd437d797e05885a9b3ac1bc3d18e76acf7b89c448d26a053d",
+    "docs/PEGI-REPAIR-PERCHANCE-TEST.md": "fb1d041414a335ca562ab331f2de304efc6b3d0f0ebf0e8d8188ae003f4adb48",
+    "living-world/persistence/world-repository.js": "e766c4fc50c8d0e1706985925ed395f9c430f2ebaabe13f123953680903c9333",
+    "living-world/core/session-driver.js": "e88de20c27f88fa775088bf36ba4a725f5519425e4cb9c4df2ed5873fa66a8d8",
+    "living-world/core/domain-collections.js": "8d4215356b40335045d8f66557cdbc6a017eca121344585666dc6e9a4d02d402",
+    "living-world/core/transaction-manager.js": "ba548a4aeff811aef49c6cf928a16a7471b6ad5d710b5a2704b9d2c2e7d04160",
+    "living-world/core/event-write-authority.js": "28cb8854fa791f2d42a9effbf30f64dc9f9d5640332212a4bb29a4f651440f34",
+    "living-world/tests/session-pending.test.js": "6b4b85fa8b34c6a6817b57296cad2ab36b47e0d6a8ae4c0424670e104aebbe69",
+    "living-world/tests/pixel2d.test.js": "703d553328e2fec5ea1d65288fce6b614638a535a5e7598f3e6519338793894f",
+    "living-world/tests/session-driver.test.js": "b0af0ddfb89f3688f4855d7462665468cfda186af2a2134cec4fd7d0c4979c92",
+    "living-world/tests/transaction-boundary.test.js": "8f69da5ae5374d0f8c3ce4c3e0f47082e7c0cfce221bab01205f4f655ee2f04f",
+    "living-world/tests/session-persistence.test.js": "1106df9044597fda8669d366dbdd4dd7fc5508f8230ae499524ef23585cfe340",
+    "living-world/perchance/pixel2d/ui-time-controls.js": "d719a0fddc0544dc70f2088dcf6858c3c0a72c4ff7f4fe06ddd8fa25ee118454"
+  }
+}
