@@ -28,8 +28,8 @@ Isi paket mengikuti struktur repo:
 - README.md / SPEC.md / AI-TEST.md — dokumentasi status terkini (m2.17.0, 840 tes).
 - MASTER-ARCHITECTURE.md — arsitektur induk pemilik (DRAFT, apa adanya).
 - living-world/ — seluruh source engine pasca-koreksi R3-B1 (= source yang diuji).
-- tools/architecture-audit.mjs — pemeriksaan statis (R1/R2/R3/R4 + siklus = gate).
-- .github/workflows/engine-tests.yml — workflow CI + step gate architecture audit.
+- tools/architecture-audit.mjs — pemeriksaan statis R1/R2/R3/R4 + siklus impor.
+- Workflow pada commit penyerahan 8a2ed41 belum memiliki job architecture-audit khusus. Pegi menambahkan job terpisah pada branch `pegi/r3b1-docs-and-ci-architecture-gate`; gate baru menunggu PR/merge dan hasil CI.
 - perchance/index.html + main.pjs — generator Perchance (tidak berubah oleh R3-B1).
 - ai/m0-test-bundle.js — bundle ronde 2 lama (821, historis; bundle BELUM dibangun
   ulang — jangan dipakai sebagai bukti koreksi ini).
@@ -51,8 +51,10 @@ Hasil verifikasi Sane atas source ZIP ini (identik dengan yang diuji):
 - Golden 32c31f71fe07a438 & integrasi 35ed6058a4c17d20 TIDAK berubah.
 - Batas: tombol suite-penuh sinkron membekukan harness preview agen (watchdog).
 
-Push (pemilik, Termux): unzip ke repo ~/projects/hybrid, git status tanpa file
-sampah, fetch + pull --rebase bila ditolak (konflik --theirs, jangan --force),
-commit "fix: Pegi R3-B1 reorder detection relative-order (840 tests) (m2.17.0)",
-push, lalu beri hash commit — Sane memperbarui laporan verifikasi final dengan
-commit SHA tsb setelah verifikasi remote byte-identik.
+Penyerahan source R3-B1 sudah dipush oleh mezzo18 pada commit
+`8a2ed41b3875a1097a50d31988be345a929891be`. GitHub Actions run #85 berhasil
+untuk workflow yang saat itu berlaku. Koreksi dokumentasi + penambahan job
+gate architecture-audit dikerjakan Pegi pada branch
+`pegi/r3b1-docs-and-ci-architecture-gate`; ZIP final R3-B1 adalah snapshot
+commit penyerahan dan tidak otomatis memuat perubahan dokumentasi/workflow
+setelahnya.
